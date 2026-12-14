@@ -513,6 +513,13 @@ in
         objectStoreBase = {
           configuration = {
             inherit (bk) destinationPath;
+            # The plugin stores WAL segments and base backups uncompressed by
+            # default. A segment is 16 MiB even when archive_timeout closes it
+            # nearly empty, and lz4 shrinks that to a few kilobytes at little
+            # CPU cost. A restore reads compressed and uncompressed files
+            # alike, so an existing archive keeps working.
+            wal.compression = "lz4";
+            data.compression = "lz4";
             # With an identity, the plugin's sidecar finds credentials
             # through the AWS SDK's default chain, which reads what the
             # cluster's webhook or the EKS Pod Identity agent gives the pod.

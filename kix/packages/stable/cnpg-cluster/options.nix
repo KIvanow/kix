@@ -127,7 +127,7 @@
             example = {
               configuration = {
                 endpointURL = "https://s3.example.com";
-                wal.compression = "gzip";
+                wal.compression = "zstd";
               };
             };
             description = ''
@@ -145,7 +145,7 @@
     default = null;
     description = ''
       WAL archiving and scheduled base backups to S3 through the Barman Cloud
-      plugin. Requires the `barmanCloud` and `storageCredentials` dependencies
+      plugin, both compressed with lz4 (`extraSpec` can choose another method). Requires the `barmanCloud` and `storageCredentials` dependencies
       when set. Pass a Secret instance with S3 access keys or an AWS IAM role
       (`kix.cloudIdentity.aws { roleArn = "..."; }`) as `storageCredentials`.
     '';

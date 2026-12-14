@@ -1246,6 +1246,8 @@ in
           configuration = {
             destinationPath = "s3://backups/pg";
             endpointURL = "https://s3.example.com:9000";
+            wal.compression = "lz4";
+            data.compression = "lz4";
             s3Credentials = {
               accessKeyId = {
                 name = "s3-credentials";
@@ -1291,6 +1293,34 @@ in
         egress = egress.spec or null;
       }
     }";
+
+  # backup.extraSpec replaces the default lz4 compression of WAL segments
+  # and base backups.
+  cnpg-cluster-backup-compression-override =
+    let
+      cluster = backups {
+        backup = {
+          destinationPath = "s3://backups/pg";
+          schedule = "@daily";
+          extraSpec.configuration = {
+            wal.compression = "zstd";
+            data.compression = "gzip";
+          };
+        };
+        credentials = {
+          accessKeyId = "id";
+          secretAccessKey = "key";
+        };
+      };
+      store = byName "postgres-backup" (ofKind "ObjectStore" (ms cluster));
+    in
+    (
+      store.spec.configuration.wal == {
+        compression = "zstd";
+      }
+      && store.spec.configuration.data == { compression = "gzip"; }
+    )
+    || throw "backup compression override: ${builtins.toJSON (store.spec.configuration or null)}";
 
   # Without `backup` the Cluster has no plugin entry and the package builds
   # no ObjectStore or ScheduledBackup, even with the plugin and a

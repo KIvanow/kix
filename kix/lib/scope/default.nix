@@ -185,6 +185,7 @@ rec {
         mkJob
         mkCronJob
         mkHelmWorkload
+        createdPods
         mkOptional
         mkWebhookService
         mkCRD
@@ -295,6 +296,10 @@ rec {
         mkStatefulSet = mkWorkload "apps/v1" "StatefulSet";
         mkDaemonSet = mkWorkload "apps/v1" "DaemonSet";
         inherit mkJob mkCronJob mkHelmWorkload;
+
+        # Declare the controls of pods the instance creates at runtime, which
+        # Kix never renders, such as an operator's pods.
+        inherit createdPods;
 
         inherit
           crd

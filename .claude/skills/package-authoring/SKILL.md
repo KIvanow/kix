@@ -571,6 +571,45 @@ To inspect findings across packages, query `findings level name` or
 `findingsOfRule rule` (`kix/package-eval.nix`), exposed as attributes of the
 same names on the `every-package-evaluates` flake check.
 
+### Documenting privileged and host-access pod settings (`needs`)
+
+When a package's pods use privileged or host-access settings (such as `hostPath`,
+`hostNetwork`, `privileged`, added Linux `capabilities`, or `runAsRoot`), pass
+`needs` on the workload builder call beside `spec` to explain why each setting
+is required:
+
+```nix
+agent = scope.mkDaemonSet {
+  name = "agent";
+  needs = {
+    hostPath = "agent 2.4 reads pod logs under /var/log";
+    capabilities.DAC_READ_SEARCH = "agent 2.4 reads log files the kubelet writes with mode 0640";
+  };
+  spec = { /* ... */ };
+};
+```
+
+- State the upstream behavior and literal pinned version in each reason,
+  following the same standard as `accept` (never interpolate `release`).
+- Settings with values (`capabilities`, `hostPath`, `hostPorts`,
+  `seLinuxOptions`, `sysctls`, and `volumeTypes`) accept either one reason
+  string or a non-empty attribute set mapping each value to its reason.
+- Guard conditional entries with `lib.optionalAttrs` on the same option
+  condition that enables the setting. Kix fails the build if `needs` names a
+  setting or value the pod spec does not use.
+- For Helm chart workloads, pass `needs."<Kind>/<name>"` to
+  `scope.helm.importChart` or `kix.helmChart`, guarded with `lib.optionalAttrs`
+  when chart values can disable the workload. If you replace a chart workload
+  with `replaceResource`, remove its key from `importChart` and set `needs` on
+  the replacement's builder call.
+- When an operator or controller creates pods at runtime, assign
+  `scope.createdPods { ... }` to a named attribute in `build`. Because Kix
+  cannot inspect runtime pods, `capabilities`, `hostPath`, `hostPorts`,
+  `seLinuxOptions`, `sysctls`, and `volumeTypes` must map each value to a reason
+  string.
+- See `docs/src/content/docs/reference/resources-and-out.mdx` ("`needs`" and
+  "`scope.createdPods`") for all supported keys and validation rules.
+
 ### Jobs
 
 Kubernetes may run a Job's pod more than once on its own: it retries a

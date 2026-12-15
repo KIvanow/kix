@@ -890,7 +890,7 @@ rec {
       scopeFail {
         id = "K9152";
         message = "${caller} \"${name}\" sets `spec`, which was removed. Kix stopped the build.";
-        fix = "Remove `spec`. Pass `selector` with the pod labels the old spec's `endpointSelector` matched, and `ingress` and `egress` rules built with `scope.networkPolicyEnforcer.netpol`.";
+        fix = "Remove `spec`. Set `selector` to the target pods' label set (`matchLabels`), and pass `ingress` or `egress` rules built with `scope.networkPolicyEnforcer.netpol`.";
       }
     else if scope.networkPolicyEnforcer == null then
       null

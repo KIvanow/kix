@@ -857,7 +857,7 @@ build =
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `scope` | scope | Required | The consumer's `scope`, used to report the instance and package through `scope.fail`. |
+| `scope` | scope | Required | The package's `scope`, used to name the instance and package in evaluation errors. |
 | `arg` | string | Required | Dependency argument name. |
 | `dep` | resource or `null` | Required | Bound Secret dependency. Returned unchanged when `dep` is `null` or when all key requirements are satisfied (or if `dep.out.keys` is not set). |
 | `keys` | list of strings | `[ ]` | Keys that must all be present in `dep.out.keys`. |

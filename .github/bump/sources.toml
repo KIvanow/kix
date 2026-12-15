@@ -239,6 +239,18 @@ repo = "https://github.com/nats-io/nats-server"
 packages = ["experimental.openbao"]
 repo = "https://github.com/openbao/openbao"
 
+[datadog-agent]
+packages = ["experimental.datadog-agent"]
+repo = "https://github.com/DataDog/datadog-agent"
+
+# A datadog-operator bump also moves `operatorRelease` in
+# kix/packages/experimental/datadog-agent/default.nix, the release whose
+# DatadogAgent fields that package writes. The two packages follow
+# different upstreams, so they cannot share one table.
+[datadog-operator]
+packages = ["experimental.datadog-operator"]
+repo = "https://github.com/DataDog/datadog-operator"
+
 [otel-collector]
 packages = ["experimental.otel-collector"]
 repo = "https://github.com/open-telemetry/opentelemetry-collector-releases"

@@ -253,6 +253,27 @@ let
       postgres.package = packages.cnpg-cluster;
       prometheus-operator.package = packages.prometheus-operator;
     };
+    # The operator watches its own namespace, so the DatadogAgent sits
+    # beside it.
+    datadog-agent = {
+      config = {
+        site = "datadoghq.eu";
+        clusterName = "package-eval";
+      };
+      instances = {
+        datadog-operator.package = packages.datadog-operator;
+        api-key = {
+          package = packages.secret;
+          aliases = [ "apiKey" ];
+          config.stringData.api-key = "api-key";
+        };
+        cluster-agent-token = {
+          package = packages.secret;
+          aliases = [ "clusterAgentToken" ];
+          config.stringData.token = "0123456789abcdef0123456789abcdef";
+        };
+      };
+    };
     # The DbInstance the database is created on serves the whole cluster,
     # so it is added from the catalog in a namespace of its own, and its
     # admin login is declared there.

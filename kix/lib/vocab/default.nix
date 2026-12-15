@@ -127,7 +127,7 @@ compose
           errors.registry.renamed.${rule}
         }\";` in the `kix.scorecard.effectiveSeverity` call.";
       }
-    else if !(sc.enable or false) || ruleDef == null then
+    else if !(scorecard.enabled sc) || ruleDef == null then
       null
     else
       let

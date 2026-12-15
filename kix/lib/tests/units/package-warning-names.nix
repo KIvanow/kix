@@ -335,6 +335,43 @@ in
     )
     || throw "levels: ${builtins.toJSON (rulesOf default)} ${builtins.toJSON (reported default)} ${builtins.toJSON (rulesOf raisedInfo)}";
 
+  # `scorecard.enable = false` stops the policy rules and the report. The
+  # levels the cluster sets and the levels a package declares still apply
+  # to warnings.
+  package-warning-names-levels-with-scorecard-off =
+    let
+      off = {
+        enable = false;
+      };
+      errorsOf = modules: map (a: a.rule or null) (failedOf modules);
+      loud = package {
+        meta = declares // {
+          warnings.diskTooSmall = {
+            description = "d";
+            level = "error";
+          };
+        };
+        extra.warnings = _: [ small ];
+      };
+      # The package sets no `meta.description`, so `governance.hasDescription`
+      # reports it when the rules run.
+      described =
+        levels: modulesOf (package { }) (levels // { levels."governance.hasDescription" = "error"; });
+    in
+    (
+      builtins.elem "library.packageWarning" (
+        errorsOf (modulesOf (returns [ "unnamed" ]) (off // { levels."library.packageWarning" = "error"; }))
+      )
+      && builtins.elem full (errorsOf (modulesOf loud (off // { maxDefaultLevel = "error"; })))
+      && builtins.elem full (
+        errorsOf (modulesOf (returns [ small ]) (off // { levels.${full} = "error"; }))
+      )
+      && failedOf (described off) == [ ]
+      && (mkCluster (described off)).scorecardReport == null
+      && failedOf (described { }) != [ ]
+    )
+    || throw "levels with the scorecard off: ${builtins.toJSON (map textOf (failedOf (described off)))}";
+
   # An entry of `scorecard.exceptions` takes a declared name or a pattern
   # over a package's names.
   package-warning-names-exceptions =

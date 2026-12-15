@@ -916,7 +916,7 @@ in
         "restricted"
       ];
       default = "baseline";
-      description = "Pod Security Standards level enforced across every namespace in the virtual cluster (`policies.podSecurityStandard`) and checked before vCluster creates pods on the host. Tenant pods run directly on host nodes, so `\"privileged\"` lets a tenant run privileged pods, such as node agents, on the host. The cluster must approve it with `instances.<namespace>.<name>.approve.createdPods.privileged = true`, and the host namespace then enforces `privileged`.";
+      description = "Pod Security Standards level enforced across every namespace in the virtual cluster (`policies.podSecurityStandard`) and checked before vCluster creates pods on the host. Because virtual-cluster pods run directly on host nodes, `\"privileged\"` lets workloads inside the virtual cluster run privileged pods such as node agents. Setting `\"privileged\"` requires `instances.<namespace>.<name>.approve.createdPods.privileged = true`, which sets the host namespace's Pod Security level (`pod-security.kubernetes.io/enforce`) to `\"privileged\"`.";
     };
 
     store = lib.mkOption {
@@ -1807,7 +1807,7 @@ in
             needs =
               {
                 privileged = {
-                  privileged = "vCluster syncs tenant pods into this host namespace, and config.podSecurity = \"privileged\" lets tenants run privileged pods, such as node agents, on the host's nodes.";
+                  privileged = "vCluster syncs pods from the virtual cluster into this host namespace, and config.podSecurity = \"privileged\" allows privileged pods on host nodes.";
                 };
                 baseline = {
                   runAsRoot = "vCluster syncs tenant pods into this host namespace, and config.podSecurity = \"baseline\" allows root pods while \"restricted\" requires non-root pods.";

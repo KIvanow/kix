@@ -339,7 +339,7 @@ rec {
           fail "k8s-resource '${kind}/${name}': ownership.cede must be a list of field paths, e.g. [ \"spec.versions\" ]"
         else if kindHoldsData != null && !(facts.isForeignGroup apiVersion) then
           fail {
-            message = "k8s-resource '${kind}/${name}': ${_crd.declaredBy} declares holdsData for ${apiVersion}, a group whose kinds Kix knows. Kix decides whether those hold data from their shape.";
+            message = "${kind} '${name}': ${_crd.declaredBy} sets holdsData for ${apiVersion}, which is not accepted, so Kix rejected this resource. Kix already determines automatically whether these resources hold data.";
             fix = "Remove holdsData from that declaration.";
           }
         else
@@ -1186,7 +1186,7 @@ rec {
       if required && isCustom && lib.hasSuffix ".k8s.io" group then
         fail {
           id = "K2286";
-          message = "${declaredBy} does not set holdsData for ${group}/${kind}, so Kix rejected this CRD declaration. Kix no longer counts every *.k8s.io group as built in. A CRD serves ${group}, so its kinds are custom resources and need holdsData.";
+          message = "${declaredBy} does not set holdsData for ${group}/${kind}, so Kix rejected this CRD declaration. ${group} is a custom API group, and Kix uses holdsData to flag resources that store data before deleting or replacing them.";
           fix = "Add holdsData = true when deleting a ${kind} loses data stored nowhere else, such as a bucket or a snapshot. Add holdsData = false when it does not, such as a policy or a route. If the answer depends on the resource spec, set holdsData to a function (cr: ...) that returns true or false.";
         }
       else if required && isCustom then
@@ -1204,7 +1204,7 @@ rec {
       }
     else if !isCustom then
       fail {
-        message = "${declaredBy}: holdsData is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix knows the kinds of ${group} and determines whether its resources hold data from their shape.";
+        message = "${declaredBy}: holdsData is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix already determines automatically whether resources in ${group} hold data.";
         fix = "Remove holdsData from this declaration.";
       }
     else
@@ -1254,7 +1254,7 @@ rec {
       }
     else if listed != [ ] && !(facts.isForeignGroup "${group}/v1") then
       fail {
-        message = "${declaredBy}: replaceOnChange is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix knows the kinds of ${group} and already tracks immutable fields for them.";
+        message = "${declaredBy}: replaceOnChange is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix already tracks immutable fields for kinds in ${group}.";
         fix = "Remove replaceOnChange from this declaration.";
       }
     else

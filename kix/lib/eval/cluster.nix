@@ -687,7 +687,7 @@ in
               configInjections = resolveInjections nsName instName;
               instancePins = instancePinsOf nsName instName;
               inherit workloadInterceptors instanceProcessors clusterCtx;
-              inherit annotationDomainIndex factBehaviorOverrides;
+              inherit annotationDomainIndex factBehaviorOverrides scorecardRules;
               isInstanceActive = isActive;
             }
           ) nsInsts
@@ -801,6 +801,7 @@ in
 
       scorecardConfig = cfg.scorecard or { };
       scorecardEnabled = (scorecardConfig.enable or false) && (scorecardConfig.rules or { }) != { };
+      scorecardRules = scorecard.rulesBySubject (scorecardConfig.rules or { });
 
       instanceScorecardFindings =
         if scorecardEnabled then
@@ -828,7 +829,7 @@ in
               );
             in
             scorecard.evaluateNamespaceRules {
-              rules = scorecardConfig.rules;
+              rules = scorecardRules;
               instances = activeNsInstances;
               resources = nsResources;
               namespaceName = nsName;
@@ -842,7 +843,7 @@ in
       clusterScorecardFindings =
         if scorecardEnabled then
           scorecard.evaluateClusterRules {
-            rules = scorecardConfig.rules;
+            rules = scorecardRules;
             externalNames = externalRefNames;
             # Cluster rules see active instances in real namespaces. Inactive
             # optionals and sentinel namespaces do not make a namespace managed.

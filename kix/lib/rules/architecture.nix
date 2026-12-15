@@ -610,7 +610,6 @@ in
             scraped = builtins.filter (scrapesService mon) matched;
             external = (mon.metadata.annotations.${kixKeys.monitorsExternalService} or "") == "true";
             skip = external || labelSelector.isEmpty sel || !allTargetsManaged;
-            monId = "${mon.kind or "?"}/${mon.metadata.name or "?"}";
             svcId = svc: "${svc.metadata.namespace or "?"}/${svc.metadata.name or "?"}";
           in
           if skip then
@@ -619,7 +618,8 @@ in
             [
               {
                 namespace = mon.metadata.namespace or null;
-                resource = monId;
+                inherit (mon) kind;
+                resource = mon.metadata.name or "?";
                 message =
                   "${mon.kind or "?"} '${mon.metadata.name or "?"}' selects "
                   + "{ ${labelSelector.describe sel} }, "
@@ -637,7 +637,8 @@ in
             [
               {
                 namespace = mon.metadata.namespace or null;
-                resource = monId;
+                inherit (mon) kind;
+                resource = mon.metadata.name or "?";
                 message =
                   "${mon.kind or "?"} '${mon.metadata.name or "?"}' selects "
                   + "${lib.concatStringsSep ", " (map svcId matched)} by labels, but none of "
@@ -659,7 +660,8 @@ in
             [
               {
                 namespace = mon.metadata.namespace or null;
-                resource = monId;
+                inherit (mon) kind;
+                resource = mon.metadata.name or "?";
                 message =
                   "${mon.kind or "?"} '${mon.metadata.name or "?"}' matches ${toString (builtins.length scraped)} Services "
                   + "on its scrape port: ${lib.concatStringsSep ", " (map svcId scraped)}. "
@@ -788,6 +790,7 @@ in
           in
           lib.optional (offending != [ ]) {
             namespace = r.metadata.namespace or null;
+            kind = r.kind or null;
             resource = r.metadata.name or "?";
             message =
               "${r.kind or "?"} '${r.metadata.name or "?"}' in namespace '${

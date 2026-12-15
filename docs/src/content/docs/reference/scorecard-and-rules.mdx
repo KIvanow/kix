@@ -42,7 +42,7 @@ scorecard.rules.organization.requiresOwner = {
 | `appliesTo` | `ctx -> bool` | no | `_: true` | Optional filter predicate receiving the level context. When it returns `false`, `check` is skipped. |
 | `acceptable` | `bool` | no | `true` | When `false`, packages cannot [accept](#accepted-findings) findings from this rule. Used by `scorecard.unusedAcceptance`. |
 | `dependsOnClusterSettings` | `bool` | no | `false` | When `true`, cluster builds skip [`scorecard.unusedAcceptance`](#unused-acceptances) for this rule, because cluster settings can suppress its findings. Built-in rules that set this: `reliability.hasCpuLimit` and `reliability.hasMemoryLimit` (`cluster.defaultLimits`), `security.secretSourceAccepted` (`cluster.secrets.accept`), `security.noWidenedNetworkPolicy` (flavor network facts), `architecture.annotationOwnerIsDependency` (`scorecard.knownAnnotationDomains`), and `architecture.noClusterDomainLiteral` (`clusterDomain`). |
-| `check` | `ctx -> listOf { message, container?, namespace?, resource?, detail? }` | yes | none | Evaluates the target and returns `[ ]` when it passes, or a list of finding attribute sets when it fails. For per-container `manifest` checks, set `container` to the container name so packages can scope `accept` entries to a single container. Setting `detail = true` forces that finding's severity to `"info"` (even when the rule or an override sets `"warning"` or `"error"`), which is useful for per-resource breakdowns or informational notes alongside a rule's actionable findings. `kix check` shows `"info"` findings only with `-v`. |
+| `check` | `ctx -> listOf { message, container?, namespace?, kind?, resource?, detail? }` | yes | none | Evaluates the target and returns `[ ]` when it passes, or a list of finding attribute sets when it fails. For per-container `manifest` checks, set `container` to the container name so packages can scope `accept` entries to a single container. Setting `detail = true` forces that finding's severity to `"info"` (even when the rule or an override sets `"warning"` or `"error"`), which is useful for per-resource breakdowns or informational notes alongside a rule's actionable findings. `kix check` shows `"info"` findings only with `-v`. |
 
 ### Evaluation context by level
 
@@ -212,8 +212,8 @@ When `scorecard.enable = true` and no error-severity finding aborts evaluation, 
 | `level` | `"manifest" \| "package" \| "namespace" \| "cluster"` | Rule evaluation level. |
 | `namespace` | `string \| null` | Target namespace (`null` for cluster-level findings that do not specify one; counted under `"unknown"` in `summary.byNamespace`). |
 | `instance` | `string \| null` | Package instance name for `manifest` and `package` findings. |
-| `kind` | `string \| null` | Kubernetes resource `kind` for `manifest` findings. |
-| `resource` | `string \| null` | Kubernetes object name for `manifest` findings or cluster rules that report a specific resource. |
+| `kind` | `string \| null` | Kubernetes resource `kind` for `manifest` findings and any other finding that names an object. |
+| `resource` | `string \| null` | Kubernetes object name for `manifest` findings and any other finding that names an object. |
 | `container` | `string \| null` | Container name for per-container `manifest` findings. |
 | `message` | `string` | Diagnostic message from `check` (defaults to `"check failed"` if omitted). |
 | `tags` | `array of string` | Tags copied from the rule definition. |
@@ -356,7 +356,14 @@ Each list entry sets `rule`, at least one target field, and either `level` or `a
 | `accept` | `bool` | Accept matching findings (see [Cluster settings on accepted findings](#cluster-settings-on-accepted-findings)). |
 | `reason` | `string \| null` | Required when `accept = true` or when `level` is lower than any matched rule's built-in level. |
 
-An entry matches a finding only when every target field set on the entry matches the finding. `rule = "*"` matches both scorecard rules and `library.*` warnings; to match scorecard rules only, write category patterns such as `"security.*"`. Findings carry only the targets available at their scope: `namespace` findings have `namespace` only, `cluster` findings have `namespace` only when the rule sets one, and `library.*` warnings carry `namespace`, `instance`, and `owner` when tied to an instance, `object` when tied to a resource, and never `container`.
+An entry matches a finding only when every target field set on the entry matches the finding. `rule = "*"` matches both scorecard rules and `library.*` warnings; to match scorecard rules only, write category patterns such as `"security.*"`. Which target fields can match depends on the rule's scope:
+
+- **`manifest` rules:** `owner`, `namespace`, `instance`, and `object` apply automatically; `container` applies when the finding sets `container`.
+- **`package` rules:** `owner`, `namespace`, and `instance` apply automatically; `object` applies when the finding sets `kind` and `resource`, and `container` when it sets `container`.
+- **`namespace` and `cluster` rules:** `namespace` applies automatically on `namespace` rules and when the finding sets `namespace` on `cluster` rules; `object` applies when the finding sets `kind` and `resource`, and `container` when it sets `container`. Neither scope supports `owner` or `instance`.
+- **`library.*` and `package.*` warnings:** `owner`, `namespace`, and `instance` apply to instance warnings, and `object` (and `namespace`, when the object has one) applies when the warning names an object. Warnings do not support `container`.
+
+If an entry sets target fields that cannot match any finding from its matched rules or warnings (for example, `instance` on a `cluster` rule or `container` on a warning), the build fails with `[K2638]`.
 
 ### Order of precedence
 
@@ -385,6 +392,7 @@ Accepted findings record the `severity` they would have without the acceptance (
 | `scorecard.exceptions` entry with no target, both `level` and `accept = true`, or neither | Identifies the entry by list index |
 | Conflicting `scorecard.exceptions` entries with the same narrowest target and equal `rule` specificity (both exact or both patterns) | Names both conflicting entries |
 | `instance` missing `<namespace>/<name>` `/`, or `object` missing `<Kind>/<name>` `/` | Prints the expected format |
+| `scorecard.exceptions` entry with target fields unsupported by its matched rules or warnings (such as `instance` on a `cluster` rule) | `[K2638]` listing the valid target fields |
 | Unknown option field name | Module option validation error naming the unknown field |
 | Removed `scorecard.ruleOverrides` or `scorecard.maxSeverity` option | `[K1113]` printing the cluster's settings in the new syntax |
 

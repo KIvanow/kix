@@ -115,6 +115,8 @@ let
       )
     );
 
+  builtInNames = map (r: r.name) (flattenRules builtInRules);
+
   libraryNames = builtins.filter (lib.hasPrefix "library.") registry.names;
 
   # Write an entry of `scorecard.exceptions` as the Nix text a message
@@ -389,6 +391,96 @@ let
     else
       null;
 
+  # The targets an entry of `scorecard.exceptions` can match, for each
+  # subject of a finding. Any finding can name its namespace, an object,
+  # and a container. The instance and its owner are known only where one
+  # instance holds the finding. A library or package warning names no
+  # container (`resolveWarnings`). `settingProblems` refuses an entry whose
+  # targets no finding of its rules can have.
+  targetsOf = {
+    manifest = reachOrder;
+    package = reachOrder;
+    namespace = [
+      "container"
+      "object"
+      "namespace"
+    ];
+    cluster = [
+      "container"
+      "object"
+      "namespace"
+    ];
+    warning = [
+      "object"
+      "instance"
+      "namespace"
+      "owner"
+    ];
+  };
+
+  # Run the rules of one subject and return their findings. `rules` is what
+  # `rulesBySubject` returns, and `ctx` is what each rule's `appliesTo` and
+  # `check` receive. `place` holds what the subject knows about where every
+  # finding is: `namespace`, `instance` (the instance's name), `owner`, and
+  # for a manifest rule the object's `kind` and `resource` name. A finding
+  # gives the rest itself, as `namespace`, `kind`, `resource`, and
+  # `container`. `resolve` receives every target the finding has, so an
+  # entry of `scorecard.exceptions` can name the object of a cluster
+  # finding as it names the object of a manifest finding.
+  evaluate =
+    {
+      subject,
+      rules,
+      ctx,
+      settings,
+      place ? { },
+      accept ? [ ],
+      keepOff ? false,
+    }:
+    let
+      fromPlace = f: k: if (place.${k} or null) != null then place.${k} else f.${k} or null;
+      findingsOf =
+        { name, rule }:
+        map (
+          f:
+          let
+            namespace = fromPlace f "namespace";
+            kind = fromPlace f "kind";
+            resource = fromPlace f "resource";
+            instance = place.instance or null;
+          in
+          mkFinding {
+            ruleName = name;
+            resolved = resolve {
+              inherit settings rule;
+              ruleName = name;
+              target = {
+                inherit namespace;
+                owner = place.owner or null;
+                instance = if instance == null then null else "${namespace}/${instance}";
+                object = if kind == null || resource == null then null else "${kind}/${resource}";
+                container = f.container or null;
+              };
+              acceptance = packageAcceptance {
+                inherit accept;
+                ruleName = name;
+                finding = f;
+              };
+            };
+            level = subject;
+            finding = f;
+            namespaceName = namespace;
+            instanceName = instance;
+            resourceKind = kind;
+            resourceName = resource;
+            tags = rule.tags or [ ];
+          }
+        ) (if mayReport settings name && checkAppliesTo rule ctx then rule.check ctx else [ ]);
+    in
+    builtins.filter (f: keepOff || !(isOff f)) (
+      builtins.concatMap findingsOf (rules.${subject} or [ ])
+    );
+
   # Rules that Kix reports itself and that no rule set defines. They take
   # the same cluster settings as a rule in `scorecard.rules`.
   reservedRules.scorecard.unusedAcceptance = {
@@ -414,8 +506,15 @@ rec {
     reservedRules
     ;
 
+  # Return the rules of `rules`, a rule set such as `scorecard.rules`, as
+  # `flattenRules` lists them, grouped by subject: `{ manifest = [ ... ];
+  # package = [ ... ]; namespace = [ ... ]; cluster = [ ... ]; }`. The
+  # evaluators take this set, so a cluster flattens its rules once.
+  rulesBySubject = rules: lib.groupBy (r: r.rule.level) (flattenRules rules);
+
   evaluateManifestRules =
     {
+      # The cluster's rules, as `rulesBySubject` returns them.
       rules,
       resource,
       instanceName,
@@ -433,60 +532,33 @@ rec {
       # `severity`, for `reportUnusedAcceptances`.
       keepOff ? false,
     }:
-    let
-      manifestRules = builtins.filter (r: (r.rule.level or "") == "manifest") (flattenRules rules);
-    in
-    builtins.filter (f: keepOff || !(isOff f)) (
-      builtins.concatMap (
-        { name, rule }:
-        let
-          # Include package metadata so a cluster's own rule can read it.
-          ctx = {
-            inherit
-              resource
-              instanceName
-              namespaceName
-              meta
-              acceptedSecretSources
-              defaultLimits
-              ;
-          };
-          findings = if mayReport settings name && checkAppliesTo rule ctx then rule.check ctx else [ ];
-        in
-        map (
-          f:
-          mkFinding {
-            ruleName = name;
-            resolved = resolve {
-              inherit settings rule;
-              ruleName = name;
-              target = {
-                namespace = namespaceName;
-                inherit owner;
-                instance = "${namespaceName}/${instanceName}";
-                object =
-                  if resource ? kind && (resource.metadata.name or null) != null then
-                    "${resource.kind}/${resource.metadata.name}"
-                  else
-                    null;
-                container = f.container or null;
-              };
-              acceptance = packageAcceptance {
-                inherit accept;
-                ruleName = name;
-                finding = f;
-              };
-            };
-            level = "manifest";
-            finding = f;
-            inherit namespaceName instanceName;
-            resourceKind = resource.kind or null;
-            resourceName = resource.metadata.name or null;
-            tags = rule.tags or [ ];
-          }
-        ) findings
-      ) manifestRules
-    );
+    evaluate {
+      subject = "manifest";
+      inherit
+        rules
+        settings
+        accept
+        keepOff
+        ;
+      # Include package metadata so a cluster's own rule can read it.
+      ctx = {
+        inherit
+          resource
+          instanceName
+          namespaceName
+          meta
+          acceptedSecretSources
+          defaultLimits
+          ;
+      };
+      place = {
+        namespace = namespaceName;
+        instance = instanceName;
+        inherit owner;
+        kind = resource.kind or null;
+        resource = resource.metadata.name or null;
+      };
+    };
 
   evaluatePackageRules =
     {
@@ -511,56 +583,34 @@ rec {
       accept ? [ ],
       keepOff ? false,
     }:
-    let
-      packageRules = builtins.filter (r: (r.rule.level or "") == "package") (flattenRules rules);
-    in
-    builtins.filter (f: keepOff || !(isOff f)) (
-      builtins.concatMap (
-        { name, rule }:
-        let
-          ctx = {
-            inherit
-              resources
-              resourceObjects
-              parts
-              config
-              meta
-              instanceName
-              namespaceName
-              annotationDomainIndex
-              resolvedDepTargets
-              knownAnnotationDomains
-              ;
-          };
-          findings = if mayReport settings name && checkAppliesTo rule ctx then rule.check ctx else [ ];
-        in
-        map (
-          f:
-          mkFinding {
-            ruleName = name;
-            resolved = resolve {
-              inherit settings rule;
-              ruleName = name;
-              target = {
-                namespace = namespaceName;
-                inherit owner;
-                instance = "${namespaceName}/${instanceName}";
-                container = f.container or null;
-              };
-              acceptance = packageAcceptance {
-                inherit accept;
-                ruleName = name;
-                finding = f;
-              };
-            };
-            level = "package";
-            finding = f;
-            inherit namespaceName instanceName;
-            tags = rule.tags or [ ];
-          }
-        ) findings
-      ) packageRules
-    );
+    evaluate {
+      subject = "package";
+      inherit
+        rules
+        settings
+        accept
+        keepOff
+        ;
+      ctx = {
+        inherit
+          resources
+          resourceObjects
+          parts
+          config
+          meta
+          instanceName
+          namespaceName
+          annotationDomainIndex
+          resolvedDepTargets
+          knownAnnotationDomains
+          ;
+      };
+      place = {
+        namespace = namespaceName;
+        instance = instanceName;
+        inherit owner;
+      };
+    };
 
   evaluateNamespaceRules =
     {
@@ -573,43 +623,21 @@ rec {
       # including kinds emitted by the active network-policy-enforcer provider.
       networkPolicyKinds ? [ "NetworkPolicy" ],
     }:
-    let
-      nsRules = builtins.filter (r: (r.rule.level or "") == "namespace") (flattenRules rules);
+    evaluate {
+      subject = "namespace";
+      inherit rules settings;
       # Without string context, a rule can key an attribute set by a
       # manifest field. Namespace and cluster rules read no context.
-      plainResources = discardContextDeep resources;
-    in
-    builtins.filter (f: !(isOff f)) (
-      builtins.concatMap (
-        { name, rule }:
-        let
-          ctx = {
-            inherit
-              instances
-              namespaceName
-              networkPolicyKinds
-              ;
-            resources = plainResources;
-          };
-          findings = if mayReport settings name && checkAppliesTo rule ctx then rule.check ctx else [ ];
-        in
-        map (
-          f:
-          mkFinding {
-            ruleName = name;
-            resolved = resolve {
-              inherit settings rule;
-              ruleName = name;
-              target.namespace = namespaceName;
-            };
-            level = "namespace";
-            finding = f;
-            inherit namespaceName;
-            tags = rule.tags or [ ];
-          }
-        ) findings
-      ) nsRules
-    );
+      ctx = {
+        inherit
+          instances
+          namespaceName
+          networkPolicyKinds
+          ;
+        resources = discardContextDeep resources;
+      };
+      place.namespace = namespaceName;
+    };
 
   evaluateClusterRules =
     {
@@ -625,46 +653,19 @@ rec {
       # scrape network policies, which `allResources` does not hold.
       derivedResources ? [ ],
     }:
-    let
-      clusterRules = builtins.filter (r: (r.rule.level or "") == "cluster") (flattenRules rules);
-      plainAllResources = discardContextDeep allResources;
-      plainDerivedResources = discardContextDeep derivedResources;
-    in
-    builtins.filter (f: !(isOff f)) (
-      builtins.concatMap (
-        { name, rule }:
-        let
-          ctx = {
-            inherit
-              allInstances
-              clusterConfig
-              externalNames
-              ;
-            allResources = plainAllResources;
-            derivedResources = plainDerivedResources;
-          };
-          findings = if mayReport settings name && checkAppliesTo rule ctx then rule.check ctx else [ ];
-        in
-        map (
-          f:
-          mkFinding {
-            ruleName = name;
-            resolved = resolve {
-              inherit settings rule;
-              ruleName = name;
-              target.namespace = f.namespace or null;
-            };
-            level = "cluster";
-            finding = f;
-            tags = rule.tags or [ ];
-            # Preserve an optional resource identity on cluster-level findings
-            # so reports distinguish equal names in different namespaces.
-            namespaceName = f.namespace or null;
-            resourceName = f.resource or null;
-          }
-        ) findings
-      ) clusterRules
-    );
+    evaluate {
+      subject = "cluster";
+      inherit rules settings;
+      ctx = {
+        inherit
+          allInstances
+          clusterConfig
+          externalNames
+          ;
+        allResources = discardContextDeep allResources;
+        derivedResources = discardContextDeep derivedResources;
+      };
+    };
 
   # Validate the `accept` argument of a builder call and return its entries
   # as `{ rule; container; reason; }`, with `container` null when the entry
@@ -697,7 +698,7 @@ rec {
 
       # Names an entry may use: every policy rule of the scorecard.
       scorecardNames = lib.unique (
-        map (r: r.name) (flattenRules builtInRules)
+        builtInNames
         ++ lib.concatLists (
           lib.mapAttrsToList (
             category: rules:
@@ -858,6 +859,7 @@ rec {
     {
       objects,
       packageFindings ? [ ],
+      # The cluster's rules, as `rulesBySubject` returns them.
       rules,
       instanceName,
       namespaceName,
@@ -866,7 +868,9 @@ rec {
       reportEveryUnused ? false,
     }:
     let
-      definitions = builtins.listToAttrs (map (r: lib.nameValuePair r.name r.rule) (flattenRules rules));
+      definitions = builtins.listToAttrs (
+        map (r: lib.nameValuePair r.name r.rule) (lib.concatLists (builtins.attrValues rules))
+      );
 
       reportsUnused = name: reportEveryUnused || !(definitions.${name}.dependsOnClusterSettings or false);
       ruleRuns = name: definitions ? ${name} && mayReport settings name;
@@ -1182,6 +1186,17 @@ rec {
           patterned = builtins.filter (t: (e.${t} or null) != null && isPattern e.${t}) (
             lib.subtractLists patternTargets reachOrder
           );
+          named = builtins.filter (t: (e.${t} or null) != null) reachOrder;
+          # Library and package warnings are in no rule set.
+          subjects = lib.unique (map (n: definitions.${n}.level or "warning") matched);
+          reachable = builtins.any (s: lib.all (t: builtins.elem t targetsOf.${s}) named) subjects;
+          findingsOf = {
+            manifest = "manifest rules";
+            package = "package rules";
+            namespace = "namespace rules";
+            cluster = "cluster rules";
+            warning = "library and package warnings";
+          };
         in
         if reachOf e == null then
           [
@@ -1224,6 +1239,12 @@ rec {
           )
           ++ lib.optional (patterned != [ ]) (
             problem "uses a `*` wildcard in ${quoted patterned}. Only `rule`, `namespace`, and `owner` support `*` wildcards." "Use an exact name in ${quoted patterned}, or match by `namespace` or `owner` instead."
+          )
+          ++ lib.optional (!reachable) (
+            problem "cannot match any finding: no matched rule or warning supports every target field set here. ${lib.concatMapStringsSep " " (s: "Valid target fields for ${findingsOf.${s}}: ${quoted (lib.reverseList targetsOf.${s})}.") subjects}" "Change this entry to use only valid target fields, or remove the entry."
+            // {
+              id = "K2638";
+            }
           )
           ++ lib.optional (accept && builtins.all (n: !(clusterMayAccept (definitionOf n))) matched) (
             problem "accepts `${e.rule}`, which cannot be accepted." "Remove the entry, or set `level` instead of `accept = true`."

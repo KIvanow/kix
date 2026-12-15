@@ -948,6 +948,93 @@ in
       ])
     }";
 
+  # An entry that names an object matches a namespace or cluster finding
+  # about that object, as it matches a manifest finding.
+  scorecard-levels-object-target-matches-namespace-and-cluster-findings =
+    let
+      about = subject: {
+        description = "Reports one ConfigMap";
+        level = subject;
+        severity = "warning";
+        check = _: [
+          {
+            namespace = "a";
+            kind = "ConfigMap";
+            resource = "settings";
+            message = "The ${subject} rule reports ConfigMap/settings.";
+          }
+        ];
+      };
+      testRules = [
+        "test.ofCluster"
+        "test.ofNamespace"
+      ];
+      reportFor =
+        object:
+        (clusterWith evalCaught.buildCluster (web { }) {
+          rules = rules // {
+            test = {
+              ofNamespace = about "namespace";
+              ofCluster = about "cluster";
+            };
+          };
+          exceptions = map (rule: exception { inherit rule object; } { accept = true; }) testRules;
+        }).scorecardReport;
+      matching = reportFor "ConfigMap/settings";
+      elsewhere = reportFor "ConfigMap/other";
+      ruleNames =
+        fs:
+        lib.sort builtins.lessThan (map (f: f.rule) (builtins.filter (f: lib.hasPrefix "test." f.rule) fs));
+    in
+    (
+      ruleNames matching.accepted == testRules
+      && ruleNames matching.findings == [ ]
+      && builtins.all (f: f.kind == "ConfigMap" && f.resource == "settings" && f.namespace == "a") (
+        builtins.filter (f: lib.hasPrefix "test." f.rule) matching.accepted
+      )
+      && ruleNames elsewhere.findings == testRules
+      && ruleNames elsewhere.accepted == [ ]
+    )
+    || throw "accepted: ${builtins.toJSON (ruleNames matching.accepted)}, findings: ${builtins.toJSON (ruleNames matching.findings)}";
+
+  # An entry whose targets no finding of its rules can have is refused
+  # with its own id, because it would match nothing and say nothing.
+  scorecard-levels-unreachable-target-refused =
+    let
+      only = target: { exceptions = [ (exception target { level = "info"; }) ]; };
+      onNamespaceRule = only {
+        rule = "security.hasNetworkPolicy";
+        instance = "a/web";
+      };
+      onClusterRule = only {
+        rule = "architecture.noUntrackedReferences";
+        owner = "app-team";
+      };
+      onWarning = only {
+        rule = "library.packageWarning";
+        container = "web";
+      };
+    in
+    refuses [
+      "cannot match any finding"
+      "Valid target fields for namespace rules: `namespace`, `object`, `container`."
+    ] onNamespaceRule
+    && builtins.elem "K2638" (ids onNamespaceRule)
+    && refuses [ "Valid target fields for cluster rules:" ] onClusterRule
+    && refuses [
+      "Valid target fields for library and package warnings: `owner`, `namespace`, `instance`, `object`."
+    ] onWarning
+    # A target that some finding of the rule can have is allowed.
+    && passes (only {
+      rule = "security.hasNetworkPolicy";
+      object = "ConfigMap/settings";
+    })
+    # So is a pattern that also matches rules whose findings have it.
+    && passes (only {
+      rule = "security.*";
+      instance = "a/web";
+    });
+
   # A library warning takes the same settings as a rule. One that is off
   # leaves the build's warnings. One at `info` or accepted moves to the
   # scorecard report. One at `error` fails the build with its own text.

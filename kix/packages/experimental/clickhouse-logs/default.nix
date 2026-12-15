@@ -35,8 +35,9 @@
 # instance's `partsOverlays` for tolerations, extra volumes and the rest.
 #
 # The agent runs as uid 0 to read the kubelet's log files and mounts host
-# paths, so the package declares the `run-as-root` grant and the namespace
-# runs at the `privileged` Pod Security level.
+# paths, so the cluster approves each path in the instance's
+# `approve.hostPath`, and the namespace runs at the `privileged` Pod
+# Security level.
 #
 # The Vector agent itself (image, options, pod spec, RBAC, health check,
 # supported Kubernetes versions, and upgrade notes) comes from

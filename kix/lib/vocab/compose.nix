@@ -374,7 +374,9 @@ rec {
   # `overrides` comes from somewhere else, such as an argument of a function
   # the package publishes in `out`. `object` names the Kubernetes object the
   # merge builds, `{ kind; name; namespace ? null; }`, when the instance
-  # builds several from one option.
+  # builds several from one option. A `locked` entry is a path, or
+  # `{ path; use; }` when another option of the package sets that path: the
+  # error then names `use` as the option to change instead.
   mergeGuarded =
     {
       scope ? null,
@@ -424,7 +426,12 @@ rec {
             if value == null then "null" else "<${builtins.typeOf value}>"
           }`)";
 
-      touched = builtins.filter (d: d != null) (map describe locked);
+      entries = map (e: if builtins.isList e then { path = e; } else e) locked;
+      hits = builtins.filter (e: e.shown != null) (map (e: e // { shown = describe e.path; }) entries);
+      touched = map (e: e.shown) hits;
+      uses = map (e: "To change ${lib.concatStringsSep "." e.path}, set ${e.use} instead.") (
+        builtins.filter (e: e ? use) hits
+      );
     in
     if touched != [ ] then
       let
@@ -435,7 +442,9 @@ rec {
         message = "${
           if option == null then "The overrides set" else "${option} overrides"
         } ${lib.concatStringsSep ", " touched}, which this package sets itself.";
-        fix = "Remove ${pronoun}${lib.optionalString (option != null) " from ${option}"}.";
+        fix = lib.concatStringsSep " " (
+          [ "Remove ${pronoun}${lib.optionalString (option != null) " from ${option}"}." ] ++ uses
+        );
       }
     else
       builtins.seq scopeFail (lib.recursiveUpdate base overrides);

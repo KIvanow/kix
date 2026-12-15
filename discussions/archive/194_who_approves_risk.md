@@ -1,6 +1,6 @@
 # 194: Who approves a workload's risk
 
-**Status:** Implemented (2026-12-15; kix#584, #586, #587, #588, #591, and the vcluster pull request that archived this doc). What was left open is in `ROADMAP.md` § Open design questions, "Workload risk approvals, what doc 194 left open".
+**Status:** Implemented (2026-12-15; kix#584, #586, #587, #588, #591, #593). What was left open is in `ROADMAP.md` § Open design questions, "Workload risk approvals, what doc 194 left open".
 **Related:** `../115_pod_spec_hardening_pass.md`, `../127_compiler_target_model.md`, `../192_virtual_clusters.md`, `../193_clusters_as_dependencies.md`
 
 ## 1. Problem

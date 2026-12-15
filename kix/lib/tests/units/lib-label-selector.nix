@@ -120,7 +120,8 @@ in
         inherit severity;
         namespace = "app";
         instance = null;
-        resource = "ServiceMonitor/cache";
+        kind = "ServiceMonitor";
+        resource = "cache";
         message = "m";
         id = "K1895";
       };
@@ -130,8 +131,7 @@ in
       ];
     in
     (
-      out.warnings
-      == [ "[K1895] [scorecard:architecture.monitorSelectorMatchesService] app/ServiceMonitor/cache: m" ]
+      out.warnings == [ "[K1895] [scorecard:architecture.monitorSelectorMatchesService] app/cache: m" ]
       && (builtins.head out.assertions).id == "K1895"
     )
     || throw "scorecard id: ${builtins.toJSON out}";

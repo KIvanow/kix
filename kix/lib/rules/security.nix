@@ -383,8 +383,9 @@ in
       ++ map (p: {
         detail = true;
         namespace = p.metadata.namespace or null;
-        resource = "NetworkPolicy/${p.metadata.name}";
-        message = "allows broader traffic than intended: ${
+        kind = "NetworkPolicy";
+        resource = p.metadata.name;
+        message = "NetworkPolicy '${p.metadata.name}' allows broader traffic than intended: ${
           lib.concatMapStringsSep "; " (id: "${(describe id).detail} (${id})") (widenedIds p)
         }.";
       }) policies;

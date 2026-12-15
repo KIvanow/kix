@@ -1,0 +1,7 @@
++++
+kind = "error"
+id = "K2638"
+library = ["scorecard.exceptions", "scorecard.rules", "kix.rules"]
+cli = ["kix check -o json"]
++++
+An entry of `scorecard.exceptions` that sets a target that no finding of its rules can carry now fails the build with `[K2638]` and lists the targets those findings carry. Before, Kix accepted the entry and it never matched. For example, `instance` or `owner` on a namespace or cluster rule such as `security.hasNetworkPolicy`, or `container` on a `library.*` warning. Remove that target or replace it with `namespace` or `object`. An entry with `object` now matches a namespace or cluster finding that names that object, so an entry such as `{ rule = "architecture.noClusterDomainLiteral"; object = "ConfigMap/settings"; accept = true; reason = "..."; }` now accepts that finding. Before, the entry matched nothing and Kix reported it as unused. Cluster findings from `architecture.monitorSelectorMatchesService`, `architecture.noClusterDomainLiteral`, and `security.noWidenedNetworkPolicy` now set `kind` in `kix-scorecard.json` and `kix check -o json`, and set `resource` to the object's name alone, so `"resource": "NetworkPolicy/app-default-deny"` becomes `"kind": "NetworkPolicy", "resource": "app-default-deny"`. The message of each policy that `security.noWidenedNetworkPolicy` lists now starts with the policy's name, because `kix check` shows only the name as the finding's place.

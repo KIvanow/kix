@@ -60,6 +60,9 @@ in
       clusterCtx ? { },
       annotationDomainIndex ? { },
       factBehaviorOverrides ? { },
+      # The cluster's scorecard rules, as `scorecard.rulesBySubject` returns
+      # them. The cluster computes them once for all its instances.
+      scorecardRules ? scorecard.rulesBySubject ((clusterConfig.scorecard or { }).rules or { }),
       # Report whether namespace/instance renders. Read by import instances
       # whose extraDeps may name another instance.
       isInstanceActive,
@@ -715,7 +718,7 @@ in
             name = resource.metadata.name or null;
             accept = r._accept or [ ];
             findings = scorecard.evaluateManifestRules {
-              rules = scorecardConfig.rules;
+              rules = scorecardRules;
               inherit
                 resource
                 instanceName
@@ -762,7 +765,7 @@ in
         );
 
         scorecardPackageFindings = scorecard.evaluatePackageRules {
-          rules = scorecardConfig.rules;
+          rules = scorecardRules;
           resources = map (r: r.rawManifest or { }) shippedResources;
           resourceObjects = shippedResources;
           inherit
@@ -786,7 +789,7 @@ in
             scorecard.reportUnusedAcceptances {
               objects = scorecardObjects ++ scorecardAbsentObjects;
               packageFindings = scorecardPackageFindings;
-              rules = scorecardConfig.rules;
+              rules = scorecardRules;
               inherit instanceName namespaceName owner;
               settings = scorecardConfig;
               reportEveryUnused = scorecardConfig.reportEveryUnusedAcceptance or false;

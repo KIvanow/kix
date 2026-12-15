@@ -947,9 +947,10 @@ in
               default, with every built-in level capped at `maxDefaultLevel`
               (`warning`), so `kix check` reports findings without failing the
               build until you raise `maxDefaultLevel` or set a rule to `error`.
-              With `false`, no rule runs and no scorecard report is written.
-              `levels`, `exceptions`, `maxDefaultLevel`, and the levels
-              packages declare still apply to library and package warnings.
+              When `false`, Kix does not run scorecard rules or write a
+              scorecard report. Warning settings in `levels`, `exceptions`,
+              `maxDefaultLevel`, and package `meta.warnings` still apply to
+              library and package warnings.
             '';
           };
           rules = lib.mkOption {

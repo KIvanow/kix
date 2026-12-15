@@ -396,7 +396,7 @@ Accepted findings record the `severity` they would have without the acceptance (
 | Unknown option field name | Module option validation error naming the unknown field |
 | Removed `scorecard.ruleOverrides` or `scorecard.maxSeverity` option | `[K1113]` printing the cluster's settings in the new syntax |
 
-When `scorecard.enable = false`, Kix runs no scorecard rules and writes no scorecard report. `scorecard.levels`, `scorecard.exceptions`, `scorecard.maxDefaultLevel`, and the level a package declares still apply to `library.*` warnings and [package warnings](#package-warnings), so a warning set to `error` still fails the build. A warning at `info` or accepted by an exception appears nowhere, because no report is written. Kix still validates `scorecard.levels`, `scorecard.exceptions`, and removed options.
+When `scorecard.enable = false`, Kix does not run scorecard rules or write a scorecard report, though it still validates `scorecard.levels`, `scorecard.exceptions`, and removed `scorecard` options. Warning settings in `scorecard.levels`, `scorecard.exceptions`, `scorecard.maxDefaultLevel`, and package `meta.warnings` still apply to `library.*` warnings and [package warnings](#package-warnings). Warnings that resolve to `"error"` still fail the build, and warnings that resolve to `"info"` or match `accept = true` in `scorecard.exceptions` are omitted from all output, including `kix check -v`.
 
 Setting `scorecard.maxDefaultLevel = "info"` also lowers `library.*` warnings to `info`, hiding them from `kix build`, `kix plan`, `kix diff`, and `kix deploy` while listing them in `kix check -v`.
 
@@ -537,7 +537,7 @@ Every `library.*` warning has a built-in level of `warning` and allows the build
 - **`"error"`**: Evaluation fails with the warning's message.
 - **`accept = true` in `scorecard.exceptions`**: Moves matching warnings to `accepted`.
 
-These settings apply with the scorecard on or off. With `scorecard.enable = false`, Kix writes no scorecard report, so a warning lowered to `info` or accepted is not listed anywhere.
+These settings still apply when `scorecard.enable = false`. Because Kix does not write a scorecard report in that case, warnings lowered to `"info"` or accepted in `scorecard.exceptions` are omitted from `kix check` as well.
 
 Package warnings use `library.packageWarning` unless the package declares a name in `meta.warnings` (see [Package warnings](#package-warnings)) or uses a `library.*` name. Scope a `scorecard.exceptions` entry with `instance`, `namespace`, or `owner` to target unnamed warnings on one instance, namespace, or owner without affecting others (matching all `library.packageWarning` warnings on that target).
 

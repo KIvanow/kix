@@ -4,7 +4,7 @@
 # The package renders what the vCluster chart renders for the settings it
 # enables: the control plane (a StatefulSet on embedded SQLite, or a
 # Deployment on an etcd StatefulSet the package deploys), its Services, its
-# config Secret `vc-config-<instance>`, two ServiceAccounts, and the Role
+# config Secret `vc-config-<instance>`, its ServiceAccounts, and the Role
 # and ClusterRole the enabled sync features need. vCluster reads its whole
 # configuration from that Secret and parses it strictly, with no defaults
 # of its own, so the package writes upstream's `config/values.yaml` at the
@@ -81,10 +81,17 @@
 #     `vc-<instance>` works from inside the host cluster. The package also
 #     adds the Service's full name to `controlPlane.proxy.extraSANs`, since
 #     vCluster's serving certificate names only `<instance>.<namespace>`.
+#   networking.advanced.clusterDomain   the host's domain. vCluster
+#     names etcd's certificate with it (pkg/certs/ensure.go upstream), and the
+#     etcd members advertise names in the host's domain.
 #   controlPlane.statefulSet, controlPlane.backingStore,
 #     controlPlane.service, controlPlane.proxy.port,
 #     controlPlane.advanced.serviceAccount and workloadServiceAccount,
-#     rbac   what the package renders itself
+#     controlPlane.distro.k8s image and container settings,
+#     controlPlane.coredns.enabled, embedded, and deployment.image,
+#     exportKubeConfig.secret, rbac, and above `none`
+#     controlPlane.distro.k8s.apiServer.extraArgs   what the package
+#     renders itself, or what `out` publishes
 #   sync.toHost.namespaces, privateNodes   other topologies, with other RBAC
 #
 # The config Secret is configuration: it holds no credential the package
@@ -101,9 +108,10 @@
 # not written yet: tenant pods on the host run under the namespace's
 # default deny, so they cannot reach their own API server (8443) or their
 # CoreDNS (1053), and the control plane cannot call webhooks served by
-# tenant pods. Doc 192 §5 explains why a plain NetworkPolicy that selects
-# tenant pods would isolate them; the rules for this traffic come with
-# consumer grants.
+# tenant pods. A plain NetworkPolicy that selects tenant pods would make
+# them isolated, so the tenant's own NetworkPolicies would no longer be
+# the only rules that apply to them. The rules for this traffic are not
+# written yet.
 #
 # `out` (the cluster contract, `kix.contracts.experimental.cluster`):
 #   out.endpoint      "https://<instance>.<namespace>.svc.<domain>:443"
@@ -125,9 +133,10 @@
 # volume rules are not granted, so snapshots that include volumes fail.
 # The control plane has no CPU limit, as in the chart. A virtual cluster is
 # as available as its control plane: at `none`, a restart pauses every
-# repair inside it (doc 192 §8.1). Traffic between tenants and the host is
+# repair inside it. Traffic between tenants and the host is
 # blocked under default deny (see network policy). `kix check` and a deploy
-# were run on kind with Cilium; managed clouds are untested.
+# were run on kind with Cilium; managed clouds are untested. The package
+# has no monitor or alerts yet.
 #
 # Moving to another release: set `release` and the digests of `image`,
 # `kubernetesImage`, `etcd.image`, and `coredns.image`, replace
@@ -186,6 +195,7 @@ let
   };
 
   isOn = v: v == true || v == "true";
+  namespacedName = lib.types.strMatching "[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-a-z0-9]*[a-z0-9])?";
   # Each workload selects on its own component, so the API Service selects
   # no etcd member.
   componentLabels = component: scope.selectorLabels // { "app.kubernetes.io/component" = component; };
@@ -252,6 +262,11 @@ let
       "server"
     ]
     [
+      "networking"
+      "advanced"
+      "clusterDomain"
+    ]
+    [
       "controlPlane"
       "statefulSet"
     ]
@@ -283,6 +298,44 @@ let
       "controlPlane"
       "advanced"
       "workloadServiceAccount"
+    ]
+    [
+      "controlPlane"
+      "coredns"
+      "enabled"
+    ]
+    [
+      "controlPlane"
+      "coredns"
+      "embedded"
+    ]
+    [
+      "controlPlane"
+      "distro"
+      "k8s"
+      "image"
+    ]
+    [
+      "controlPlane"
+      "distro"
+      "k8s"
+      "imagePullPolicy"
+    ]
+    [
+      "controlPlane"
+      "distro"
+      "k8s"
+      "resources"
+    ]
+    [
+      "controlPlane"
+      "distro"
+      "k8s"
+      "securityContext"
+    ]
+    [
+      "exportKubeConfig"
+      "secret"
     ]
     [ "privateNodes" ]
     [ "rbac" ]
@@ -820,12 +873,12 @@ in
         lib.types.submodule {
           options = {
             from = lib.mkOption {
-              type = lib.types.str;
+              type = namespacedName;
               example = "storage/object-store";
               description = "The host Service, as `<namespace>/<name>`.";
             };
             to = lib.mkOption {
-              type = lib.types.str;
+              type = namespacedName;
               example = "default/object-store";
               description = "The Service vCluster creates inside the virtual cluster, as `<namespace>/<name>`.";
             };
@@ -927,11 +980,23 @@ in
             };
           };
           policies.podSecurityStandard = config.podSecurity;
-          networking.replicateServices.fromHost = config.replicateServices.fromHost;
+          networking = {
+            replicateServices.fromHost = config.replicateServices.fromHost;
+            advanced.clusterDomain = clusterConfig.clusterDomain;
+          };
           exportKubeConfig.server = endpoint;
           controlPlane = {
             statefulSet.highAvailability.replicas = replicas;
             coredns.deployment.image = kix.image.ref config.coredns.image;
+            # The init container runs `kubernetesImage`; the config names it
+            # too, so the two agree.
+            distro.k8s.image = {
+              registry = builtins.head (lib.splitString "/" config.kubernetesImage.repository);
+              repository = lib.concatStringsSep "/" (
+                builtins.tail (lib.splitString "/" config.kubernetesImage.repository)
+              );
+              inherit (config.kubernetesImage) tag;
+            };
           }
           // lib.optionalAttrs ha {
             backingStore.etcd.deploy = {
@@ -963,7 +1028,7 @@ in
 
         rules = rbacRules {
           cfg = merged;
-          inherit (clusterConfig) k8sVersion;
+          k8sVersion = clusterConfig.k8sVersion or null;
         };
         roleRules = scope.rbac.grant rules.role;
         clusterRoleRules = scope.rbac.grant rules.cluster;
@@ -1385,6 +1450,7 @@ in
                       serviceAccount = self.etcdServiceAccount;
                       automountServiceAccountToken = false;
                       enableServiceLinks = false;
+                      # The chart's value.
                       terminationGracePeriodSeconds = 10;
                       securityContext = {
                         fsGroup = rootless.runAsGroup;

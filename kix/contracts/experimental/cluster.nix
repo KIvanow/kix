@@ -1,8 +1,9 @@
 # Define the contract for a package that runs a Kubernetes cluster inside
 # the host cluster and publishes how to reach it on `root.out`
 # (`kix.contracts.experimental.cluster`). The `vcluster` package provides
-# it, one instance per virtual cluster. Its readers are Kix's own deploy and
-# the flavor of the inner cluster's definition.
+# it, one instance per virtual cluster. No package reads it yet. The facts
+# are for the flavor of a cluster definition that deploys into the inner
+# cluster.
 #
 # The kubeconfig in `credentials` carries the cluster's CA, so the contract
 # has no separate CA field. Kix's readiness of the provider's workloads

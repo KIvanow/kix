@@ -64,6 +64,7 @@ in
       && c.sync.fromHost.nodes.enabled == false
       && c.exportKubeConfig.server == "https://env-a.vc-env-a.svc.cluster.local:443"
       && c.controlPlane.proxy.extraSANs == [ "env-a.vc-env-a.svc.cluster.local" ]
+      && c.networking.advanced.clusterDomain == "cluster.local"
       && c.controlPlane.statefulSet.highAvailability.replicas == 1
       && c.controlPlane.backingStore.etcd.deploy.enabled == false
       # An upstream default the package does not touch.
@@ -208,4 +209,60 @@ in
       && builtins.length (ofKind "StatefulSet" ms) == 2
     )
     || throw "vcluster: two namespaces give ClusterRoles ${builtins.toJSON names}";
+
+  # Locked and refused paths beyond setOwner: the kubeconfig Secret's name,
+  # the cluster domain, a list-valued refusal, and above `none` the API
+  # server's flags. The same paths at their defaults build (the controls
+  # are the other tests).
+  vcluster-settings-refuses-owned-paths =
+    evalFails (vclusterCluster {
+      config.settings.exportKubeConfig.secret.name = "other";
+    })
+    && evalFails (vclusterCluster {
+      config.settings.networking.advanced.clusterDomain = "example.internal";
+    })
+    && evalFails (vclusterCluster {
+      config.settings.sync.toHost.customResources."widgets.example.com".enabled = true;
+    })
+    && evalFails (vclusterCluster {
+      config.settings.controlPlane.distro.k8s.image.tag = "v1.35.0";
+    })
+    && evalFails (vclusterCluster {
+      extra = lib.recursiveUpdate multiZone { cluster.availability.default = "zone"; };
+      config.settings.controlPlane.distro.k8s.apiServer.extraArgs = [ "--v=4" ];
+    })
+    && !(evalFails (vclusterCluster {
+      config.settings.controlPlane.distro.k8s.apiServer.extraArgs = [ "--v=4" ];
+    }));
+
+  # A node selector shows only the matching nodes; with none, every node.
+  vcluster-sync-nodes-selector =
+    let
+      nodesOf =
+        config:
+        (configOf (vclusterCluster {
+          inherit config;
+        })).sync.fromHost.nodes;
+      some = nodesOf {
+        syncNodes = {
+          enabled = true;
+          selector.pool = "tenants";
+        };
+      };
+      all = nodesOf { syncNodes.enabled = true; };
+    in
+    (
+      some.enabled
+      &&
+        some.selector == {
+          all = false;
+          labels.pool = "tenants";
+        }
+      &&
+        all.selector == {
+          all = true;
+          labels = { };
+        }
+    )
+    || throw "vcluster: node sync renders ${builtins.toJSON { inherit some all; }}";
 }

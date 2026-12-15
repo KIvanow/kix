@@ -1,9 +1,9 @@
 # clusters/test-vcluster.nix: one vCluster virtual cluster, `env-a`, in the
 # namespace `vc-env-a`, under Cilium default deny.
 #
-# Every option of the package is on: the host's StorageClasses and nodes
-# are shown inside, and the cluster's own CoreDNS Service is replicated
-# into the virtual cluster as `default/host-dns`. kind offers availability
+# The sync options are on: the host's StorageClasses and nodes are shown
+# inside, and the cluster's own CoreDNS Service is replicated into the
+# virtual cluster as `default/host-dns`. kind offers availability
 # `none`, so the control plane is one replica on SQLite. The three-replica
 # control plane on etcd is `clusters/test-vcluster-ha.nix`.
 #

@@ -339,7 +339,7 @@ in
 {
   meta = {
     version = release;
-    description = "Datadog Agent on every node and the Datadog Cluster Agent, run by the Datadog Operator from a DatadogAgent resource";
+    description = "Datadog Agent on each node and Datadog Cluster Agent, managed by the Datadog Operator (DatadogAgent)";
     owner = "platform";
     defaultAliases = [ "datadogAgent" ];
     # Applications in every namespace send to the node agents on their own
@@ -359,8 +359,8 @@ in
   deps.datadogOperator.assertions = dep: [
     {
       assertion = !(dep.out ? release) || lib.versions.majorMinor dep.out.release == operatorRelease;
-      message = "this package writes the DatadogAgent fields of Datadog Operator ${operatorRelease}, and the datadogOperator dependency runs ${dep.out.release}.";
-      fix = "Update kix/packages/experimental/datadog-agent for that release.";
+      message = "deps.datadogOperator runs Datadog Operator ${dep.out.release}. This package builds a DatadogAgent resource for Datadog Operator ${operatorRelease}, so Kix rejected this instance.";
+      fix = "Point deps.datadogOperator at a matching Datadog Operator instance, or update kix/packages/experimental/datadog-agent for that operator version.";
     }
   ];
 
@@ -369,8 +369,8 @@ in
     [
       {
         assertion = registryOf config.image == registryOf config.clusterAgent.image;
-        message = "image comes from ${registryOf config.image} and clusterAgent.image from ${registryOf config.clusterAgent.image}, and the operator takes one registry for every image.";
-        fix = "Take both images from one registry.";
+        message = "image.repository uses registry \"${registryOf config.image}\" while clusterAgent.image.repository uses \"${registryOf config.clusterAgent.image}\". The Datadog Operator sets a single registry path (global.registry) for both images, so Kix rejected this instance.";
+        fix = "Use the same registry path in both image.repository and clusterAgent.image.repository.";
         option = "clusterAgent.image";
       }
     ]
@@ -392,7 +392,7 @@ in
       repository = "registry.datadoghq.com/agent";
       tag = release;
       digest = "sha256:a5f6622e5414351d36e23ee42ec9ffec40903c6425425e438bfac0d4986bd94b";
-      description = "The Datadog Agent image, run by the node agents.";
+      description = "Container image for the Datadog Agent pods that run on each node.";
     };
 
     clusterAgent = {
@@ -401,7 +401,7 @@ in
         tag = release;
         digest = "sha256:259f62af01f2e89ad5f4bddfb80bd2985fc1c678c1dc6495a99159423051794f";
         tagText = "config.image.tag";
-        description = "The Datadog Cluster Agent image. Datadog releases it with the Agent, so its tag follows `image.tag`. It must come from the registry of `image`.";
+        description = "Container image for the Datadog Cluster Agent. `tag` defaults to `image.tag`, and `repository` must use the same registry path as `image.repository`.";
       };
 
       resources = kix.options.resources {
@@ -413,20 +413,20 @@ in
           cpu = "1";
           memory = "512Mi";
         };
-        description = "Requests and limits of the Cluster Agent container.";
+        description = "Resource requests and limits for the `cluster-agent` container.";
       };
     };
 
     site = lib.mkOption {
       type = lib.types.enum sites;
       example = "datadoghq.eu";
-      description = "The Datadog site the organisation's account is on. The API key works only on its own site.";
+      description = "Datadog site for your organization, matching the site of your API key.";
     };
 
     clusterName = lib.mkOption {
       type = lib.types.strMatching clusterNamePattern;
       example = "production";
-      description = "The name Datadog gives this cluster: lowercase letters, digits, dots, hyphens, and underscores, starting and ending with a letter or digit. Each cluster that sends to one Datadog organisation needs its own.";
+      description = "Cluster name reported to Datadog. Use a unique name for each cluster in your Datadog organization. Must use lowercase letters, digits, dots, hyphens, and underscores, and each dot-separated part must start and end with a letter or digit.";
     };
 
     tags = lib.mkOption {
@@ -436,25 +436,25 @@ in
         "env:production"
         "team:platform"
       ];
-      description = "Tags (`key:value`) the agents add to everything they send.";
+      description = "Tags (such as `key:value`, with no spaces) added to all metrics, events, logs, and traces the agents send.";
     };
 
     logs.enabled = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Collect container logs from each node's pod log files. Without `extraSpec.features.logCollection.containerCollectAll = true`, the agents collect only from containers that carry Datadog log annotations.";
+      description = "Collect container logs from `/var/log/pods` on each node. By default, the agents collect logs only from containers with Datadog log annotations. Set `extraSpec.features.logCollection.containerCollectAll = true` to collect logs from all containers.";
     };
 
     apm.enabled = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Run the trace-agent and receive traces on TCP port ${toString tracePort} (`out.traceUrl`).";
+      description = "Run the `trace-agent` container on each node, accept APM traces over the pod network on TCP port ${toString tracePort}, and expose `out.traceUrl`.";
     };
 
     dogstatsd.enabled = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Receive DogStatsD metrics on UDP port ${toString dogstatsdPort} (`out.dogstatsdHost`, `out.dogstatsdPort`).";
+      description = "Accept DogStatsD metrics over the pod network on UDP port ${toString dogstatsdPort}, and expose `out.dogstatsdHost` and `out.dogstatsdPort`.";
     };
 
     tolerations = lib.mkOption {
@@ -466,7 +466,7 @@ in
           effect = "NoSchedule";
         }
       ];
-      description = "Taints the node agents tolerate, so they run on tainted nodes such as the control plane.";
+      description = "Pod tolerations for the node agent DaemonSet, allowing it to run on tainted nodes such as control-plane nodes.";
     };
 
     resources = kix.options.resources {
@@ -478,7 +478,7 @@ in
         cpu = "1";
         memory = "512Mi";
       };
-      description = "Requests and limits of the node agent's `agent` container.";
+      description = "Resource requests and limits for the node agent's `agent` container.";
     };
 
     apm.resources = kix.options.resources {
@@ -490,7 +490,7 @@ in
         cpu = "1";
         memory = "512Mi";
       };
-      description = "Requests and limits of the node agent's `trace-agent` container.";
+      description = "Resource requests and limits for the node agent's `trace-agent` container (used when `apm.enabled` is `true`).";
     };
 
     extraSpec = lib.mkOption {
@@ -501,25 +501,26 @@ in
         features.logCollection.containerCollectAll = true;
       };
       description = ''
-        Merged over the DatadogAgent spec (`v2alpha1`). Refused, because
-        options, dependencies, or the network policy set them:
-        `global.site`, `global.clusterName`, `global.tags`,
-        `global.registry`, `global.credentials`, `global.networkPolicy`,
-        `features.admissionController.enabled`, `features.apm.enabled`,
-        the host port and Unix socket settings of `features.apm` and
-        `features.dogstatsd`, `features.dogstatsd.nonLocalTraffic`,
-        `features.logCollection.enabled`, and under `override.nodeAgent`
-        and `override.clusterAgent` the `image`, `tolerations`,
-        `priorityClassName`, `replicas`, and `hostNetwork` the package
-        sets, `global.clusterAgentToken` and `global.clusterAgentTokenSecret`
-        (the `clusterAgentToken` dependency), the `agent` container's `env`
-        under `override.nodeAgent.containers`, and in the `env` lists of
-        `override.nodeAgent` and `override.clusterAgent` the variables
-        ${lib.concatStringsSep ", " ownedEnv}. Also refused:
-        `global.localService.nameOverride`, because `out.dogstatsdHost` and
-        `out.traceUrl` name the operator's default Service, and
-        `features.clusterChecks.useClusterChecksRunners`, because the
-        package writes no network policy for the runner pods.
+        Extra fields deep-merged into the `DatadogAgent` (`v2alpha1`) `spec`.
+
+        Kix rejects fields managed by package options, dependencies, or
+        network policies:
+        - `global`: `site`, `clusterName`, `tags`, `registry`, `credentials`,
+          `clusterAgentToken`, `clusterAgentTokenSecret`, `networkPolicy`, and
+          `localService.nameOverride` (because `out.dogstatsdHost` and
+          `out.traceUrl` use the operator's default `<instance>-agent`
+          Service).
+        - `features`: `admissionController.enabled`, `logCollection.enabled`,
+          `apm.enabled`, `apm.hostPortConfig`, `apm.unixDomainSocketConfig`,
+          `dogstatsd.nonLocalTraffic`, `dogstatsd.hostPortConfig`,
+          `dogstatsd.unixDomainSocketConfig`, and
+          `clusterChecks.useClusterChecksRunners = true` (because this package
+          creates no network policy for cluster check runner pods).
+        - `override`: `image` and `hostNetwork` on `nodeAgent` and
+          `clusterAgent`; `tolerations`, `priorityClassName`, and
+          `containers.agent.env` on `nodeAgent`; `replicas` on `clusterAgent`;
+          and ${lib.concatStringsSep ", " ownedEnv} in `nodeAgent.env` or
+          `clusterAgent.env`.
       '';
     };
   };
@@ -548,8 +549,8 @@ in
           else
             scope.fail {
               dependency = "datadogOperator";
-              message = "the datadogOperator dependency has no out.operandSelectors, as with an import.";
-              fix = "This package reads the operator's CRD handle and pod labels from it. Wire a managed datadog-operator instance with deps.datadogOperator = ref.<namespace>.<instance>.";
+              message = "deps.datadogOperator does not expose out.operandSelectors. This package needs the DatadogAgent CRD and pod labels from a managed datadog-operator instance, so Kix stopped the build.";
+              fix = "Point deps.datadogOperator at a packages.experimental.datadog-operator instance in the same namespace with deps.datadogOperator = ref.<namespace>.<instance>.";
             };
         operatorNamespace = (scope.forService datadogOperator).namespaceName;
         _sameNamespace =
@@ -558,8 +559,8 @@ in
           else
             scope.fail {
               dependency = "datadogOperator";
-              message = "the datadogOperator dependency runs in namespace ${operatorNamespace}, and it reconciles DatadogAgents in its own namespace only.";
-              fix = "Put this instance in namespace ${operatorNamespace}, or wire a datadog-operator instance in namespace ${ns}.";
+              message = "deps.datadogOperator runs in namespace \"${operatorNamespace}\", which differs from this instance's namespace. The Datadog Operator watches only its own namespace, so Kix stopped the build.";
+              fix = "Move this instance to namespace \"${operatorNamespace}\", or move the datadog-operator instance to namespace \"${ns}\".";
             };
 
         ak = kix.contracts.secret.helpers.use {
@@ -594,20 +595,20 @@ in
           if extra ? global && extra.global ? localService && extra.global.localService ? nameOverride then
             scope.fail {
               option = "extraSpec";
-              message = "extraSpec sets global.localService.nameOverride, and out.dogstatsdHost, out.traceUrl, and the network policy Kix derives for callers name the operator's default Service, ${name}-agent.";
-              fix = "Remove it, and name the instance after the Service you want.";
+              message = "extraSpec sets global.localService.nameOverride. out.dogstatsdHost, out.traceUrl, and generated caller network policies all target the operator's default Service \"${name}-agent\", so Kix stopped the build.";
+              fix = "Remove global.localService.nameOverride from extraSpec. To change the \"<instance>-agent\" Service name prefix, rename this instance.";
             }
           else if (extra.features.clusterChecks.useClusterChecksRunners or false) == true then
             scope.fail {
               option = "extraSpec";
-              message = "extraSpec sets features.clusterChecks.useClusterChecksRunners, and the package writes no network policy for cluster check runner pods, so under default deny they could not reach Datadog or the Cluster Agent.";
-              fix = "Remove it. The node agents run the cluster checks the Cluster Agent hands out.";
+              message = "extraSpec sets features.clusterChecks.useClusterChecksRunners = true. This package creates no network policy for separate cluster check runner pods, which would block them from reaching Datadog or the Cluster Agent when network policies are enabled, so Kix stopped the build.";
+              fix = "Remove features.clusterChecks.useClusterChecksRunners from extraSpec (or set it to false). By default, the node agents run the cluster checks dispatched by the Cluster Agent.";
             }
           else if ownedEnvSet != [ ] then
             scope.fail {
               option = "extraSpec";
-              message = "extraSpec sets ${lib.concatStringsSep ", " ownedEnvSet} in an override env list, and the package or its dependencies set them.";
-              fix = "Remove them. Use dogstatsd.enabled, deps.apiKey, or deps.clusterAgentToken instead.";
+              message = "extraSpec sets ${lib.concatStringsSep ", " ownedEnvSet} in override.nodeAgent.env or override.clusterAgent.env, overriding environment variables managed by this package. Kix stopped the build.";
+              fix = "Remove DD_USE_DOGSTATSD, DD_API_KEY, and DD_CLUSTER_AGENT_AUTH_TOKEN from extraSpec.override, and configure dogstatsd.enabled, deps.apiKey, or deps.clusterAgentToken instead.";
             }
           else
             null;

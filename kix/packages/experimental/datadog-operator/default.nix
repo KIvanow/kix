@@ -126,13 +126,13 @@ in
 {
   meta = {
     version = release;
-    description = "Datadog Operator: runs the Datadog Agent declared as a DatadogAgent resource";
+    description = "Datadog Operator: deploys and manages the Datadog Agent and Cluster Agent from DatadogAgent resources";
     owner = "platform";
     defaultAliases = [ "datadogOperator" ];
     conflictsWith = [
       {
         key = "cluster:datadogOperator";
-        reason = "the DatadogAgent definitions are cluster-wide, and the operator names the ClusterRoles it writes after the DatadogAgent alone";
+        reason = "Datadog Operator installs cluster-wide CRDs and creates agent ClusterRoles named without a namespace, so two operator instances could collide";
       }
     ];
   };
@@ -143,7 +143,7 @@ in
       (kix.image.checkRelease {
         inherit (config) image;
         inherit release;
-        reason = "the CRDs in kix/packages/experimental/datadog-operator/crds and the roles in its rbac directory come from Datadog Operator ${release}";
+        reason = "the CRDs in kix/packages/experimental/datadog-operator/crds and the RBAC roles in kix/packages/experimental/datadog-operator/rbac come from Datadog Operator ${release}";
         fix = "To update this package to another version, follow the instructions at the top of kix/packages/experimental/datadog-operator/default.nix.";
       })
     ];
@@ -153,7 +153,7 @@ in
       repository = "registry.datadoghq.com/operator";
       tag = release;
       digest = "sha256:20e54617bbc599fadf08ded288829f854c999d4f996698c1246d00ecac59a879";
-      description = "Operator image. Its major.minor must be the package's release.";
+      description = "Container image for the Datadog Operator. Its major and minor version must match the CRDs and RBAC roles bundled in this package.";
     };
 
     resources = kix.options.resources {
@@ -165,18 +165,18 @@ in
         cpu = "1";
         memory = "512Mi";
       };
-      description = "Requests and limits of the operator container. Upstream's chart sets none.";
+      description = "Resource requests and limits for the `operator` container.";
     };
 
     extraArgs = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
       example = [ "-loglevel=debug" ];
-      description = "Flags appended to the operator's, from cmd/main.go upstream. The flags the package sets are refused.";
+      description = "Extra command-line flags passed to the Datadog Operator (such as `-loglevel=debug`). Kix rejects flags managed by this package: `-metrics-addr`, `-enable-leader-election`, `-datadogAgentEnabled`, `-operatorMetricsEnabled`, `-remoteConfigEnabled`, `-remoteUpdatesEnabled`, and `-supportCilium`.";
     };
 
     env = kix.options.env // {
-      description = "Extra operator environment variables. A value is a string, a `fieldRef`, or a `secretKeyRef` source naming a Secret managed outside Kix with `kix.untrackedRef`. The variables the package sets are refused.";
+      description = "Extra environment variables for the `operator` container. Each value is a string, a `fieldRef` source, or a `secretKeyRef` source naming an external Secret with `kix.untrackedRef`. Kix rejects `WATCH_NAMESPACE`, `POD_NAME`, and `POD_NAMESPACE` (set by this package), as well as `DD_AGENT_WATCH_NAMESPACE`, `DD_API_KEY`, and `DD_APP_KEY`.";
     };
   };
 
@@ -208,7 +208,7 @@ in
                   POD_NAME = fieldRef "metadata.name";
                   POD_NAMESPACE = fieldRef "metadata.namespace";
                 };
-                from = "this package: the operator watches its own namespace, where datadog-agent writes the DatadogAgent";
+                from = "the operator pod's metadata (set by this package so the operator identifies itself and watches only its own namespace)";
               }
               {
                 names = [
@@ -216,7 +216,7 @@ in
                   "DD_API_KEY"
                   "DD_APP_KEY"
                 ];
-                reason = "the operator watches its own namespace, and holds no Datadog credentials because it sends nothing to Datadog.";
+                reason = "the operator watches only its own namespace and sends no telemetry to Datadog (pass the Agent API key through deps.apiKey on datadog-agent instead).";
               }
             ];
           } config.env
@@ -238,7 +238,7 @@ in
                 "-remoteUpdatesEnabled=false"
                 "-supportCilium=false"
               ];
-              reason = "the probes, the leader election, the vendored definitions, and Kix's network policy depend on it.";
+              reason = "this package manages the operator's metrics port, leader election, enabled controllers, remote configuration, and network policy generation.";
             }
           ];
         } config.extraArgs;

@@ -154,6 +154,7 @@ rec {
         inherit
           instanceName
           namespaceName
+          homeNamespaceName
           namespaceResource
           clusterLabels
           clusterDomain

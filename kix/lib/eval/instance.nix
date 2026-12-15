@@ -744,17 +744,17 @@ in
               reasons = r._needs or { };
             }) (builtins.filter (r: (r.rawManifest or { }) ? kind) shippedResources)
           );
-          createdPods = builtins.foldl' (acc: m: lib.recursiveUpdate acc m.needs) { } (
-            builtins.filter (v: v._type == "kix-created-pods") (
-              collectTypedAttrs {
-                excludeKeys = [
-                  "root"
-                  "meta"
-                ];
-              } parts
-            )
-          );
+          createdPods = builtins.foldl' (acc: m: lib.recursiveUpdate acc m.needs) { } createdPodMarkers;
         };
+
+        createdPodMarkers = builtins.filter (v: v._type == "kix-created-pods") (
+          collectTypedAttrs {
+            excludeKeys = [
+              "root"
+              "meta"
+            ];
+          } parts
+        );
 
         # Entries of a chart's `accept` for objects the chart did not render.
         scorecardAbsentObjects = map (o: o // { findings = [ ]; }) (
@@ -1043,6 +1043,14 @@ in
             _hookResources = _scopeInjectedResources ++ processorResources;
             _scorecardFindings = scorecardFindings;
             _podNeeds = podNeeds;
+            # `{ ns; labels; }` for pods the instance declares with
+            # `scope.createdPods`, in the namespace of the scope that declared
+            # them. Selectors may match them as they match a rendered pod
+            # template.
+            _createdPodLabels = map (m: {
+              ns = m.namespace;
+              inherit (m) labels;
+            }) (builtins.filter (m: m.labels != { }) createdPodMarkers);
             inherit _dnsMissing;
             _diagnostics = {
               warnings = diagnostics.allWarnings;

@@ -3135,7 +3135,7 @@ let
                 kind = "ConfigMap";
                 name = "priv-cm";
               };
-              created = scope.createdPods { privileged = "the operator's pods are privileged"; };
+              created = scope.createdPods { needs.privileged = "the operator's pods are privileged"; };
               root = self.cm;
             };
         };

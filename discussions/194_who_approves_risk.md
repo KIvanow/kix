@@ -1,6 +1,6 @@
 # 194: Who approves a workload's risk
 
-**Status:** Accepted. Steps 1 to 4 implemented; steps 5 and 6 remain (§6). Consumer approvals (§3.8) moved to doc 193, and the admission policy backend (§3.9) to `interesting_thoughts/195_admission_policy_backend.md`. Section 8 records where step 3 differs from this text.
+**Status:** Accepted. Steps 1 to 5 implemented; step 6 remains (§6). Consumer approvals (§3.8) moved to doc 193, and the admission policy backend (§3.9) to `interesting_thoughts/195_admission_policy_backend.md`. Section 8 records where step 3 differs from this text.
 **Related:** `115_pod_spec_hardening_pass.md`, `127_compiler_target_model.md`, `192_virtual_clusters.md`, `193_clusters_as_dependencies.md`
 
 ## 1. Problem
@@ -332,10 +332,15 @@ nothing uses.
    scorecard grant path. Custom scorecard rules stop receiving them.
 4. The label backend: every owned namespace labelled, `enforce-version`
    pinned, distribution namespaces explicit.
-5. Pods Kix does not render (§3.3): `scope.createdPods` takes the labels of
-   those pods, the network policy check matches selectors against them, and
-   operator contracts publish them for consumers. This covers pods people
-   create by hand as well as an operator's.
+5. Pods Kix does not render (§3.3): `scope.createdPods { labels; needs; }`,
+   and the selector checks for Services, network policies, and
+   PodDisruptionBudgets match declared labels in the instance's namespace.
+   This covers pods people create by hand as well as an operator's. Built
+   2026-12-15. Operator contracts publishing the needs of pods an operator
+   creates in a consumer's namespace was left out: no operator in the
+   repository is known to need more than `baseline` there (the restricted
+   audit lists StackGres, ClickHouse, RabbitMQ, CDI, Velero, and KubeVirt
+   launchers as unverified). It comes back when a deploy shows one does.
 6. vcluster offers privileged tenants through `approve.createdPods` (§7.2,
    the form without a grant). The 17 holders moved in step 3.
 

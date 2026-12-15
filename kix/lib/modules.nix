@@ -1011,9 +1011,8 @@ in
                       type = lib.types.bool;
                       default = true;
                       description = ''
-                        Whether to honor package `accept` entries and
-                        `meta.unsafe` grants for this rule. Set `false` to
-                        report those findings anyway.
+                        Whether to honor package `accept` entries for this
+                        rule. Set `false` to report those findings anyway.
                       '';
                     };
                   };
@@ -1093,8 +1092,8 @@ in
               multiple entries match a finding, the one with the most specific
               target wins (`container`, `object`, `instance`, `namespace`, then
               `owner`); ties go to an exact `rule` name over a `*` pattern. A
-              matching exception overrides `levels`, package `accept` entries,
-              and `meta.unsafe` grants.
+              matching exception overrides `levels` and package `accept`
+              entries.
             '';
           };
           # The two options that `levels`, `exceptions`, and
@@ -1326,12 +1325,14 @@ in
         default = { };
         description = ''
           Named workload interceptors, run inside scope.mkDeployment/
-          mkStatefulSet/mkDaemonSet/mkJob/mkHelmWorkload BEFORE
+          mkStatefulSet/mkDaemonSet/mkJob/mkCronJob/mkHelmWorkload BEFORE
           builtins.toFile seals the workload.
-          fn :: ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; }
+          fn :: ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; podSpec ? { }; }
           `requires` is spliced into the workload pre-seal (earlier-wave
           guarantee); `resources` ride the `_injectedResources` sideband
-          into the instance's part resources. Interceptors read the raw
+          into the instance's part resources. `podSpec` fields are merged
+          into the pod template's spec; a field the author sets wins, and
+          an earlier interceptor wins over a later one. Interceptors read the raw
           workload input and outer-fixpoint data only. They must never
           force the resource under construction. Resource emission goes
           through ctx.emit (sealing capability only), not the authoring

@@ -68,9 +68,6 @@ rec {
     else
       value;
 
-  # Attach `ctx` to every string in `value`. A number or a boolean cannot
-  # carry string context, so a consumer that reads one from `.manifest`
-  # gets no dependency on the resource.
   # Return whether `apiVersion` and `kind` name a network policy kind.
   isNetworkPolicy =
     { apiVersion, kind }: builtins.elem "${util.groupOf apiVersion}/${kind}" networkPolicyKindIds;
@@ -84,6 +81,9 @@ rec {
 
   inherit (util) discardContextDeep;
 
+  # Attach `ctx` to every string in `value`. A number or a boolean cannot
+  # carry string context, so a consumer that reads one from `.manifest`
+  # gets no dependency on the resource.
   attachCtxDeep =
     ctx: value:
     if value == null then
@@ -323,7 +323,7 @@ rec {
               fix = "Change the holdsData function to return true when deleting the resource loses data, or false when it does not.";
             };
       cede = ownership.cede or [ ];
-      _ownershipCheck =
+      _removalAndOwnershipCheck =
         if whenRemoved != null && whenRemoved != "keep" then
           fail {
             message = "${kind} '${name}' sets `whenRemoved` to ${builtins.toJSON whenRemoved}; `whenRemoved` must be `\"keep\"` or `null`. Kix rejected this resource.";
@@ -433,7 +433,7 @@ rec {
       # resolveKeeps runs here so rawManifest (and the identity JSON derived
       # from it) never carries the _kixKeep marker, and so rawManifest
       # consumers see keep-built containers the way they will render.
-      rawManifest = builtins.seq _ownershipCheck (
+      rawManifest = builtins.seq _removalAndOwnershipCheck (
         builtins.seq _extraShadowCheck (
           withoutSpecDependencies (
             normalize.resolveKeeps (

@@ -212,7 +212,10 @@ let
       wireDb ? (db: db.out.fqdn),
     }:
     {
-      meta.version = "test";
+      meta = {
+        version = "test";
+      }
+      // lib.optionalAttrs hostNetwork { podSecurity = "privileged"; };
       build =
         {
           self,
@@ -3100,7 +3103,9 @@ let
 
     # A package that needs a Pod Security level gets it on its namespace;
     # a namespace pinned stricter than an instance needs is an eval error;
-    # a namespace nobody asks about carries no label.
+    # a namespace nobody asks about gets baseline when Kix deploys into it
+    # or the cluster declares it, and no label when it holds only imports
+    # or is one Kubernetes creates itself.
     t92-pod-security-level-from-package-meta =
       let
         privileged = mkCmPackage {
@@ -3115,12 +3120,14 @@ let
             instances.plain.app.package = mkCmPackage { name = "plain-cm"; };
             namespaces.pinned.podSecurity = "restricted";
             instances.pinned.app.package = mkCmPackage { name = "pinned-cm"; };
+            namespaces.empty = { };
+            instances.kube-system.sys.package = mkCmPackage { name = "sys-cm"; };
+            instances.elsewhere.db.package = eval.mkImport { out = { }; };
           }
         ]);
-        label =
-          ns:
-          ((byName ns (ofKind "Namespace" ms)).metadata.labels or { })."pod-security.kubernetes.io/enforce"
-            or null;
+        labelsOf = ns: (byName ns (ofKind "Namespace" ms)).metadata.labels or { };
+        label = ns: (labelsOf ns)."pod-security.kubernetes.io/enforce" or null;
+        version = (labelsOf "plain")."pod-security.kubernetes.io/enforce-version" or null;
         conflict = evalFails (mkCluster [
           baseInstances
           {
@@ -3130,9 +3137,16 @@ let
         ]);
       in
       (
-        label "virt" == "privileged" && label "plain" == null && label "pinned" == "restricted" && conflict
+        label "virt" == "privileged"
+        && label "plain" == "baseline"
+        && label "pinned" == "restricted"
+        && label "empty" == "baseline"
+        && label "kube-system" == null
+        && label "elsewhere" == null
+        && version == "v1.36"
+        && conflict
       )
-      || throw "pod security: virt=${toString (label "virt")} plain=${toString (label "plain")} pinned=${toString (label "pinned")} conflict=${toString conflict}";
+      || throw "pod security: virt=${toString (label "virt")} plain=${toString (label "plain")} pinned=${toString (label "pinned")} empty=${toString (label "empty")} kube-system=${toString (label "kube-system")} elsewhere=${toString (label "elsewhere")} version=${toString version} conflict=${toString conflict}";
 
     # Manifest rules see what the compiler derived, not only what the
     # package wrote: a probe rule that fires on PodDisruptionBudgets fires

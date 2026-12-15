@@ -394,7 +394,10 @@ let
       hostNetwork ? false,
     }:
     {
-      meta.version = "test";
+      meta = {
+        version = "test";
+      }
+      // lib.optionalAttrs hostNetwork { podSecurity = "privileged"; };
       build =
         {
           self,

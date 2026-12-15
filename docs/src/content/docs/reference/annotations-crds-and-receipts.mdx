@@ -30,7 +30,7 @@ Most `kix.run/*` metadata is stamped automatically by resource builders (`scope.
 | `kix.run/consumer` | `Namespace` resources in consumer clusters | Names the consumer cluster (built with `kix.interface`) that owns the namespace, allowing platform network policies to select consumer pods. |
 | `kix.run/policy-type` | Derived network policies | Rule category that produced a derived network policy (`"default-deny"`, `"caller-ingress"`, `"scrape"`, `"cr-operand"`, `"apiserver-supplement"`, `"external-ingress-supplement"`, `"gateway"`, `"ingress-controller"`, `"operator-managed-workload"`, or `"platform-intent"`). Basic per-workload egress and ingress policies omit this label. |
 | `kix.run/db-cluster` | `stackgres-database` and `cnpg-database` resources | Name of the target PostgreSQL cluster resource that the database belongs to. |
-| `pod-security.kubernetes.io/enforce` | `Namespace` resources | Pod Security Admission level (`privileged`, `baseline`, or `restricted`) set from `namespaces.<name>.podSecurity`, package `meta.podSecurity`, or a platform interface. |
+| `pod-security.kubernetes.io/enforce` | `Namespace` resources | Pod Security Admission level (`privileged`, `baseline`, or `restricted`) set from `namespaces.<name>.podSecurity`, package `meta.podSecurity`, or a platform interface, otherwise `baseline` on a namespace Kix deploys into or the cluster declares. Kix also sets `pod-security.kubernetes.io/enforce-version` to the Kubernetes release whose rules its build check implements. |
 
 ### Build identity and live ownership annotations
 

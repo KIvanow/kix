@@ -328,7 +328,10 @@ let
   # A host-network DaemonSet whose ServiceMonitor endpoint names a target
   # port no container declares, so the scrape port has no number.
   hostExporter = {
-    meta.version = "test";
+    meta = {
+      version = "test";
+      podSecurity = "privileged";
+    };
     build =
       {
         self,

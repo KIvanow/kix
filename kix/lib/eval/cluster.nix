@@ -220,6 +220,38 @@ in
         in
         if consumerSide == null then own else consumerSide.stamp nsName own;
 
+      # Return the level a namespace gets when neither the cluster nor any of
+      # its instances sets one. Kix enforces `baseline` on every namespace it
+      # deploys into or that the cluster declares. Kubernetes creates
+      # kube-system, kube-public, and kube-node-lease itself and runs its own
+      # pods there, which Kix cannot check, so those stay unlabelled.
+      podSecurityFloor = "baseline";
+      distributionNamespaces = [
+        "kube-system"
+        "kube-public"
+        "kube-node-lease"
+      ];
+      floorOf =
+        nsName:
+        if
+          !(builtins.elem nsName distributionNamespaces)
+          && (builtins.elem nsName deployedNsNames || cfg.namespaces ? ${nsName})
+        then
+          podSecurityFloor
+        else
+          null;
+
+      # Return the levels the active instances in a namespace ask for in
+      # meta.podSecurity.
+      instanceLevels =
+        nsName:
+        lib.filter (n: n.level != null) (
+          lib.mapAttrsToList (instName: _: {
+            inherit instName;
+            level = (peekedMetas.${nsName}.${instName}).podSecurity or null;
+          }) (resolvableInstances.${nsName} or { })
+        );
+
       # Derive the namespace level from its active instances unless the
       # cluster sets one explicitly. An inactive optional instance deploys no
       # pods, so it does not widen the level. Reject an explicit level that is more restrictive than
@@ -228,12 +260,7 @@ in
         nsName:
         let
           declared = (namespaceConfig nsName).podSecurity or null;
-          needs = lib.filter (n: n.level != null) (
-            lib.mapAttrsToList (instName: _: {
-              inherit instName;
-              level = (peekedMetas.${nsName}.${instName}).podSecurity or null;
-            }) (resolvableInstances.${nsName} or { })
-          );
+          needs = instanceLevels nsName;
           ranked = map (n: n // { rank = podSecurityRank nsName n.instName n.level; }) needs;
           mostPermissive = builtins.foldl' (
             acc: n: if acc == null || n.rank < acc.rank then n else acc
@@ -241,7 +268,7 @@ in
           declaredRank = if declared == null then null else podSecurityRank nsName "namespace" declared;
         in
         if mostPermissive == null then
-          declared
+          if declared != null then declared else floorOf nsName
         else if declaredRank != null && declaredRank > mostPermissive.rank then
           fail {
             instance = "${nsName}/${mostPermissive.instName}";
@@ -1186,6 +1213,8 @@ in
               consumerSide.podSecuritySourceOf ns
             else if (cfg.namespaces.${ns}.podSecurity or null) != null then
               "set by namespaces.${ns}.podSecurity"
+            else if instanceLevels ns == [ ] then
+              "the level Kix sets on a namespace when nothing asks for another [K5870]; set `namespaces.${ns}.podSecurity` or the package's meta.podSecurity to change it"
             else
               "the level its instances ask for in meta.podSecurity";
           ofInstance =

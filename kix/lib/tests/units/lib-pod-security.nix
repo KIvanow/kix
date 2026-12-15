@@ -77,8 +77,62 @@ let
         root = self.deployment;
       };
   };
+
+  # The evaluator loaded so that a failed assertion does not stop the
+  # build, which leaves `diagnostics.failedAssertions` readable.
+  evalCaught = (import ../caught.nix { inherit lib; }).loadCaught ../../eval {
+    inherit lib;
+    k8s = import ../../core { inherit lib; };
+    self = ../../../..;
+  };
 in
 {
+  # A namespace nothing sets a level for enforces baseline, and the build
+  # refuses a host-network pod there with the error id of the default. The
+  # cluster can widen the namespace.
+  lib-pod-security-default-baseline-refuses-host-network =
+    let
+      hostPackage = {
+        build =
+          { self, scope, ... }:
+          {
+            deployment = scope.mkDeployment {
+              name = "app";
+              spec = {
+                selector.matchLabels = scope.selectorLabels;
+                template = {
+                  metadata.labels = scope.selectorLabels;
+                  spec = {
+                    hostNetwork = true;
+                    containers = [ (echoContainer // { image = "registry.example.com/app:1"; }) ];
+                  };
+                };
+              };
+            };
+            root = self.deployment;
+          };
+      };
+      failed =
+        extra:
+        builtins.filter (a: (a.rule or "") == "podSecurity.level")
+          (evalCaught.buildCluster {
+            name = "test";
+            modules = [
+              baseInstances
+              ({ instances.web.app.package = hostPackage; } // extra)
+            ];
+          }).diagnostics.failedAssertions;
+      refused = failed { };
+      widened = failed { namespaces.web.podSecurity = "privileged"; };
+    in
+    (
+      builtins.length refused == 1
+      && lib.hasInfix "[K5870]" (builtins.head refused).message
+      && lib.hasInfix "\"baseline\"" (builtins.head refused).message
+      && widened == [ ]
+    )
+    || throw "refused ${builtins.toJSON refused}; widened ${builtins.toJSON widened}";
+
   lib-pod-security-restricted-pod-passes =
     (passes "restricted" restrictedPod && passes "baseline" restrictedPod)
     || throw "a restricted pod failed: ${builtins.toJSON (problemsOf "restricted" (deployment restrictedPod))}";
@@ -319,8 +373,8 @@ in
     || throw "a baseline container built under \"restricted\", it failed under \"baseline\", or echo-server failed under \"restricted\"";
 
   # An optional instance that nothing activates deploys no pods, so its
-  # level does not reach its namespace. The same instance, not optional,
-  # does.
+  # level does not reach its namespace, which keeps the default baseline.
+  # The same instance, not optional, widens it.
   lib-pod-security-inactive-optional-does-not-widen =
     let
       privilegedPackage = {
@@ -362,6 +416,6 @@ in
         instances.web.agent.optional = false;
       });
     in
-    (inactive == null && required == "privileged")
+    (inactive == "baseline" && required == "privileged")
     || throw "namespace level was ${builtins.toJSON inactive} with the optional instance inactive, and ${builtins.toJSON required} with it required";
 }

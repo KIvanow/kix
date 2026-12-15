@@ -791,8 +791,10 @@ in
                           memory = "128Mi";
                         };
                       };
-                      # DAC_READ_SEARCH lets root descend into directories
-                      # other uids made unreadable to it.
+                      # DAC_OVERRIDE lets root descend into directories
+                      # other uids made unreadable to it. The narrower
+                      # DAC_READ_SEARCH is outside the Pod Security
+                      # baseline set.
                       securityContext = {
                         runAsNonRoot = false;
                         runAsUser = 0;
@@ -801,7 +803,7 @@ in
                         capabilities = {
                           add = [
                             "CHOWN"
-                            "DAC_READ_SEARCH"
+                            "DAC_OVERRIDE"
                           ];
                           drop = [ "ALL" ];
                         };

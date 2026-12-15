@@ -358,6 +358,11 @@ in
 {
   inherit baselineCapabilities;
 
+  # Name the Kubernetes release whose Pod Security Standards `violations`
+  # implements. Namespaces pin `pod-security.kubernetes.io/enforce-version`
+  # to it, so a newer Kubernetes enforces the same rules this file checks.
+  standardsVersion = "v1.36";
+
   # The controls `needs` reports, and that a package may give reasons for.
   controls = [
     "allowPrivilegeEscalation"

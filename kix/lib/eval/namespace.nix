@@ -2,6 +2,7 @@
 
 let
   inherit (k8s) clusterScoped mkResource;
+  inherit (import ./pod-security.nix { inherit lib; }) standardsVersion;
 in
 
 {
@@ -39,6 +40,7 @@ in
           }
           // lib.optionalAttrs (podSecurity != null) {
             "pod-security.kubernetes.io/enforce" = podSecurity;
+            "pod-security.kubernetes.io/enforce-version" = standardsVersion;
           };
         inherit annotations;
       };

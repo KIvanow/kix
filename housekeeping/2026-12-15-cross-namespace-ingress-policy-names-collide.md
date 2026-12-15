@@ -8,3 +8,5 @@ consumer's namespace. So `apps/consumer` and `web/consumer` both reading
 A shared store, database, or queue with an app deployed in several namespaces
 under one name hits it. Seen while writing kix/lib/tests/units/garage.nix,
 which names its consumers per namespace to step around it.
+
+Loki hits it too: `logs/loki` and `logs-old/loki`, each with an `s3Bucket` on one Garage, fail with `CiliumNetworkPolicy/storage/loki-statefulset-loki-to-garage-ingress` (seen on kind with clusters/test-loki-bucket.nix). One Loki per team or environment, all named `loki`, sharing a store is the common shape.

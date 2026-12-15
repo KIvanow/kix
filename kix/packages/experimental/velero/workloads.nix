@@ -7,6 +7,7 @@
   scope,
   lib,
   kix,
+  clusterConfig,
   cloudCredentials,
   repositoryPassword ? null,
   objectStorage ? null,
@@ -83,8 +84,12 @@ let
   # location's cloud API. An in-cluster store wired as `objectStorage`
   # is opened by the location's operand policy instead.
   externalPorts = lib.unique (
-    lib.optional (objectStorage == null) (if bsl.config ? s3Url then urlPort bsl.config.s3Url else 443)
-    ++ lib.optional (config.volumeSnapshotLocation != null) 443
+    builtins.filter (port: port != null) (
+      lib.optional (objectStorage == null) (
+        if bsl.config ? s3Url then urlPort clusterConfig.clusterDomain bsl.config.s3Url else 443
+      )
+      ++ lib.optional (config.volumeSnapshotLocation != null) 443
+    )
   );
 
   credentialFile = creds.file;

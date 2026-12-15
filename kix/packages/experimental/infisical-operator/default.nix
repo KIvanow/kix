@@ -168,7 +168,7 @@ let
   # The metrics Service, whose name the alerts select on.
   metricsServiceName = "${name}-metrics";
 
-  egress = import ./egress.nix { inherit lib; };
+  egress = import ./egress.nix { inherit lib kix; };
 
   inherit (scope.rbac)
     group

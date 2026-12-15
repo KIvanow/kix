@@ -884,6 +884,58 @@ in
     in
     map (r: r.id or null) got == [ "K0001" ] || throw "mergeArgs id: ${builtins.toJSON got}";
 
+  # An entry's own `id` reaches only the refusals of its flags, over the
+  # call's `id`; an entry without one keeps the call's.
+  lib-options-typing-merge-args-entry-id =
+    let
+      helpers = import ../caught.nix { inherit lib; };
+      refusals =
+        callId: words:
+        helpers.records (
+          ((helpers.caught ../../vocab/compose.nix { inherit lib; }).mergeArgs {
+            scope = caughtScope;
+            parser = "go";
+            id = callId;
+            args = [
+              {
+                names = [ "-store.retention" ];
+                reason = "the package sets retention.";
+                id = "K0002";
+              }
+              {
+                flags = [ "--leader-elect" ];
+                reason = "the package sets it.";
+              }
+            ];
+          } words).thrown
+        );
+      both = refusals null [
+        "-store.retention=1h"
+        "-leader-elect=false"
+      ];
+      withCall = refusals "K0001" [
+        "-store.retention=1h"
+        "-leader-elect=false"
+      ];
+    in
+    (
+      map (r: r.id or null) both == [
+        "K0002"
+        null
+      ]
+      &&
+        map (r: r.id or null) withCall == [
+          "K0002"
+          "K0001"
+        ]
+    )
+    || throw "mergeArgs entry id: ${
+      builtins.toJSON [
+        both
+        withCall
+      ]
+    }";
+
   # A call the library cannot read is refused even when the user's
   # arguments are fine, and each refusal says what is wrong with the call.
   lib-options-typing-merge-args-refuses-bad-calls =

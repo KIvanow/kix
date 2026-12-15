@@ -52,13 +52,16 @@ let
 in
 {
   # A provider out with every field passes `check`; one without
-  # `pathStyle`, with a path in the URL, with an empty bucket, or with a
-  # secret that lacks `secretAccessKey` is refused.
+  # `pathStyle`, with a path, query, or bad port in the URL, with an empty
+  # bucket, or with a secret that lacks `secretAccessKey` is refused.
   s3-bucket-check-requires-every-field =
     checks providerOut
     && checks (providerOut // { url = "http://garage.storage.svc.cluster.local:3900"; })
     && !checks importOut
     && !checks (providerOut // { url = "https://s3.example.net/media"; })
+    && !checks (providerOut // { url = "https://s3.example.net:"; })
+    && !checks (providerOut // { url = "https://s3.example.net:abc"; })
+    && !checks (providerOut // { url = "https://s3.example.net?x=1"; })
     && !checks (providerOut // { bucket = ""; })
     && !checks (
       providerOut

@@ -13,6 +13,7 @@ let
   levels = import ../lib/core/levels.nix { inherit lib; };
   builder = import ../lib/vocab/contract.nix { inherit lib; };
   compose = import ../lib/vocab/compose.nix { inherit lib; };
+  inherit (import ../lib/vocab/endpoints.nix { inherit lib; }) endpoints;
 
   load =
     level:
@@ -26,7 +27,7 @@ let
         in
         lib.nameValuePair name (
           import path {
-            inherit lib compose;
+            inherit lib compose endpoints;
             inherit (builder) credentialsField;
             mkContract =
               args:

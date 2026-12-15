@@ -1427,7 +1427,8 @@ in
                 inherit quotas resources;
                 # Pass every custom resource, so the refusal can list the
                 # ones whose kind declares no `usesAtLeast`. A kind in a
-                # built-in group (`*.k8s.io`) still counts when it declares one.
+                # known CRD group (`core/api-groups.json`), such as a
+                # VolumeSnapshot, still counts when it declares one.
                 customResources =
                   map
                     (r: {

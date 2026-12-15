@@ -339,7 +339,7 @@ rec {
           fail "k8s-resource '${kind}/${name}': ownership.cede must be a list of field paths, e.g. [ \"spec.versions\" ]"
         else if kindHoldsData != null && !(facts.isForeignGroup apiVersion) then
           fail {
-            message = "k8s-resource '${kind}/${name}': ${_crd.declaredBy} declares holdsData for ${apiVersion}, a group whose kinds Kix treats as built-in. Kix decides whether those hold data from their shape.";
+            message = "k8s-resource '${kind}/${name}': ${_crd.declaredBy} declares holdsData for ${apiVersion}, a group whose kinds Kix knows. Kix decides whether those hold data from their shape.";
             fix = "Remove holdsData from that declaration.";
           }
         else
@@ -1163,7 +1163,7 @@ rec {
 
   # Return `holdsData` for the kind `group`/`kind`, and stop the build when
   # it is neither a boolean nor a function from a custom resource's manifest
-  # to a boolean. A kind in a group Kix treats as built-in takes no
+  # to a boolean. A kind in a group whose kinds Kix knows takes no
   # `holdsData`, because Kix decides from each object's shape. With
   # `required`, any other kind must set it. `scope.mkCRD` and `scope.mkCRDRef`
   # require it when the kind is declared, so a missing answer fails even when
@@ -1181,7 +1181,15 @@ rec {
       isCustom = facts.isForeignGroup "${group}/v1";
     in
     if holdsData == null then
-      if required && isCustom then
+      # A custom `*.k8s.io` group refuses with its own change id, because
+      # earlier releases accepted it without `holdsData` (remove in 0.14).
+      if required && isCustom && lib.hasSuffix ".k8s.io" group then
+        fail {
+          id = "K2286";
+          message = "${declaredBy} does not set holdsData for ${group}/${kind}, so Kix rejected this CRD declaration. Kix no longer counts every *.k8s.io group as built in. A CRD serves ${group}, so its kinds are custom resources and need holdsData.";
+          fix = "Add holdsData = true when deleting a ${kind} loses data stored nowhere else, such as a bucket or a snapshot. Add holdsData = false when it does not, such as a policy or a route. If the answer depends on the resource spec, set holdsData to a function (cr: ...) that returns true or false.";
+        }
+      else if required && isCustom then
         fail {
           id = "K0951";
           message = "${declaredBy} does not set holdsData for ${group}/${kind}, so Kix rejected this CRD declaration. Kix uses holdsData to flag resources that store data before deleting or replacing them.";
@@ -1196,7 +1204,7 @@ rec {
       }
     else if !isCustom then
       fail {
-        message = "${declaredBy}: holdsData is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix treats ${group} as a built-in API group and determines automatically whether its resources hold data.";
+        message = "${declaredBy}: holdsData is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix knows the kinds of ${group} and determines whether its resources hold data from their shape.";
         fix = "Remove holdsData from this declaration.";
       }
     else
@@ -1206,7 +1214,7 @@ rec {
   # and stop the build when it is anything else. An entry is a dotted path
   # (`"spec"`, `"spec.storage.storageClass"`) or a list of keys, which names
   # a key with a dot in it (`[ "metadata" "labels" "app.kubernetes.io/version" ]`).
-  # A kind in a group Kix treats as built-in takes none, because Kix keeps
+  # A kind in a group whose kinds Kix knows takes none, because Kix keeps
   # its own list of those kinds' fixed fields.
   validateReplaceOnChange =
     {
@@ -1246,7 +1254,7 @@ rec {
       }
     else if listed != [ ] && !(facts.isForeignGroup "${group}/v1") then
       fail {
-        message = "${declaredBy}: replaceOnChange is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix treats ${group} as a built-in API group and already tracks immutable fields for its kinds.";
+        message = "${declaredBy}: replaceOnChange is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix knows the kinds of ${group} and already tracks immutable fields for them.";
         fix = "Remove replaceOnChange from this declaration.";
       }
     else

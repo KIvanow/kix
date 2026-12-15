@@ -1068,7 +1068,7 @@ over that plan through `ops::DryRun`, so every SSA and DELETE goes with
   pruned) or holds at another value (`changed`, a mutating webhook), from
   `structural_diff` of the two after `comparable`. A field only the answer
   has is not a finding. Also kept: a zero value (`""`, `0`, `false`, empty
-  map or list) on a kind of a known group (`types::is_known_api`), since Go
+  map or list) on a kind of a built-in group (`types::is_builtin_api`), since Go
   types drop or default it; the same quantity or number in another
   spelling; a Secret's `data` compared by decoded bytes (the manifest
   sent already holds `stringData` as `data`); a list item another stored item of the list

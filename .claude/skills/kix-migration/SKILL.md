@@ -516,8 +516,8 @@ edge but NO netpol hole. Consequences when authoring:
   marked `(may hold data: not declared)` unless they set a storage field such as `spec.storage`, and
   packages with `meta.lifecycle = "stateful"` fail to build if they render one. Built-in kinds need nothing: a PersistentVolumeClaim, a PersistentVolume,
   and a StatefulSet with `volumeClaimTemplates` are marked `"true"` from their shape, and
-  `holdsData` for a built-in group (`kix/lib/core/api-groups.json`, which includes every `*.k8s.io`
-  group) is refused. `scope.mkResource` and `scope.mkCR` refuse a per-object `holdsData`. For custom
+  `holdsData` for a built-in group or a known CRD group (`kix/lib/core/api-groups.json`: Gateway API and
+  volume snapshots) is refused. `scope.mkResource` and `scope.mkCR` refuse a per-object `holdsData`. For custom
   resource kinds in a Helm chart, set `kinds.<Kind>.holdsData` on `scope.helm.importChart` or
   `kix.helmChart` (or `kinds."<group>/<Kind>".holdsData` when the chart uses the same kind name in
   multiple API groups). Each entry applies both to custom resources rendered by the chart and to custom

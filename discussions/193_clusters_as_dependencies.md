@@ -310,7 +310,7 @@ Order of work:
    worth a verb, or is a failed connection enough (§5.5)? Doc 129 §7
    sketches `kix fleet deploy`.
 3. **Two writers.** A tenant's Flux with cluster-admin can delete Kix's
-   objects and records inside (doc 192 §11). Does the usage file record which
+   objects and records inside (doc 192 §12). Does the usage file record which
    namespaces Kix owns inside, so the host can grant Flux only the rest?
 4. **Credential custody.** The `vc-<name>` Secret holds a cluster-admin
    certificate. Should the host instead export a ServiceAccount token per

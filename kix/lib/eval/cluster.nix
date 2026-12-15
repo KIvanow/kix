@@ -220,8 +220,9 @@ in
         in
         if consumerSide == null then own else consumerSide.stamp nsName own;
 
-      # Derive the namespace level from its instances unless the cluster sets
-      # one explicitly. Reject an explicit level that is more restrictive than
+      # Derive the namespace level from its active instances unless the
+      # cluster sets one explicitly. An inactive optional instance deploys no
+      # pods, so it does not widen the level. Reject an explicit level that is more restrictive than
       # an instance requirement before Kubernetes rejects the resulting pod.
       namespacePodSecurity =
         nsName:
@@ -231,7 +232,7 @@ in
             lib.mapAttrsToList (instName: _: {
               inherit instName;
               level = (peekedMetas.${nsName}.${instName}).podSecurity or null;
-            }) (mergedInstances.${nsName} or { })
+            }) (resolvableInstances.${nsName} or { })
           );
           ranked = map (n: n // { rank = podSecurityRank nsName n.instName n.level; }) needs;
           mostPermissive = builtins.foldl' (

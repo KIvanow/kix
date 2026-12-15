@@ -1189,7 +1189,8 @@ in
   # `reason` refuses a variable outright, and a group without `fix` tells
   # the user to remove it from the option. A mergeGuarded refusal tells the
   # user to remove the locked path, names `object`, and names no option when
-  # `option` is null. A storage.mkClasses refusal keeps its option.
+  # `option` is null. A locked path given with `use` also names the option
+  # that sets it. A storage.mkClasses refusal keeps its option.
   lib-options-typing-helper-refusal-records =
     let
       compose = (import ../caught.nix { inherit lib; }).caught ../../vocab/compose.nix { inherit lib; };
@@ -1222,6 +1223,21 @@ in
           option = "settings";
           locked = [ [ "auth_enabled" ] ];
         } { } { auth_enabled = true; }).thrown;
+      useRefusal =
+        (compose.mergeGuarded {
+          scope = caughtScope;
+          option = "settings";
+          locked = [
+            [ "a" ]
+            {
+              path = [
+                "b"
+                "c"
+              ];
+              use = "pathOption";
+            }
+          ];
+        } { } { b.c = "x"; }).thrown;
       objectRefusal =
         (compose.mergeGuarded {
           scope = caughtScope;
@@ -1270,6 +1286,15 @@ in
             fix = "Remove it from settings.";
           }
         ];
+        use = [
+          {
+            instance = "ns/inst";
+            package = "pkg";
+            option = "settings";
+            message = "settings overrides b.c, which this package sets itself.";
+            fix = "Remove it from settings. To change b.c, set pathOption instead.";
+          }
+        ];
         object = [
           {
             instance = "ns/inst";
@@ -1288,6 +1313,7 @@ in
       got = {
         env = records envRefusal;
         guarded = records guardedRefusal;
+        use = records useRefusal;
         object = records objectRefusal;
         classesOption = (builtins.head (records classesRefusal)).option or null;
       };

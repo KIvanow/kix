@@ -191,6 +191,32 @@ with a derived network policy that lets it query Loki, and
 every node, at the module's log-shipper PriorityClass, to send every pod's
 logs to it.
 
+To also ship host login events or the Kubernetes API server audit log to Loki,
+enable them under `instances.<monitoring namespace>.loki-logs.config`:
+
+- `hostAuth.enabled = true` runs a separate agent on every node. It mounts
+  `hostAuth.journalDirectory` (`/var/log/journal` by default) read-only and
+  sends `auth` and `authpriv` systemd journal entries (`sshd`, `sudo`, `su`,
+  and `systemd-logind`) as `{job="host-auth"}`.
+- `apiServerAudit.enabled = true` and `apiServerAudit.path` run a separate
+  agent on self-managed control-plane nodes. Set `apiServerAudit.path` to
+  `kube-apiserver`'s `--audit-log-path` file. The agent mounts that file's
+  parent directory read-only and sends the audit log and its rotated files as
+  `{job="k8s-audit"}`. That directory must hold only logs: its name must be
+  `log`, `logs`, or `audit`, or it must be under `/var/log`.
+
+The `/var/log` approval above covers both directories when they are under
+`/var/log`, as the defaults are. For a directory elsewhere, such as
+`/run/log/journal` on a node that keeps its journal only in memory, add it to
+`approve.hostPath` on `loki-logs`. Without it, evaluation fails with `[K5880]`
+and prints the path to add.
+
+Each host log agent runs in its own DaemonSet, separate from the pod log
+agents that mount `/var/log` read-only. Every agent stores its read positions
+under `/var/lib/vector` on the node so restarts resume where they stopped.
+Because the host streams carry their own `job` labels, a Loki retention rule
+can keep them longer than application logs.
+
 The agent reads the node's log files as root through host paths, and
 node-exporter mounts host paths too, so the monitoring namespace runs at the
 `privileged` Pod Security level. For a restricted monitoring namespace,

@@ -5843,7 +5843,7 @@ let
     t103c-mkenvvars-refuses-reference-cycles =
       let
         helpers = import ./caught.nix { inherit lib; };
-        caughtCompose = helpers.loadCaughtFull ../vocab/compose.nix { inherit lib; };
+        caughtCompose = helpers.loadCaughtFull ../vocab/container-env.nix { inherit lib; };
         refusal =
           attrs:
           let

@@ -59,6 +59,7 @@ let
   dnsPeersLib = import ../core/dns-peers.nix { inherit lib; };
   kixKeys = (import ../core/annotations.nix).keys;
   approvals = import ./approvals.nix { inherit lib; };
+  surface = import ../surface.nix { inherit lib; };
 in
 {
   buildCluster =
@@ -94,16 +95,18 @@ in
           inherit ref;
           # A module shared by clusters on different Kix versions reads
           # `kix.version` to choose what it writes.
-          kix = {
-            inherit mkImport;
-            inherit (consumersMod) interface;
-            inherit (kixlib)
-              version
-              versionAtLeast
-              versionAtMost
-              versionOfTag
-              ;
-          };
+          kix =
+            let
+              own = {
+                inherit mkImport;
+                inherit (consumersMod) interface;
+              };
+            in
+            surface.select {
+              audience = "modules";
+              values = kixlib // own;
+              inherit own;
+            };
         }
         // specialArgs;
       };

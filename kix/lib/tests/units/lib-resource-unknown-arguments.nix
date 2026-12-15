@@ -192,7 +192,7 @@ in
   # field, so it also fits a misspelling such as `port` for `ports`.
   lib-resource-unknown-argument-from-workload =
     let
-      composeCaught = helpers.loadCaughtFull ../../vocab/compose.nix { inherit lib; };
+      composeCaught = helpers.loadCaughtFull ../../vocab/service.nix { inherit lib; };
       web = scope.mkDeployment (
         lib.recursiveUpdate workload {
           spec.template.spec.containers = [

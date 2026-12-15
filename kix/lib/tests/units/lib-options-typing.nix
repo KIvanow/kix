@@ -1,7 +1,8 @@
 # Tests for the typed option helpers (vocab/quantity.nix, the option and
-# guard helpers in vocab/compose.nix), the option contract walker
-# (eval/options.nix), instance-config error locations (eval/resolve.nix),
-# and the options the sweep retyped in the monitoring packages and module.
+# guard helpers in vocab/args.nix, vocab/container-env.nix, and
+# vocab/merge-guarded.nix), the option contract walker (eval/options.nix),
+# instance-config error locations (eval/resolve.nix), and the options the
+# sweep retyped in the monitoring packages and module.
 # Loaded by ../default.nix with the other files in this directory.
 
 {
@@ -750,7 +751,7 @@ in
       merge = kixlib.mergeArgs (mergeArgs // { scope.fail = kixlib.fail; });
       refusal =
         helpers.records
-          ((helpers.caught ../../vocab/compose.nix { inherit lib; }).mergeArgs mergeArgs [
+          ((helpers.caught ../../vocab/args.nix { inherit lib; }).mergeArgs mergeArgs [
             "-Providers.KubernetesCrd.namespaces=a"
           ]).thrown;
       passed = [
@@ -869,7 +870,7 @@ in
     let
       helpers = import ../caught.nix { inherit lib; };
       got = helpers.records (
-        ((helpers.caught ../../vocab/compose.nix { inherit lib; }).mergeArgs {
+        ((helpers.caught ../../vocab/args.nix { inherit lib; }).mergeArgs {
           scope = caughtScope;
           parser = "go";
           id = "K0001";
@@ -892,7 +893,7 @@ in
       refusals =
         callId: words:
         helpers.records (
-          ((helpers.caught ../../vocab/compose.nix { inherit lib; }).mergeArgs {
+          ((helpers.caught ../../vocab/args.nix { inherit lib; }).mergeArgs {
             scope = caughtScope;
             parser = "go";
             id = callId;
@@ -945,7 +946,7 @@ in
         args: extraArgs:
         (builtins.head (
           helpers.records
-            ((helpers.caught ../../vocab/compose.nix { inherit lib; }).mergeArgs (
+            ((helpers.caught ../../vocab/args.nix { inherit lib; }).mergeArgs (
               {
                 scope = caughtScope;
                 parser = "gnu";
@@ -1032,7 +1033,7 @@ in
       refusal =
         args:
         helpers.records (
-          ((helpers.caught ../../vocab/compose.nix { inherit lib; }).mergeArgs mergeArgs args).thrown
+          ((helpers.caught ../../vocab/args.nix { inherit lib; }).mergeArgs mergeArgs args).thrown
         );
       allowed = {
         "dedup.minScrapeIntervalExtra" = "1m";
@@ -1193,7 +1194,10 @@ in
   # that sets it. A storage.mkClasses refusal keeps its option.
   lib-options-typing-helper-refusal-records =
     let
-      compose = (import ../caught.nix { inherit lib; }).caught ../../vocab/compose.nix { inherit lib; };
+      inherit (import ../caught.nix { inherit lib; }) caught;
+      compose =
+        caught ../../vocab/container-env.nix { inherit lib; }
+        // caught ../../vocab/merge-guarded.nix { inherit lib; };
       records = (import ../caught.nix { inherit lib; }).records;
       envRefusal =
         (compose.mergeEnv

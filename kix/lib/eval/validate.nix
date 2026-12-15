@@ -287,7 +287,7 @@ rec {
         group: kind:
         (workloadKinds.kinds ? ${kind} && workloadKinds.kinds.${kind}.group == group)
         || (group == "networking.k8s.io" && kind == "Ingress")
-        || !(builtins.elem group validateCrds.builtInGroups);
+        || !(validateCrds.isBuiltInGroup group);
 
       # Parse the operand-of annotation on `obj` into
       # `{ decl; group; kind; namespace; name; }`, with `namespace` defaulting

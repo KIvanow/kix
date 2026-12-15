@@ -453,7 +453,7 @@ in
 
   # A plain custom resource (no CRD declaration) in a namespace over its
   # quota reaches the check without breaking it and adds nothing to the
-  # total, and a kind in a `*.k8s.io` group is counted when it declares
+  # total, and a kind in a known CRD group is counted when it declares
   # `usesAtLeast`. A failed cluster assertion throws, so the message text
   # is checked in `quota-use-names-what-it-cannot-count` instead.
   quota-use-cluster-passes-custom-resources =
@@ -528,7 +528,7 @@ in
       && evalFails (cluster withSnapshot "4")
       && builds (cluster withSnapshot "5")
     )
-    || throw "a plain custom resource changed the quota outcome, or a *.k8s.io kind with usesAtLeast was not counted";
+    || throw "a plain custom resource changed the quota outcome, or a known CRD kind with usesAtLeast was not counted";
 
   # Count custom resources via the CRD's `usesAtLeast` declaration
   # (`cnpg-operator` Cluster: `spec.instances` * `spec.resources`).

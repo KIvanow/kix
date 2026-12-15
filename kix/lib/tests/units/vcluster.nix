@@ -143,11 +143,7 @@ in
           networkPolicySync = true;
           podSecurity = "restricted";
           dns = {
-            podLabels = {
-              "vcluster.loft.sh/managed-by" = "env-a";
-              "vcluster.loft.sh/namespace" = "kube-system";
-              "k8s-app" = "vcluster-kube-dns";
-            };
+            podLabels."k8s-app" = "vcluster-kube-dns";
             port = 1053;
           };
           apiServerPort = 8443;

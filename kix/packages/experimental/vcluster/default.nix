@@ -126,6 +126,10 @@
 #                     virtual cluster, with its CA, pointing at `endpoint`
 #   out.facts         { storageClassSync; networkPolicySync; podSecurity;
 #                     dns = { podLabels; port; }; apiServerPort; }
+#                     `dns` is CoreDNS as seen inside: its labels in the
+#                     virtual `kube-system`, and its pod port, which a
+#                     NetworkPolicy written inside must name instead of the
+#                     Service's port 53
 #   out.version       the vCluster version `image.tag` names
 #
 # Escape hatches: `settings`, merged over vCluster's configuration file,
@@ -140,12 +144,17 @@
 # The control plane has no CPU limit, as in the chart. A virtual cluster is
 # as available as its control plane: at `none`, a restart pauses every
 # repair inside it. Under default deny, application traffic inside a virtual
-# cluster flows only where the tenant's own NetworkPolicies allow it, and
-# traffic between tenants and host workloads is not written (see network
-# policy). A ClusterIP Service that
-# Kix creates inside the virtual cluster settles on the second deploy:
-# vCluster ${release} recreates a Service created by server-side apply, and
-# its own field manager then co-owns the fields. `kix check` and a deploy
+# cluster flows only where the NetworkPolicies written inside allow it.
+# vCluster copies them to the host scoped to this virtual cluster's pods,
+# so pod, namespace, named-port, and ipBlock rules keep their meaning.
+# Such a policy cannot name a host pod or Service, including a Service
+# replicated in through `replicateServices`; traffic to or from host
+# workloads needs a policy on the host. A rule with an empty peer
+# (`ingress: [{}]`, `egress: [{}]`) reaches the host unchanged and allows
+# every pod on the host, other virtual clusters' pods included. A
+# ClusterIP Service that Kix creates inside the virtual cluster settles on
+# the second deploy: vCluster ${release} recreates a Service created by
+# server-side apply, and its own field manager then co-owns the fields. `kix check` and a deploy
 # were run on kind with Cilium; managed clouds are untested. The package
 # has no monitor or alerts yet.
 #
@@ -187,11 +196,12 @@ let
   # virtual cluster. A tenant cannot set them: vCluster overwrites its own
   # `vcluster.loft.sh/*` labels on the copy.
   tenantLabels."vcluster.loft.sh/managed-by" = name;
-  # The virtual cluster's CoreDNS, which runs in its `kube-system`.
-  dnsLabels = tenantLabels // {
-    "vcluster.loft.sh/namespace" = "kube-system";
-    "k8s-app" = "vcluster-kube-dns";
-  };
+  # The labels of the virtual cluster's CoreDNS inside it, in its
+  # `kube-system`. A NetworkPolicy written inside selects it by these.
+  dnsLabels."k8s-app" = "vcluster-kube-dns";
+  # The same pod's copy on the host. A tenant pod in another virtual
+  # namespace can carry `k8s-app`, but not these `vcluster.loft.sh/*` labels.
+  dnsHostLabels = dnsLabels // tenantLabels // { "vcluster.loft.sh/namespace" = "kube-system"; };
 
   # vCluster's CLI finds the control plane and etcd pods by these labels
   # (pkg/lifecycle/lifecycle.go, pkg/cli/certs/rotate_helm.go upstream).
@@ -1625,7 +1635,7 @@ in
                 selector = tenantLabels;
                 egress = [
                   (netpol.mkServiceEgressRule {
-                    selector = dnsLabels;
+                    selector = dnsHostLabels;
                     namespace = ns;
                     sourceNamespace = ns;
                     ports = dnsPorts;
@@ -1647,7 +1657,7 @@ in
               };
               dns = policy {
                 name = "${name}-coredns";
-                selector = dnsLabels;
+                selector = dnsHostLabels;
                 # vCluster runs CoreDNS with `dnsPolicy: Default` and
                 # `forward . /etc/resolv.conf`, so names outside the virtual
                 # cluster go to the node's resolver, not to the host's

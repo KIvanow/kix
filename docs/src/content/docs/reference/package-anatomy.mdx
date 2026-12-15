@@ -352,7 +352,7 @@ conflictsWith = [
 
 ### `meta.podSecurity` and `meta.unsafe`
 
-Setting `meta.podSecurity` to `"restricted"`, `"baseline"`, or `"privileged"` applies the corresponding `pod-security.kubernetes.io/enforce` label to the generated `Namespace` resource. When multiple instances share a namespace, the least restrictive level wins (`privileged` > `baseline` > `restricted`).
+Setting `meta.podSecurity` to `"restricted"`, `"baseline"`, or `"privileged"` applies the corresponding `pod-security.kubernetes.io/enforce` label to the generated `Namespace` resource. When multiple instances share a namespace, the least restrictive level wins (`privileged` > `baseline` > `restricted`). Namespaces where Kix deploys packages default to `"baseline"` when neither `meta.podSecurity` nor `namespaces.<name>.podSecurity` sets a level (except `kube-system`, `kube-public`, `kube-node-lease`, and `networkPolicy.platformNamespaces`). Any package whose pods use settings that `baseline` forbids, such as `hostNetwork`, `hostPath` volumes, privileged containers, or Linux capabilities outside the `baseline` set, must set `meta.podSecurity = "privileged"`.
 
 `meta.unsafe` acknowledges intentional security or isolation trade-offs so the scorecard records them as reviewed grants (`architecture.noUnsafeGrants`) rather than unexpected violations:
 

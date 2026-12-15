@@ -188,7 +188,9 @@ let
       package =
         meta:
         web {
-          inherit meta;
+          meta = meta // {
+            podSecurity = "privileged";
+          };
           containers = [ "web" ];
           securityContext = {
             privileged = true;
@@ -201,7 +203,9 @@ let
       package =
         meta:
         web {
-          inherit meta;
+          meta = meta // {
+            podSecurity = "privileged";
+          };
           containers = [ "web" ];
           securityContext.runAsNonRoot = true;
           podSpec.hostNetwork = true;

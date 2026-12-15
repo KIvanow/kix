@@ -150,6 +150,8 @@ in
       "privileged"
       "run-as-root"
     ];
+    # The same host access is outside the baseline Pod Security level.
+    podSecurity = "privileged";
     # The `cni` role admits one managed claimant, which also keeps a second
     # cilium instance out of the cluster.
     roles = [

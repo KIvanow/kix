@@ -117,6 +117,8 @@ in
     "privileged"
     "run-as-root"
   ];
+  # A privileged container is outside the baseline Pod Security level.
+  meta.podSecurity = "privileged";
 
   options.values = lib.mkOption {
     type = lib.types.attrsOf lib.types.anything;

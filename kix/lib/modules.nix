@@ -310,7 +310,10 @@ in
                 most permissive level any of its instances needs, and a level
                 set here that is stricter than an instance needs is an eval
                 error. Unset with no instance declaring one, the namespace
-                carries no label.
+                gets `baseline` when Kix deploys a package into it.
+                kube-system, kube-public, kube-node-lease,
+                `networkPolicy.platformNamespaces`, and namespaces where Kix
+                deploys no package carry no label.
               '';
             };
           };

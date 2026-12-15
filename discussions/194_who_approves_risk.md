@@ -1,6 +1,6 @@
 # 194: Who approves a workload's risk
 
-**Status:** Accepted. Steps 1 to 4 implemented; section 8 records where step 3 differs from this text.
+**Status:** Accepted. Steps 1 to 4 implemented; steps 5 and 6 remain (§6). Consumer approvals (§3.8) moved to doc 193, and the admission policy backend (§3.9) to `interesting_thoughts/195_admission_policy_backend.md`. Section 8 records where step 3 differs from this text.
 **Related:** `115_pod_spec_hardening_pass.md`, `127_compiler_target_model.md`, `192_virtual_clusters.md`, `193_clusters_as_dependencies.md`
 
 ## 1. Problem
@@ -111,6 +111,23 @@ model, so the cluster approves it under its own name, `createdPods` (§3.4).
 An operator's contract publishes the needs of the pods it creates for a
 consumer, so the approval can name the consumer whose namespace they run in.
 
+Some pods have no creator in the build at all: people start them by hand
+with `kubectl`, or a controller outside the cluster definition does. Kix's
+network policy check (K7410) then refuses a policy that selects them, because
+no pod template matches its selector and `kix.run/operand-of` has no object
+to name. The only way round it today is a stub workload that never runs,
+kept so the selector has something to match.
+
+Both checks are missing the same fact: which pods exist at runtime and what
+labels they carry. So `scope.createdPods` also takes the labels of those
+pods, and the network policy check matches a selector against them as it
+does against a rendered template. One declaration then serves pod security
+and network policy, for an operator's pods and for pods made by hand.
+`kix.run/operand-of` stays for pods whose creator is an object in the build.
+Pods made by hand are admitted by their namespace's label, like debug
+containers (§7.6), so the needs a package declares for them still go through
+the instance's `approve.createdPods`.
+
 ### 3.4 The cluster approves on the instance
 
 ```nix
@@ -216,6 +233,9 @@ through `partsOverlays`, the error says so.
 
 ### 3.8 Consumer clusters
 
+*Moved to doc 193 (step 2 of its order of work). It waits for consumer grants
+of a whole cluster; this section records the shape it takes.*
+
 In a platform cluster, doc 193's grant becomes an approval whose holder is a
 consumer's workload:
 
@@ -241,7 +261,9 @@ already exists, `cluster.capabilities.podSecurityEnforcement`
 1. **Namespace labels.** Kix labels every namespace it owns with the level its
    approved controls need, pins `enforce-version` to the Kubernetes version
    `pod-security.nix` implements, and sets `warn` and `audit` to the floor.
-2. **Generated admission policy.** A `ValidatingAdmissionPolicy` per instance
+2. **Generated admission policy.** *Parked in
+   `interesting_thoughts/195_admission_policy_backend.md` until a cluster
+   needs a rule a level cannot express.* A `ValidatingAdmissionPolicy` per instance
    enforces what a level cannot: hostPath prefixes, host network without
    privileged, single capabilities, one workload rather than a whole
    namespace, and doc 193's node and port limits. It comes after labels: every
@@ -310,11 +332,21 @@ nothing uses.
    scorecard grant path. Custom scorecard rules stop receiving them.
 4. The label backend: every owned namespace labelled, `enforce-version`
    pinned, distribution namespaces explicit.
-5. Operator contracts publish `createdPods` for consumers.
-6. Packages: the 17 holders, then vcluster offers privileged tenants.
-7. Consumer approvals replace doc 193's grant syntax.
-8. The admission policy backend, starting with hostPath prefixes, host network
-   without privileged, and single capabilities.
+5. Pods Kix does not render (§3.3): `scope.createdPods` takes the labels of
+   those pods, the network policy check matches selectors against them, and
+   operator contracts publish them for consumers. This covers pods people
+   create by hand as well as an operator's.
+6. vcluster offers privileged tenants through `approve.createdPods` (§7.2,
+   the form without a grant). The 17 holders moved in step 3.
+
+Steps 5 and 6 finish this doc; it is archived when they ship. Two steps left
+it on 2026-12-15 so that neither is built ahead of a need:
+
+- Consumer approvals (§3.8) are built with doc 193's grants of a whole
+  cluster, which do not exist yet.
+- The admission policy backend (§3.9, item 2) waits in
+  `interesting_thoughts/195_admission_policy_backend.md` for a cluster that
+  needs a rule a namespace label cannot express.
 
 ## 7. Decisions on the earlier open questions
 

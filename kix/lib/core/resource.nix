@@ -868,8 +868,6 @@ rec {
     else
       r.namespace;
 
-  resourceId = r: "${r.kind}/${r.name}@${nsOf r}";
-
   # Validate a readiness declaration, allowing null to omit it. The ready
   # rule is { path; equals; }, { path; notEquals; }, or { condition; }. Three
   # optional keys sit beside it:

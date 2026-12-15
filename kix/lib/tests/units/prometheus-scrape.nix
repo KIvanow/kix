@@ -22,6 +22,29 @@
 }:
 
 let
+  # Build an operand policy from a whole Cilium spec, as the enforcer
+  # renders one. `kix.operandPolicy` selects pods by labels only, and these
+  # tests need `matchExpressions`.
+  specPolicy =
+    scope:
+    {
+      name,
+      spec,
+      operandOf ? null,
+    }:
+    if scope.networkPolicyEnforcer == null then
+      null
+    else
+      scope.networkPolicyEnforcer.netpol.mkPolicy {
+        mkResource = scope.mkResource;
+        extraArgs = {
+          inherit name spec;
+          annotations = lib.optionalAttrs (operandOf != null) { ${kixKeys.operandOf} = operandOf; };
+          labels.${kixKeys.policyType} = "operator-managed-workload";
+          extraDeps = [ ];
+        };
+      };
+
   pkg = name: (import ../../../packages/by-level.nix { inherit lib; }).byName.${name};
 
   # A Deployment with a named metrics port behind a Service whose
@@ -118,7 +141,7 @@ let
   operandPeers = operandPeersOn { matchLabels.app = "operand"; };
   operandPeersOn =
     endpointSelector:
-    { kix, ... }:
+    { ... }:
     {
       meta.version = "test";
       build =
@@ -126,10 +149,9 @@ let
         configMap scope "operand-cr"
         // {
           operator = operatorDeployment scope;
-          peers = kix.operandPolicy {
-            inherit scope;
+          peers = specPolicy scope {
             name = "operand-peers";
-            operandOf = self.operator;
+            operandOf = "apps/Deployment/operator";
             spec = {
               inherit endpointSelector;
               ingress = [ { fromEndpoints = [ { matchLabels.app = "operand"; } ]; } ];
@@ -224,10 +246,8 @@ let
             endpoints = [ { targetPort = 8081; } ];
           };
         };
-        peers = kix.operandPolicy {
-          inherit scope;
+        peers = specPolicy scope {
           name = "api-peers";
-          operandOf = null;
           spec = {
             inherit endpointSelector;
             ingress = [ { fromEndpoints = [ { matchLabels = podLabels; } ]; } ];

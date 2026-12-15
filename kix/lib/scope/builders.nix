@@ -462,7 +462,6 @@ in
                         outPath = builtins.seq (checkNeedsUsed builder args needs res.rawManifest) res.outPath;
                       }
                       // {
-                        packageLabels = labels;
                         _builtBy = builtBy;
                         # The reasons the builder call gave in `needs`,
                         # outside the manifest. `eval/instance.nix` joins
@@ -571,7 +570,6 @@ in
           )
         )
         // {
-          packageLabels = labels;
           _builtBy = builtBy;
           _accept = accepted;
           _needs = needs;
@@ -1489,8 +1487,6 @@ in
           type ? "Opaque",
           stringData ? { },
           source ? null,
-          # Refused. Kix computes the SOPS file's digest itself.
-          hash ? null,
           # Keys whose value is in the manifest and is not a credential (a
           # username, a host). The security.secretSourceAccepted rule accepts them
           # whatever `cluster.secrets.accept` lists.
@@ -1577,16 +1573,6 @@ in
               builtins.concatStringsSep "," (map (k: "${k}=${sourceOf k}") effectiveKeys);
           _sourceChecks = builtins.seq _plainCheck _declaredCheck;
 
-          _hashCheck =
-            if hash == null then
-              null
-            else
-              fail {
-                id = "K4732";
-                message = "mkSecret \"${name}\": `hash` was removed. Kix now computes a digest of the SOPS file itself.";
-                fix = "Delete the `hash` line.";
-              };
-
           # A digest of the encrypted file, so the deploy can check that the
           # file it decrypts is the one this build read.
           digest = if source == null then null else builtins.hashFile "sha256" source;
@@ -1613,7 +1599,7 @@ in
               annotations
               // {
                 ${kixKeys.secretKeys} = builtins.concatStringsSep "," effectiveKeys;
-                ${kixKeys.secretSources} = builtins.seq _hashCheck (builtins.seq _sourceChecks secretSources);
+                ${kixKeys.secretSources} = builtins.seq _sourceChecks secretSources;
               }
               // lib.optionalAttrs (source != null) {
                 ${kixKeys.sopsSource} = toString realizedSource;
@@ -1649,14 +1635,7 @@ in
             # A package that needs the value in a second namespace renders
             # another Secret from the same file (kix.contracts.secret).
             // lib.optionalAttrs (source != null) {
-              sops = {
-                inherit source digest;
-                hash = fail {
-                  id = "K4732";
-                  message = "mkSecret \"${name}\": `out.sops.hash` was removed.";
-                  fix = "Read `out.sops.digest`, the SHA-256 of the encrypted file, instead.";
-                };
-              };
+              sops = { inherit source digest; };
             };
         };
 

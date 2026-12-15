@@ -74,7 +74,6 @@ let
       use =
         {
           scope ? null,
-          who ? null,
           arg,
           dep,
           keys ? [ ],
@@ -94,7 +93,7 @@ let
               "the ${kind}${lib.optionalString (builtins.isString name) " ${name}"}"
             else
               "something else";
-          scopeFail = failOf "contracts.secret.helpers.use" { inherit scope who; };
+          scopeFail = failOf "contracts.secret.helpers.use" scope;
         in
         if dep == null then
           builtins.seq scopeFail null

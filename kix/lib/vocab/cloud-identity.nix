@@ -333,10 +333,7 @@ let
       arg ? null,
     }:
     let
-      fail = errors.failOf "cloudIdentity.use" {
-        inherit scope;
-        who = null;
-      };
+      fail = errors.failOf "cloudIdentity.use" scope;
       words = depWords arg;
       problem = identityProblem {
         inherit dep cloud;
@@ -399,10 +396,7 @@ let
       arg ? null,
     }@args:
     let
-      fail = errors.failOf "cloudIdentity.useIdentity" {
-        inherit scope;
-        who = null;
-      };
+      fail = errors.failOf "cloudIdentity.useIdentity" scope;
       words = depWords arg;
       depName =
         if builtins.isAttrs dep && dep ? _meta then
@@ -515,10 +509,7 @@ let
       provider,
     }:
     let
-      fail = errors.failOf "cloudIdentity.annotationsFor" {
-        inherit scope;
-        who = null;
-      };
+      fail = errors.failOf "cloudIdentity.annotationsFor" scope;
       r = render {
         inherit identity;
         provider =

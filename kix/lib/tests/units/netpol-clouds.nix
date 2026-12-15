@@ -236,9 +236,8 @@ in
     )
     || throw "missing-enforcer error: exclusive ${toString exclusive}; shadowable ${toString shadowable}; unset ${toString unset}";
 
-  # `selector`, `ingress`, and `egress` render the same Cilium spec as the
-  # older `spec` form. Without an enforcer the helper returns null and never
-  # reads the rules.
+  # `selector`, `ingress`, and `egress` render a Cilium spec. Without an
+  # enforcer the helper returns null and never reads the rules.
   netpol-clouds-operand-policy-selector =
     let
       off = operandPolicyIn (operandCluster [ ] peerRules);
@@ -283,7 +282,7 @@ in
     )
     || throw "kix.operandPolicy directions: egress ${builtins.toJSON egressOnly}, ingress ${builtins.toJSON ingressOnly}, dropped ${builtins.toJSON dropped}";
 
-  # A call with both `selector` and `spec`, or with neither, is refused.
+  # A call that passes the removed `spec`, or no `selector`, is refused.
   netpol-clouds-operand-policy-selector-refusals =
     let
       both = operandCluster [ netpolOn ] (

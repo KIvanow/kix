@@ -367,7 +367,6 @@ in
       };
   };
 
-  inherit _injectMounts;
   withMounts = _injectMounts null;
   withMountsOn = containerName: _injectMounts containerName;
 }

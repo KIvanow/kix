@@ -49,19 +49,42 @@ let
       cleaned = normalizeManifest manifest;
     in
     yamlFormat.generate (manifestFileName manifest) cleaned;
+
+  # Names of library internals that this set exported without a caller
+  # outside the library. Each is refused with its change record's id.
+  removedInternals = [
+    "attachCtxDeep"
+    "buildConfigInjections"
+    "buildResolutionIndex"
+    "discoverBuildDeps"
+    "evaluateImportInstance"
+    "evaluateInstance"
+    "helmTemplateDerivation"
+    "isClusterScopedKind"
+    "mkActivation"
+    "mkImportResource"
+    "mkManifest"
+    "mkPackageInstance"
+    "resolveDeclaredDeps"
+    "resolveDepTargets"
+    "resourceId"
+  ];
 in
 
-{
+lib.genAttrs removedInternals (
+  name:
+  kixlib.fail {
+    id = "K9152";
+    message = "`kix.${name}` was removed. It was internal to the Kix library.";
+    fix = "Remove `kix.${name}`. Nothing replaces it.";
+  }
+)
+// {
   inherit (k8s)
     clusterScoped
     mkResource
-    mkImportResource
-    mkPackageInstance
-    mkActivation
-    attachCtxDeep
     extractStoreHash
     nsOf
-    resourceId
     ;
 
   inherit (eval)
@@ -69,29 +92,14 @@ in
     mkImportScope
     mkScope
     mkNamespace
-    buildResolutionIndex
     resolveArg
     callPackagePhase1
-    discoverBuildDeps
-    resolveDeclaredDeps
-    resolveDepTargets
-    buildConfigInjections
     mkLocked
-    evaluateInstance
-    evaluateImportInstance
     buildCluster
     interface
     checkPackageOptions
     packageOptionViolations
     ;
-
-  # The Kix program installs the Activation and PackageInstance CRDs itself,
-  # so builds no longer carry them.
-  kixCRDs = kixlib.fail {
-    id = "K5132";
-    message = "`kix.kixCRDs` was removed. Kix now installs the Activation and PackageInstance CustomResourceDefinitions directly during deploy, so cluster builds no longer emit them.";
-    fix = "Remove `kix.kixCRDs`. If you apply build manifests with another tool, run `kix deploy` once first to install Kix's CRDs, or copy the Activation and PackageInstance CRDs from a cluster Kix has deployed.";
-  };
 
   inherit (env) mkEnv;
 
@@ -121,12 +129,10 @@ in
 
   inherit (helm)
     fetchHelmChart
-    helmTemplateDerivation
     wrapHelmResource
     importChart
     importChartCrds
     helmChart
-    isClusterScopedKind
     ;
 
   flavors = {
@@ -145,8 +151,6 @@ in
   };
 
   modules = import ../modules { inherit lib; };
-
-  inherit mkManifest;
 
   mkManifests =
     cluster:

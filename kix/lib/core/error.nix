@@ -272,34 +272,11 @@ rec {
     in
     fail (if builtins.isList e then map fill e else fill e);
 
-  # Refuse a call to the library helper `helper` that passes `who`, and
-  # name the form to use. `reason` says where the helper finds the instance
-  # now, `fix` says what to pass instead, and `failWith` is the `fail` that
-  # reports it.
-  refuseWho =
-    {
-      helper,
-      reason ? "It reads the instance and package from `scope`.",
-      fix ? "Remove `who` and pass `inherit scope;`.",
-      failWith ? fail,
-    }:
-    failWith {
-      id = "K6417";
-      message = "kix.${helper} no longer accepts `who`. ${reason}";
-      inherit fix;
-    };
-
   # Return the `fail` of the `scope` that the library helper `helper`
-  # received. Refuse a call that passes `who`, and name the form to use.
+  # received, and refuse a call that passes no `scope`.
   failOf =
-    helper:
-    { scope, who }:
-    if who != null then
-      refuseWho {
-        inherit helper;
-        failWith = if scope == null then fail else scope.fail;
-      }
-    else if scope == null then
+    helper: scope:
+    if scope == null then
       fail {
         message = "kix.${helper} is missing `scope`. It needs `scope` to report the instance and package in errors.";
         fix = "Pass `inherit scope;`.";

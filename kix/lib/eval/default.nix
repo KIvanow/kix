@@ -35,7 +35,7 @@ let
   packageOptions = import ./package-options.nix {
     inherit lib kixlib meta;
     inherit (resolve) callPackagePhase1;
-    inherit (optionContract) optionContractViolations;
+    inherit (optionContract) optionContractViolations failContract;
   };
   import_ = import ./import.nix {
     inherit

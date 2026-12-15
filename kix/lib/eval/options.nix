@@ -477,9 +477,19 @@ let
   optionContractViolations =
     { options }:
     map (v: v // { message = "${showPos v.position}: ${v.message}"; }) (walk 0 [ ] [ ] null options);
+
+  # Throw the error for `who`'s options, one line per violation.
+  failContract =
+    who: lines:
+    fail {
+      message =
+        "Kix rejected `options` in ${who}. Package options must be valid declarations whose defaults survive when an instance sets part of an option:\n"
+        + lib.concatMapStringsSep "\n" (line: "  - ${line}") lines;
+      fix = "Update `options` as described in each item above. For the rules on package option defaults, see https://kix.run/docs/reference/package-anatomy/#the-option-default-contract.";
+    };
 in
 {
-  inherit optionContractViolations;
+  inherit optionContractViolations failContract;
 
   # Throw if `options` violates the option contract.
   checkOptionContract =
@@ -487,11 +497,5 @@ in
     let
       violations = optionContractViolations { inherit options; };
     in
-    if violations == [ ] then
-      null
-    else
-      fail (
-        "the options of ${who} break the option contract (docs: reference/package-schema/options, \"Option contract\"):\n"
-        + lib.concatMapStringsSep "\n" (v: "  - ${v.message}") violations
-      );
+    if violations == [ ] then null else failContract who (map (v: v.message) violations);
 }

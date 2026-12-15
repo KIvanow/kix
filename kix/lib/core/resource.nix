@@ -334,9 +334,15 @@ rec {
             fix = "Set `whenRemoved = \"keep\";` to keep this resource on the cluster if it is removed from the build, or remove `whenRemoved` so `kix deploy --prune` and `kix gc` can delete it.";
           }
         else if builtins.attrNames ownership != (if ownership == { } then [ ] else [ "cede" ]) then
-          fail "k8s-resource '${kind}/${name}': ownership takes only `cede`, got ${builtins.toJSON (builtins.attrNames ownership)}"
+          fail {
+            message = "${kind} '${name}': ownership takes only `cede`, got ${builtins.toJSON (builtins.attrNames ownership)}.";
+            fix = "Remove every key from `ownership` except `cede`.";
+          }
         else if !(builtins.isList cede) || !(builtins.all builtins.isString cede) then
-          fail "k8s-resource '${kind}/${name}': ownership.cede must be a list of field paths, e.g. [ \"spec.versions\" ]"
+          fail {
+            message = "${kind} '${name}': ownership.cede must be a list of field paths.";
+            fix = "Set `ownership.cede` to a list of field path strings, such as `[ \"spec.versions\" ]`.";
+          }
         else if kindHoldsData != null && !(facts.isForeignGroup apiVersion) then
           fail {
             message = "k8s-resource '${kind}/${name}': ${_crd.declaredBy} declares holdsData for ${apiVersion}, a group whose kinds Kix treats as built-in. Kix decides whether those hold data from their shape.";
@@ -1120,10 +1126,10 @@ rec {
 
   # Call `mkResource` with `args`, or fail naming the arguments in `args`
   # that it does not take. `builder` is the builder the package called, such
-  # as `scope.mkDeployment`, and `instance` is the `<namespace>/<instance>`
-  # being built. Only the names of `args` are read before the call.
+  # as `scope.mkDeployment`, and `fail` is the calling scope's `fail`. Only
+  # the names of `args` are read before the call.
   mkResourceFor =
-    { builder, instance }:
+    { builder, fail }:
     args:
     let
       unknown = builtins.attrNames (removeAttrs args mkResourceArguments);
@@ -1133,7 +1139,6 @@ rec {
       mkResource args
     else
       fail {
-        inherit instance;
         message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' does not accept ${quoted}, so Kix rejected this resource.";
         fix = "Check the spelling of ${quoted} against the arguments on the \"Resources and out\" reference page. Put fields of the manifest `spec` under `spec`. Use `extra.${builtins.head unknown} = ...;` only if `${builtins.head unknown}` is a top-level Kubernetes manifest field.";
       };

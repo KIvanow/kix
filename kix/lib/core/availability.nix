@@ -12,7 +12,7 @@
 { lib }:
 
 let
-  inherit (import ./error.nix { inherit lib; }) fail;
+  inherit (import ./error.nix { inherit lib; }) fail failFor;
   inherit (import ./util.nix { inherit lib; }) reasonSentence;
   levels = [
     "none"
@@ -32,12 +32,14 @@ let
       i;
 
   # Validate that `value` is a known availability level, or fail with an error
-  # pointing at `where` and `what`.
+  # about `what`. The error goes through `fail`, which by default names the
+  # instance `where`. A caller that holds a scope passes the scope's `fail`.
   checkCeiling =
     {
       value,
-      where,
       what,
+      where ? null,
+      fail ? failFor { instance = where; },
     }:
     let
       shown = if builtins.isString value then "\"${value}\"" else "a ${builtins.typeOf value}";
@@ -46,7 +48,6 @@ let
       value
     else
       fail {
-        instance = where;
         message = "${what} = ${shown} is not an availability level.";
         fix = "Use one of ${lib.concatMapStringsSep ", " (l: "\"${l}\"") levels}.";
       };

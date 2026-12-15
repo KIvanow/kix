@@ -2,4 +2,4 @@
 kind = "fixed"
 library = ["scope.helm.importChart", "kix.helmChart"]
 +++
-A Helm chart that renders a CronJob now builds. Before, `scope.helm.importChart` and `kix.helmChart` passed the CronJob to `scope.mkResource`, which refuses workload kinds, so the build failed. A chart CronJob now gets the same pod checks and network policy as the chart's other workloads. When network policy is on, its pod template must have labels, because the policy uses them to find its pods.
+`scope.helm.importChart` and `kix.helmChart` now build Helm charts that render `CronJob` resources. Previously, a chart `CronJob` failed the build because both functions passed it to `scope.mkResource`, which rejects workload kinds. Kix now validates chart `CronJob` pod templates and generates network policies for their pods, as it does for other chart workloads. When `networkPolicy.enable = true`, a chart `CronJob` must set `spec.jobTemplate.spec.template.metadata.labels`. Because a `CronJob` has no `spec.selector`, generated network policies use those labels to select its pods.

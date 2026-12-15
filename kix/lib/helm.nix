@@ -48,7 +48,6 @@ let
   inherit (import ./core/error.nix { inherit lib; }) fail;
   k8s = import ./core { inherit lib; };
   helmDag = import ./helm-dag.nix { inherit lib; };
-  workloadKinds = import ./core/workload-kinds.nix { inherit lib; };
 
   helmVersions = lib.importJSON ./helm-versions.json;
 
@@ -685,9 +684,8 @@ rec {
 
           # Route workloads through scope.mkHelmWorkload to generate network
           # policies and run pod-spec validators without requiring DI-tracked
-          # resource names. mkHelmWorkload reads `spec.selector` and
-          # `spec.template`, so it covers only the kinds that have both.
-          isWorkload = builtins.elem kind workloadKinds.selectorKinds;
+          # resource names. `scope.mkResource` refuses these kinds.
+          isWorkload = helmDag.isWorkloadKind kind;
           mkFn =
             if isClusterScopedKind kind then
               scope.mkClusterResource
@@ -1143,7 +1141,7 @@ rec {
           # conversion webhook.
           chartCrds = builtins.filter (r: r.kind == "CustomResourceDefinition") effectiveResources;
 
-          chartWorkloads = builtins.filter (r: builtins.elem r.kind helmDag.workloadKinds) effectiveResources;
+          chartWorkloads = builtins.filter (r: helmDag.isWorkloadKind r.kind) effectiveResources;
 
           instanceLabel = "${namespace}/${scope.instanceName or releaseName}";
 
@@ -1279,7 +1277,7 @@ rec {
           # Return all resources of the given kind.
           byKind = kind: builtins.filter (r: r.kind == kind) effectiveResources;
 
-          workloads = builtins.filter (r: builtins.elem r.kind helmDag.workloadKinds) effectiveResources;
+          workloads = builtins.filter (r: helmDag.isWorkloadKind r.kind) effectiveResources;
 
           # Return all resources except those in `resources`.
           excluding =

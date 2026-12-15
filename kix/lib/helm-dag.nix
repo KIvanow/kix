@@ -9,11 +9,9 @@ let
   inherit (import ./core/util.nix { inherit lib; }) listOr groupOf;
   inherit (import ./core/workload-kinds.nix { inherit lib; }) servingKinds builtKinds;
 
-  # The chart kinds whose pods Kix inspects: the kinds a package builds with a
-  # typed scope builder.
-  workloadKinds = builtKinds;
-
-  isWorkloadKind = kind: builtins.elem kind workloadKinds;
+  # Return whether chart objects of `kind` are workloads whose pods Kix
+  # inspects: the kinds a package builds with a typed scope builder.
+  isWorkloadKind = kind: builtins.elem kind builtKinds;
 
   podSpec = import ./core/pod-spec.nix { inherit lib; };
   inherit (podSpec) podSpecOf;
@@ -29,7 +27,6 @@ let
 in
 rec {
   inherit
-    workloadKinds
     isWorkloadKind
     podLabelsOf
     ;

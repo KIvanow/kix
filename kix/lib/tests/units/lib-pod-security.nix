@@ -10,6 +10,8 @@
   baseInstances,
   evalFails,
   manifests,
+  byName,
+  ofKind,
   ...
 }:
 
@@ -315,4 +317,51 @@ in
       && builtins.deepSeq (manifests (with' "restricted" echoPackage)) true
     )
     || throw "a baseline container built under \"restricted\", it failed under \"baseline\", or echo-server failed under \"restricted\"";
+
+  # An optional instance that nothing activates deploys no pods, so its
+  # level does not reach its namespace. The same instance, not optional,
+  # does.
+  lib-pod-security-inactive-optional-does-not-widen =
+    let
+      privilegedPackage = {
+        meta.podSecurity = "privileged";
+        build =
+          { self, scope, ... }:
+          {
+            deployment = scope.mkDeployment {
+              name = "agent";
+              spec = {
+                selector.matchLabels = scope.selectorLabels;
+                template = {
+                  metadata.labels = scope.selectorLabels;
+                  spec.containers = [ (echoContainer // { image = "registry.example.com/agent:1"; }) ];
+                };
+              };
+            };
+            root = self.deployment;
+          };
+      };
+      cluster =
+        extra:
+        mkCluster [
+          baseInstances
+          (lib.recursiveUpdate {
+            instances.web.app.package = echoPackage;
+            instances.web.agent = {
+              package = privilegedPackage;
+              optional = true;
+            };
+          } extra)
+        ];
+      level =
+        c:
+        ((byName "web" (ofKind "Namespace" (manifests c))).metadata.labels or { })
+        ."pod-security.kubernetes.io/enforce" or null;
+      inactive = level (cluster { });
+      required = level (cluster {
+        instances.web.agent.optional = false;
+      });
+    in
+    (inactive == null && required == "privileged")
+    || throw "namespace level was ${builtins.toJSON inactive} with the optional instance inactive, and ${builtins.toJSON required} with it required";
 }

@@ -26,6 +26,13 @@ Import the module and enable the stack in a cluster module:
 
 <Snippet {...monitoringStack} />
 
+The module creates a `node-exporter` instance that reads host metrics from
+each node's network, process table, and filesystem. Because the default
+`baseline` Pod Security level blocks those host settings, allow them in
+[`approve`](/docs/reference/instances-and-composition/#approve) on
+`instances.monitoring-system.node-exporter`. Without `approve`, evaluation
+fails with `[K5880]` and prints the `approve` block to add.
+
 Grafana needs its administrator's login: a `grafanaAdmin` secret in the
 monitoring namespace with the keys `admin-user` and `admin-password`. The
 example writes a development password into the cluster file. On a real
@@ -103,6 +110,12 @@ and `instances.monitoring-system.grafana.config.metrics.enabled = false`.
 Set `monitoring.loki.enabled` to add Grafana Loki to the stack:
 
 <Snippet {...lokiStack} />
+
+Enabling Loki also adds the `loki-logs` agent on every node. It reads pod logs
+from `/var/log` and saves its read positions under `/var/lib/vector` across
+restarts. Set `approve.hostPath` on `loki-logs` to allow read-only access to
+`/var/log` and write access (`write = true`) to its `/var/lib/vector`
+directory.
 
 The module runs Loki as one pod in the monitoring namespace, on a
 PersistentVolumeClaim instance named `loki-storage` of

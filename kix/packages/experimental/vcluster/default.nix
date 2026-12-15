@@ -165,7 +165,10 @@
 # volume rules are not granted, so snapshots that include volumes fail.
 # The control plane has no CPU limit, as in the chart. A virtual cluster is
 # as available as its control plane: at `none`, a restart pauses every
-# repair inside it. The start probe allows the chart's 30 minutes, and the
+# repair inside it. During a store outage the liveness probe restarts no
+# replica, but the replica that leads the inner kube-controller-manager
+# exits when it loses that lease, which the store holds, and restarts. The
+# start probe allows the chart's 30 minutes, and the
 # Deployment's progress deadline follows it, but `kix deploy` gives up
 # after `--timeout` (3 minutes by default) without progress, so a slower
 # first start needs a longer `--timeout`. Tenant pods run under the

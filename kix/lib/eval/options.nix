@@ -22,6 +22,7 @@
 
 let
   inherit (import ../core/error.nix { inherit lib; }) fail;
+  inherit (import ../core/annotations.nix) docsUrl;
 
   # Recursive submodule types stop at the first repeated declaration on the
   # current path. This bound guards against recursive types whose options lack
@@ -485,7 +486,7 @@ let
       message =
         "Kix rejected `options` in ${who}. Package options must be valid declarations whose defaults survive when an instance sets part of an option:\n"
         + lib.concatMapStringsSep "\n" (line: "  - ${line}") lines;
-      fix = "Update `options` as described in each item above. For the rules on package option defaults, see https://kix.run/docs/reference/package-anatomy/#the-option-default-contract.";
+      fix = "Update `options` as described in each item above. For the rules on package option defaults, see ${docsUrl "reference/package-anatomy/#the-option-default-contract"}.";
     };
 in
 {

@@ -1,4 +1,4 @@
 +++
 kind = "fixed"
 +++
-Errors that the resource builders, their checks, and `kix.expose` raise while a package builds now name the instance that raised them and its package. Before, some of these errors named no instance, and an error raised in a scope from `scope.forNamespace` named an instance in the other namespace that does not exist. In `kix check -o json` these errors now carry the `instance` and `package` fields, and their messages no longer start with the instance name.
+Build errors from `scope` resource builders, resource validation checks, and `kix.expose` now report the instance being built, along with its package for built-in packages. In `kix check -o json`, these errors now set `instance` and `package`, and `message` no longer starts with the instance name. Previously, resource builders omitted `package`, and `kix.expose` and pod reference checks put the instance name in `message` instead of setting those fields. Checks on resources built through `scope.forNamespace` also reported the target namespace instead of the instance's own namespace.

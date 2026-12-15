@@ -335,12 +335,12 @@ rec {
           }
         else if builtins.attrNames ownership != (if ownership == { } then [ ] else [ "cede" ]) then
           fail {
-            message = "${kind} '${name}': ownership takes only `cede`, got ${builtins.toJSON (builtins.attrNames ownership)}.";
-            fix = "Remove every key from `ownership` except `cede`.";
+            message = "${kind} '${name}' sets `ownership` keys ${builtins.toJSON (builtins.attrNames ownership)}; `ownership` accepts only `cede`. Kix rejected this resource.";
+            fix = "Use only `cede` inside `ownership` (for example, `ownership.cede = [ \"spec.replicas\" ];`), and remove any other keys.";
           }
         else if !(builtins.isList cede) || !(builtins.all builtins.isString cede) then
           fail {
-            message = "${kind} '${name}': ownership.cede must be a list of field paths.";
+            message = "${kind} '${name}' sets `ownership.cede` to a value other than a list of strings. Kix rejected this resource.";
             fix = "Set `ownership.cede` to a list of field path strings, such as `[ \"spec.versions\" ]`.";
           }
         else if kindHoldsData != null && !(facts.isForeignGroup apiVersion) then

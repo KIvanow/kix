@@ -437,7 +437,7 @@ let
         "resourceQuota"
         "enabled"
       ];
-      reason = "the chart renders the ResourceQuota, and this package does not";
+      reason = "only the upstream vCluster Helm chart reads this setting to create a ResourceQuota, and this package does not render one";
     }
     {
       path = [
@@ -445,7 +445,7 @@ let
         "limitRange"
         "enabled"
       ];
-      reason = "the chart renders the LimitRange, and this package does not";
+      reason = "only the upstream vCluster Helm chart reads this setting to create a LimitRange, and this package does not render one";
     }
     {
       path = [
@@ -453,7 +453,7 @@ let
         "networkPolicy"
         "enabled"
       ];
-      reason = "the chart renders these NetworkPolicies, and this package does not; Kix writes the host's network policy";
+      reason = "only the upstream vCluster Helm chart reads this setting to create NetworkPolicies, and Kix generates host network policies instead";
     }
     {
       path = [
@@ -461,7 +461,7 @@ let
         "ingress"
         "enabled"
       ];
-      reason = "the chart renders the Ingress, and this package does not";
+      reason = "only the upstream vCluster Helm chart reads this setting to create an Ingress, and this package does not render one";
     }
     {
       path = [
@@ -469,7 +469,7 @@ let
         "tlsRoute"
         "enabled"
       ];
-      reason = "the chart renders the TLSRoute, and this package does not";
+      reason = "only the upstream vCluster Helm chart reads this setting to create a TLSRoute, and this package does not render one";
     }
     {
       path = [
@@ -477,7 +477,7 @@ let
         "serviceMonitor"
         "enabled"
       ];
-      reason = "the chart renders the ServiceMonitor, and this package does not";
+      reason = "only the upstream vCluster Helm chart reads this setting to create a ServiceMonitor, and this package does not render one";
     }
     {
       path = [
@@ -486,7 +486,7 @@ let
         "podDisruptionBudget"
         "enabled"
       ];
-      reason = "Kix derives the disruption budget from the availability level";
+      reason = "Kix generates PodDisruptionBudgets from the instance's availability level instead";
     }
     {
       path = [
@@ -495,7 +495,7 @@ let
         "customResources"
       ];
       list = true;
-      reason = "this package derives no RBAC for custom resources";
+      reason = "this package does not generate host RBAC rules for custom resources";
     }
     {
       path = [
@@ -504,7 +504,7 @@ let
         "customResources"
       ];
       list = true;
-      reason = "this package derives no RBAC for custom resources";
+      reason = "this package does not generate host RBAC rules for custom resources";
     }
     {
       path = [
@@ -513,7 +513,7 @@ let
         "configMaps"
         "enabled"
       ];
-      reason = "this package derives no RBAC for ConfigMaps in other namespaces";
+      reason = "this package does not generate host RBAC rules for ConfigMaps in other namespaces";
     }
     {
       path = [
@@ -522,12 +522,12 @@ let
         "secrets"
         "enabled"
       ];
-      reason = "this package derives no RBAC for Secrets in other namespaces";
+      reason = "this package does not generate host RBAC rules for Secrets in other namespaces";
     }
     {
       path = [ "plugins" ];
       list = true;
-      reason = "this package derives no RBAC for plugins";
+      reason = "this package does not generate host RBAC rules for vCluster plugins";
     }
     {
       path = [
@@ -535,7 +535,7 @@ let
         "nodeMonitors"
       ];
       list = true;
-      reason = "this package derives no RBAC for ServiceMonitors";
+      reason = "this package does not generate host RBAC rules for ServiceMonitors";
     }
   ]
   ++
@@ -546,7 +546,7 @@ let
           integration
           "enabled"
         ];
-        reason = "this package derives no RBAC for the ${integration} integration";
+        reason = "this package does not generate host RBAC rules for the ${integration} integration";
       })
       [
         "certManager"
@@ -875,7 +875,7 @@ in
 {
   meta = {
     version = release;
-    description = "vCluster: a virtual Kubernetes cluster whose control plane runs in a namespace of the host";
+    description = "vCluster: virtual Kubernetes cluster running in a host namespace";
     owner = "platform";
     lifecycle = "stateful";
     defaultAliases = [ "cluster" ];
@@ -893,21 +893,21 @@ in
       repository = "ghcr.io/loft-sh/vcluster-oss";
       tag = release;
       digest = "sha256:d8214360f7c1c62eabce0f15ca39d5a701b95bfb82b4a4bc0e9233f591e7f3d4";
-      description = "The vCluster control-plane image (open-source build).";
+      description = "vCluster control-plane container image (open-source build).";
     };
 
     kubernetesImage = kix.options.image {
       repository = "ghcr.io/loft-sh/kubernetes";
       tag = "v1.36.6";
       digest = "sha256:967b956bd407adcacc5e6323bb20346c58e190d8a292cc63dea7cef60b5e9cbc";
-      description = "The Kubernetes binaries the control plane runs (kube-apiserver and kube-controller-manager). Its tag is the virtual cluster's Kubernetes version. vCluster ${release} ships v1.36.6.";
+      description = "Container image providing the Kubernetes control-plane binaries (`kube-apiserver` and `kube-controller-manager`). Its `tag` sets the virtual cluster's Kubernetes version (vCluster ${release} defaults to `v1.36.6`).";
     };
 
     coredns.image = kix.options.image {
       repository = "docker.io/coredns/coredns";
       tag = "1.14.2";
       digest = "sha256:e7e6440cfd1e919280958f5b5a6ab2b184d385bba774c12ad2a9e1e4183f90d9";
-      description = "The CoreDNS image vCluster deploys inside the virtual cluster (pkg/constants/coredns.go upstream gives 1.14.2 for Kubernetes 1.36).";
+      description = "CoreDNS container image deployed inside the virtual cluster.";
     };
 
     podSecurity = lib.mkOption {
@@ -916,7 +916,7 @@ in
         "restricted"
       ];
       default = "baseline";
-      description = "The Pod Security level vCluster enforces on every namespace of the virtual cluster (`policies.podSecurityStandard`). vCluster also checks each pod against it before it creates the pod on the host. The package does not offer `privileged`, which would let a tenant run a privileged pod on a host node.";
+      description = "Pod Security Standards level enforced across every namespace in the virtual cluster (`policies.podSecurityStandard`) and checked before vCluster creates pods on the host. `\"privileged\"` is not available because pods run directly on host nodes.";
     };
 
     store = lib.mkOption {
@@ -925,33 +925,33 @@ in
         "etcd"
       ];
       default = "sqlite";
-      description = "The control plane's store: `sqlite`, embedded SQLite on one replica at availability `none`, or `etcd`, three etcd members the package deploys, for availability `pod` and above. vCluster copies no data between stores, so set it when the virtual cluster is created and do not change it.";
+      description = "Control-plane state store. `\"sqlite\"` runs one control-plane replica with embedded SQLite and requires availability `\"none\"`. `\"etcd\"` deploys three control-plane replicas backed by a three-member etcd cluster and requires availability `\"pod\"`, `\"node\"`, or `\"zone\"`. Choose this option when creating the virtual cluster and do not change it later: vCluster does not migrate data between stores.";
     };
 
     storage = {
       size = lib.mkOption {
         type = kix.types.quantity;
         default = "5Gi";
-        description = "Volume per control-plane store: the SQLite volume, or each etcd member's volume.";
+        description = "Persistent volume size requested for the SQLite data volume (when `store` is `\"sqlite\"`) or for each etcd member's data volume (when `store` is `\"etcd\"`).";
       };
       storageClassName = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        description = "StorageClass of the store's volumes. Null takes it from the storageClasses dependency, or with none the cluster default.";
+        description = "StorageClass name for the control-plane store volumes. When `null`, Kix uses the `storageClasses` dependency if one is bound, or the host cluster's default StorageClass otherwise.";
       };
     };
 
     syncStorageClasses = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Show the host's StorageClasses inside the virtual cluster (`sync.fromHost.storageClasses.enabled`), so the inner definition can name one. Claims bind to the host's default class either way.";
+      description = "Sync the host cluster's `StorageClass` resources into the virtual cluster (`sync.fromHost.storageClasses.enabled`) so workloads inside can request a specific `storageClassName`. `PersistentVolumeClaim` resources that omit `storageClassName` use the host cluster's default StorageClass whether this is enabled or not.";
     };
 
     syncNodes = {
       enabled = lib.mkOption {
         type = lib.types.bool;
         default = false;
-        description = "Show real host nodes inside the virtual cluster (`sync.fromHost.nodes.enabled`), with their labels and taints, so a tenant DaemonSet can choose nodes with a nodeSelector. Off, the virtual cluster shows only the nodes where its pods run, with fake addresses.";
+        description = "Sync real host `Node` objects, including their labels and taints, into the virtual cluster (`sync.fromHost.nodes.enabled`) so workloads such as DaemonSets can target nodes with `nodeSelector`. When `false`, the virtual cluster exposes only the nodes currently running its pods, using synthetic node addresses.";
       };
       selector = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
@@ -959,7 +959,7 @@ in
         example = {
           "topology.kubernetes.io/zone" = "a";
         };
-        description = "Labels of the nodes to show. Empty shows every node. A selector also pins every pod of the virtual cluster, CoreDNS included, to those nodes (pkg/config/config.go upstream sets EnforceNodeSelector), so pods that cannot run there stay Pending.";
+        description = "Node labels selecting which host nodes to sync (`sync.fromHost.nodes.selector.labels`). When empty, vCluster syncs every host node. Setting a non-empty selector also schedules all virtual-cluster pods, including CoreDNS, onto matching host nodes; pods that cannot schedule there stay `Pending`.";
       };
     };
 
@@ -970,18 +970,18 @@ in
             from = lib.mkOption {
               type = namespacedName;
               example = "storage/object-store";
-              description = "The host Service, as `<namespace>/<name>`.";
+              description = "Host Service to expose, written as `<namespace>/<name>`.";
             };
             to = lib.mkOption {
               type = namespacedName;
               example = "default/object-store";
-              description = "The Service vCluster creates inside the virtual cluster, as `<namespace>/<name>`.";
+              description = "Service to create inside the virtual cluster, written as `<namespace>/<name>`.";
             };
           };
         }
       );
       default = [ ];
-      description = "Host Services to make reachable inside the virtual cluster (`networking.replicateServices.fromHost`). A list, so several definitions can add to it. The package writes no network policy for the traffic.";
+      description = "Host Services to mirror into the virtual cluster (`networking.replicateServices.fromHost`). If network policy enforcement is enabled on the host cluster, add a host network policy to allow traffic between virtual-cluster pods and the backing host workloads.";
     };
 
     resources = kix.options.resources {
@@ -1003,7 +1003,7 @@ in
         repository = "registry.k8s.io/etcd";
         tag = "3.6.16-0";
         digest = "sha256:b29d816b546a1966fe7034a33b34e231fa98c47ce4d2883f70b0555020b22132";
-        description = "The etcd image of the `etcd` store (the chart's default for vCluster ${release}).";
+        description = "etcd container image used when `store` is `\"etcd\"` (defaults to the upstream vCluster ${release} Helm chart version).";
       };
       resources = kix.options.resources {
         # The chart's requests. The chart sets no limits. The memory limit
@@ -1023,7 +1023,7 @@ in
       example = {
         sync.toHost.ingresses.enabled = true;
       };
-      description = "Merged over vCluster's configuration file (`vcluster.yaml`). The header of the package lists the paths the package sets and refuses.";
+      description = "Extra settings merged into vCluster's configuration (`config.yaml` in Secret `vc-config-<instance>`). Enabling supported `sync.toHost.*` or `sync.fromHost.*` features automatically adds the matching host RBAC rules. Kix stops evaluation if `settings` overrides an option managed by this package (such as `store`, `podSecurity`, `syncStorageClasses`, `syncNodes`, `replicateServices.fromHost`, image options, or kubeconfig export), enables an upstream Helm chart-only resource (`ResourceQuota`, `LimitRange`, `Ingress`, `TLSRoute`, `ServiceMonitor`, `PodDisruptionBudget`, or host `NetworkPolicy`), or enables custom resources, plugins, cross-namespace `ConfigMap`/`Secret` sync, or third-party integrations. Commercial vCluster features cause the open-source control-plane image to exit at startup.";
     };
   };
 
@@ -1134,13 +1134,13 @@ in
         storeProblems =
           lib.optional (!ha && replicas > 1) {
             option = "store";
-            message = "Availability above `none` runs three control-plane replicas, which need the deployed etcd store, and store is \"sqlite\". vCluster copies no data between stores: a virtual cluster moved from SQLite to etcd starts empty, and its empty control plane deletes the tenants' objects on the host.";
-            fix = "For a new virtual cluster, set store = \"etcd\". For an existing one, keep availability \"none\" on its instance.";
+            message = "`store = \"sqlite\"` supports only one control-plane replica (availability `\"none\"`), while availability `\"pod\"` or higher runs three replicas and requires `store = \"etcd\"`. Kix stopped evaluation instead of switching stores automatically: vCluster does not migrate data from SQLite to etcd, so switching an existing virtual cluster starts an empty control plane that deletes its synced workloads on the host.";
+            fix = "For a new virtual cluster, set `config.store = \"etcd\";`. For an existing SQLite virtual cluster, set `availability = \"none\";` on this instance.";
           }
           ++ lib.optional (ha && replicas == 1) {
             option = "store";
-            message = "store = \"etcd\" deploys three etcd members and three control-plane replicas, and availability `none` allows one replica of each.";
-            fix = "Set availability \"pod\" or higher on the instance, or use store = \"sqlite\" for a new virtual cluster.";
+            message = "`store = \"etcd\"` deploys three etcd members and three control-plane replicas, which requires availability `\"pod\"`, `\"node\"`, or `\"zone\"`, while this instance has availability `\"none\"`. Kix stopped evaluation.";
+            fix = "Set `availability = \"pod\";` (or `\"node\"` or `\"zone\"`) on this instance. For a new single-replica virtual cluster, set `config.store = \"sqlite\";` instead (do not switch an existing `etcd` virtual cluster to `sqlite`, because vCluster does not migrate data between stores).";
           };
 
         rules = rbacRules {
@@ -1345,8 +1345,8 @@ in
           storeProblems
           ++ map (r: {
             option = "settings.${lib.concatStringsSep "." r.path}";
-            message = "settings turns on ${lib.concatStringsSep "." r.path}, and ${r.reason}.";
-            fix = "Remove ${lib.concatStringsSep "." r.path} from settings.";
+            message = "`settings.${lib.concatStringsSep "." r.path}` is not supported because ${r.reason}. Kix stopped evaluation.";
+            fix = "Remove `${lib.concatStringsSep "." r.path}` from `settings`.";
           }) refusals
         )
       else
@@ -1407,7 +1407,7 @@ in
             accept = [
               {
                 rule = "architecture.serviceSelectorFromWorkload";
-                reason = "vCluster 0.38.0 reads this Service when the control plane starts and exits without it, so the Service cannot wait for the control plane.";
+                reason = "The vCluster 0.38.0 control plane looks up this Service on startup and exits if it does not exist yet, so Kix must create the Service before the control plane rather than deriving its selector from the workload.";
               }
             ];
           };
@@ -1430,7 +1430,7 @@ in
                 accept = [
                   {
                     rule = "architecture.serviceSelectorFromWorkload";
-                    reason = "The vCluster 0.38.0 control-plane StatefulSet names this Service, so a selector from the StatefulSet would recurse.";
+                    reason = "The vCluster 0.38.0 control-plane StatefulSet references this headless Service, so deriving the Service selector from the StatefulSet would create a circular dependency.";
                   }
                 ];
               };
@@ -1475,7 +1475,7 @@ in
                 {
                   rule = "reliability.hasCpuLimit";
                   container = "syncer";
-                  reason = "The vCluster 0.38.0 chart sets no CPU limit on the control plane (chart/values.yaml, controlPlane.statefulSet.resources).";
+                  reason = "Matches the upstream vCluster 0.38.0 Helm chart, which sets memory and ephemeral-storage limits on the control plane without a default CPU limit; set `config.resources.limits.cpu` to add one.";
                 }
               ];
             }
@@ -1525,7 +1525,7 @@ in
                 accept = [
                   {
                     rule = "architecture.serviceSelectorFromWorkload";
-                    reason = "The vCluster 0.38.0 etcd StatefulSet names this Service, so a selector from the StatefulSet would recurse.";
+                    reason = "The vCluster 0.38.0 etcd StatefulSet references this headless Service, so deriving the Service selector from the StatefulSet would create a circular dependency.";
                   }
                 ];
               }
@@ -1678,7 +1678,7 @@ in
                   {
                     rule = "reliability.hasCpuLimit";
                     container = "etcd";
-                    reason = "The vCluster 0.38.0 chart sets no CPU limit on etcd (chart/values.yaml, controlPlane.backingStore.etcd.deploy.statefulSet.resources).";
+                    reason = "Matches the upstream vCluster 0.38.0 Helm chart, which sets no default CPU limit on etcd; set `config.etcd.resources.limits.cpu` to add one.";
                   }
                 ];
               }

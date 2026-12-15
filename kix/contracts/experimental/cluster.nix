@@ -45,14 +45,14 @@ let
     # The address works only from inside the host cluster. The kubeconfig in
     # `credentials` points at it.
     inClusterEndpoint = {
-      shape = "an https:// URL of the API server, reachable from inside the host cluster";
+      shape = "an https:// URL for the in-cluster API server";
       test = v: isString v && lib.hasPrefix "https://" v;
     };
     # The kubeconfig the provider writes for an administrator of the inner
     # cluster, with its CA.
     credentials = credentialsField { keys = [ "config" ]; };
     facts = {
-      shape = "{ kubernetesVersion; clusterDomain; storageClassSync; networkPolicySync; podSecurity; dns = { podLabels; port; }; apiServerPort; } with a version string, a domain, booleans, a Pod Security level, a set of string labels, and port numbers";
+      shape = "an attribute set { kubernetesVersion = \"<major>.<minor>...\"; clusterDomain = \"<domain>\"; storageClassSync = <bool>; networkPolicySync = <bool>; podSecurity = \"privileged\" | \"baseline\" | \"restricted\"; dns = { podLabels = <attrset of strings>; port = 1..65535; }; apiServerPort = 1..65535; }";
       test =
         v:
         builtins.isAttrs v

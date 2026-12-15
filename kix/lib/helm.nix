@@ -1314,6 +1314,11 @@ rec {
             in
             if !(builtins.any (r: r.kind == kind && r.name == name) wrappedResources) then
               fail "importChart: replaceResource: no resource ${key} in chart ${releaseName}"
+            else if needs ? ${key} then
+              (scope.fail or fail) {
+                message = "importChart (${releaseName}): `needs.\"${key}\"` gives reasons for a workload that `replaceResource` replaces, so Kix stopped the build.";
+                fix = "Move the reasons to the `needs` argument of the replacement's builder call.";
+              }
             else
               mkResourceCollection (replacements // { ${key} = newResource; });
 

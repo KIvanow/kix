@@ -164,10 +164,12 @@ Kix inspects the rendered pod spec and all containers (`containers`, `initContai
 | `procMount` | Container sets `securityContext.procMount` to a value other than `Default` |
 | `runAsRoot` | Container's effective `runAsUser` is `0`, or no `runAsUser` is set and effective `runAsNonRoot` is not `true` (container `securityContext` overrides pod `securityContext`) |
 | `allowPrivilegeEscalation` | Container sets `securityContext.allowPrivilegeEscalation: true` |
+| `seLinuxOptions` | Pod or container sets an SELinux `type` other than `container_t`, `container_init_t`, `container_kvm_t`, or `container_engine_t` (recorded as the type), or sets `user` or `role` (recorded as `user:<user>` or `role:<role>`) |
+| `sysctls` | Pod sets a sysctl outside the Baseline Pod Security Standard's safe set (recorded as the sysctl name) |
 | `volumeTypes` | Pod uses a volume type outside the Restricted Pod Security Standard (`configMap`, `csi`, `downwardAPI`, `emptyDir`, `ephemeral`, `persistentVolumeClaim`, `projected`, and `secret`), other than `hostPath` (such as `nfs`) |
 
-- Each key maps to a non-empty reason string. `capabilities` can either take one reason string covering all added capabilities, or map individual capability names to non-empty reason strings (`capabilities.<CAPABILITY> = "<reason>"`).
-- The build fails if `needs` uses an unknown key, sets an empty or non-string reason, names a setting or capability the pod template does not use, or is set on a resource other than a built-in workload or pod kind. When a pod setting depends on package `config`, guard its `needs` entry with `lib.optionalAttrs` under the same condition.
+- Each key maps to a non-empty reason string. The keys whose settings have values (`capabilities`, `hostPath`, `hostPorts`, `seLinuxOptions`, `sysctls`, and `volumeTypes`) can either take one reason string covering all values, or map each value to its own reason (`capabilities.NET_ADMIN = "<reason>"`, `hostPath."/var/log" = "<reason>"`, `hostPorts."53" = "<reason>"`).
+- The build fails if `needs` uses an unknown key, sets an empty or non-string reason, names a setting or value the pod template does not use, or is set on a resource other than a built-in workload or pod kind. When a pod setting depends on package `config`, guard its `needs` entry with `lib.optionalAttrs` under the same condition.
 - `needs` is optional; omitting a reason for a setting the pod uses does not fail the build.
 - `needs` is omitted from the rendered manifest and does not change the resource's identity hash.
 - For workloads rendered by a Helm chart, pass `needs."<Kind>/<name>"` to `scope.helm.importChart` or `kix.helmChart` (see [Helm and imports](/docs/reference/helm-and-imports/#needs)).
@@ -184,9 +186,9 @@ proxies = scope.createdPods (lib.optionalAttrs config.proxies.enable {
 });
 ```
 
-- Each top-level key comes from the table above. Because Kix cannot inspect runtime-created pod templates, `capabilities`, `hostPath`, `hostPorts`, and `volumeTypes` take a non-empty attribute set mapping each item to a non-empty reason string (such as `hostPath."/dev/net/tun" = "<reason>"` or `hostPorts."8443" = "<reason>"`). Every other key takes a non-empty reason string directly.
+- Each top-level key comes from the table above. Because Kix cannot inspect runtime-created pod templates, `capabilities`, `hostPath`, `hostPorts`, `seLinuxOptions`, `sysctls`, and `volumeTypes` take a non-empty attribute set mapping each value to a non-empty reason string (such as `hostPath."/dev/net/tun" = "<reason>"` or `hostPorts."8443" = "<reason>"`). Every other key takes a non-empty reason string directly.
 - The build fails if the argument is not an attribute set, if a key is unknown, if a reason is empty or not a string, or if a key uses the wrong value shape (such as a single string for `hostPath` or an empty set for `capabilities`).
-- `scope.createdPods { }` declares nothing. Assign the result to any attribute of `build` (other than `root`); if `build` returns multiple `scope.createdPods` calls, Kix merges them.
+- `scope.createdPods { }` declares nothing. Assign the result to a named attribute of `build`, such as `proxies` above. Kix does not look inside lists or under `root`, `meta`, `secrets`, or `crds`. If `build` returns several `scope.createdPods` results, Kix merges them.
 
 ### `ownership.cede`, `factBehavior`, and custom resource `readiness`
 

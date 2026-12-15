@@ -427,4 +427,91 @@ in
       && builds (chartPackage { })
     )
     || throw "chart reasons were lost, or a wrong one accepted: ${builtins.toJSON podNeeds}";
+
+  # SELinux values and sysctls that baseline refuses are needs. Allowed ones
+  # are not.
+  pod-needs-selinux-and-sysctls =
+    let
+      found = needsOf {
+        spec = {
+          securityContext = nonRoot // {
+            seLinuxOptions.type = "container_t";
+            sysctls = [
+              {
+                name = "net.ipv4.tcp_syncookies";
+                value = "1";
+              }
+              {
+                name = "net.core.somaxconn";
+                value = "1024";
+              }
+            ];
+          };
+          containers = [
+            {
+              name = "c";
+              securityContext.seLinuxOptions = {
+                type = "spc_t";
+                user = "system_u";
+              };
+            }
+          ];
+        };
+      };
+    in
+    found == [
+      "pod: sysctls=\"net.core.somaxconn\""
+      "container 'c': seLinuxOptions=\"spc_t\""
+      "container 'c': seLinuxOptions=\"user:system_u\""
+    ]
+    || throw "SELinux or sysctls read wrongly: ${builtins.toJSON found}";
+
+  # A control with values takes one reason, or one reason per value. A
+  # reason for a value the pods do not use is refused.
+  pod-needs-keyed-reasons =
+    (
+      builds (agentPackage logAgentSpec { needs.hostPath."/var/log" = "reads pod logs"; })
+      && refused (agentPackage logAgentSpec { needs.hostPath."/var/lib/agent" = "keeps state"; })
+      && refused (agentPackage logAgentSpec { needs.hostPath = { }; })
+      && builds (agentPackage logAgentSpec { needs.capabilities = "reads log files"; })
+      && refused (agentPackage logAgentSpec { needs.privileged.yes = "programs the kernel"; })
+    )
+    || throw "keyed reasons were checked wrongly";
+
+  # Reasons for a chart workload that `replaceResource` replaces are refused,
+  # so they cannot be lost.
+  pod-needs-helm-replaced =
+    let
+      package = needs: {
+        build =
+          { scope, ... }:
+          let
+            chart = stubHelm.importChart {
+              inherit scope needs;
+              chart = "/nix/store/00000000000000000000000000000000-chart";
+              releaseName = "stub";
+            };
+            resources = chart.replaceResource "DaemonSet" "chart-agent" (
+              scope.mkDaemonSet {
+                name = "chart-agent";
+                spec = {
+                  selector.matchLabels.app = "chart-agent";
+                  template = {
+                    metadata.labels.app = "chart-agent";
+                    spec = logAgentSpec;
+                  };
+                };
+              }
+            );
+          in
+          resources.mkParts { root = resources.get "DaemonSet" "chart-agent"; };
+      };
+    in
+    (
+      refused (package {
+        "DaemonSet/chart-agent".hostPath = "reads pod logs under /var/log";
+      })
+      && builds (package { })
+    )
+    || throw "reasons for a replaced chart workload were accepted, or the replacement failed without them";
 }

@@ -208,7 +208,12 @@ in
             in
             !(
               isReason v
-              || (k == "capabilities" && builtins.isAttrs v && builtins.all isReason (builtins.attrValues v))
+              || (
+                builtins.elem k podSecurity.keyedControls
+                && builtins.isAttrs v
+                && v != { }
+                && builtins.all isReason (builtins.attrValues v)
+              )
             )
           ) (builtins.attrNames needs);
         in
@@ -221,11 +226,7 @@ in
         else if unknown != [ ] then
           refuse "${subject} sets unknown key `needs.${builtins.head unknown}`, so Kix rejected this resource. Allowed keys are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Replace `needs.${builtins.head unknown}` with one of the allowed keys, or remove it."
         else if badValues != [ ] then
-          refuse "${subject}: `needs.${builtins.head badValues}` has an empty or invalid reason, so Kix rejected this resource." "Set `needs.${builtins.head badValues}` to a non-empty string explaining why the pods need this setting${
-            lib.optionalString (
-              builtins.head badValues == "capabilities"
-            ) ", or map each added capability with `{ <CAPABILITY> = \"<reason>\"; }`"
-          }."
+          refuse "${subject}: `needs.${builtins.head badValues}` has an empty or invalid reason, so Kix rejected this resource." "Set `needs.${builtins.head badValues}` to a non-empty string explaining why the pods need this setting${lib.optionalString (builtins.elem (builtins.head badValues) podSecurity.keyedControls) ", or map each value to its reason with `{ \"<value>\" = \"<reason>\"; }`"}."
         else
           needs;
 
@@ -237,12 +238,7 @@ in
       createdPods =
         reasons:
         let
-          keyed = [
-            "capabilities"
-            "hostPath"
-            "hostPorts"
-            "volumeTypes"
-          ];
+          keyed = podSecurity.keyedControls;
           isReason = v: builtins.isString v && v != "";
           refuse =
             message: fix:
@@ -282,7 +278,7 @@ in
         else if unknown != [ ] then
           refuse "unknown key `${builtins.head unknown}`. Allowed keys are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Replace `${builtins.head unknown}` with one of the allowed keys, or remove it."
         else if wrong != [ ] then
-          refuse "invalid value for `${builtins.head wrong}` (`capabilities`, `hostPath`, `hostPorts`, and `volumeTypes` require a non-empty attribute set mapping each item to a non-empty reason string; other keys require a non-empty reason string)." "Set ${example (builtins.head wrong)} with a non-empty reason string."
+          refuse "invalid value for `${builtins.head wrong}` (${builtins.concatStringsSep ", " (map (k: "`${k}`") keyed)} require a non-empty attribute set mapping each item to a non-empty reason string; other keys require a non-empty reason string)." "Set ${example (builtins.head wrong)} with a non-empty reason string."
         else
           {
             _type = "kix-created-pods";
@@ -297,16 +293,24 @@ in
         let
           used = podSecurity.needs manifest;
           controlsUsed = lib.unique (map (n: n.control) used);
-          capabilitiesUsed = lib.unique (
-            map (n: n.value) (builtins.filter (n: n.control == "capabilities") used)
-          );
+          keysUsed = control: map podSecurity.keyOf (builtins.filter (n: n.control == control) used);
           unusedControls = builtins.filter (k: !(builtins.elem k controlsUsed)) (builtins.attrNames needs);
-          unusedCapabilities =
-            if builtins.isAttrs (needs.capabilities or null) then
-              builtins.filter (c: !(builtins.elem c capabilitiesUsed)) (builtins.attrNames needs.capabilities)
-            else
-              [ ];
-          stale = map (c: "`${c}`") unusedControls ++ map (c: "capability `${c}`") unusedCapabilities;
+          # Keyed reasons for a control the pods use, naming a value they do
+          # not use.
+          unusedValues =
+            lib.concatMap
+              (
+                control:
+                map (key: "`${control}.\"${key}\"`") (
+                  builtins.filter (key: !(builtins.elem key (keysUsed control))) (builtins.attrNames needs.${control})
+                )
+              )
+              (
+                builtins.filter (k: builtins.isAttrs needs.${k} && builtins.elem k controlsUsed) (
+                  builtins.attrNames needs
+                )
+              );
+          stale = map (c: "`${c}`") unusedControls ++ unusedValues;
         in
         if stale == [ ] then
           null

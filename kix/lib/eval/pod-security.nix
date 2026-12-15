@@ -14,9 +14,12 @@
 #     allowPrivilegeEscalation, runAsNonRoot, runAsUser 0, seccomp profiles,
 #     and capabilities.
 #
-# AppArmor, SELinux options, sysctls, and Windows restricted-level exemptions
-# (`spec.os.name: windows`) are not checked here and remain enforced by
-# cluster admission at deploy time.
+# `violations` does not check AppArmor, SELinux options, sysctls, or Windows
+# restricted-level exemptions (`spec.os.name: windows`). Cluster admission
+# enforces them at deploy time.
+#
+# `needs` reads the controls a pod template uses that some level refuses,
+# AppArmor, SELinux, and sysctls included.
 
 { lib }:
 
@@ -55,6 +58,41 @@ let
     "projected"
     "secret"
   ];
+
+  # SELinux types the baseline level allows. User and role must be unset.
+  allowedSeLinuxTypes = [
+    ""
+    "container_t"
+    "container_init_t"
+    "container_kvm_t"
+    "container_engine_t"
+  ];
+
+  # Sysctls the baseline level allows.
+  safeSysctls = [
+    "kernel.shm_rmid_forced"
+    "net.ipv4.ip_local_port_range"
+    "net.ipv4.ip_local_reserved_ports"
+    "net.ipv4.ip_unprivileged_port_start"
+    "net.ipv4.ping_group_range"
+    "net.ipv4.tcp_fin_timeout"
+    "net.ipv4.tcp_keepalive_intvl"
+    "net.ipv4.tcp_keepalive_probes"
+    "net.ipv4.tcp_keepalive_time"
+    "net.ipv4.tcp_syncookies"
+  ];
+
+  # Return the values of an SELinux context that baseline refuses: the type,
+  # or `user:<user>` and `role:<role>`.
+  seLinuxValues =
+    options:
+    let
+      o = attrsOr options;
+      type = o.type or "";
+    in
+    lib.optional (!(builtins.elem type allowedSeLinuxTypes)) (plain type)
+    ++ lib.optional ((o.user or "") != "") "user:${plain o.user}"
+    ++ lib.optional ((o.role or "") != "") "role:${plain o.role}";
 
   podWhere = "pod";
 
@@ -276,6 +314,7 @@ let
             "Default"
           ])
         ) (need where "procMount" (plain sc.procMount))
+        ++ map (need where "seLinuxOptions") (seLinuxValues (sc.seLinuxOptions or null))
         ++ map (cap: need where "capabilities" (plain cap)) (lib.unique added)
         ++ map (p: need where "hostPorts" p.hostPort) (
           builtins.filter (p: (p.hostPort or 0) != 0) (listOr (c.ports or null))
@@ -296,6 +335,12 @@ let
     )
     ++ lib.optional (unconfined (podContext.appArmorProfile or null)) (
       podNeed "appArmorProfile" "Unconfined"
+    )
+    ++ map (podNeed "seLinuxOptions") (seLinuxValues (podContext.seLinuxOptions or null))
+    ++ map (sysctl: podNeed "sysctls" (plain (sysctl.name or ""))) (
+      builtins.filter (sysctl: !(builtins.elem (sysctl.name or "") safeSysctls)) (
+        listOr (podContext.sysctls or null)
+      )
     )
     ++ map hostPathNeed (builtins.filter (v: v ? hostPath) volumes)
     ++ lib.concatMap (v: map (podNeed "volumeTypes") (otherVolumeTypes v)) (
@@ -327,9 +372,26 @@ in
     "privileged"
     "procMount"
     "runAsRoot"
+    "seLinuxOptions"
     "seccompProfile"
+    "sysctls"
     "volumeTypes"
   ];
+
+  # The controls whose needs carry values a reason can name: a capability, a
+  # host path, a host port, a volume type, a sysctl, or an SELinux value.
+  keyedControls = [
+    "capabilities"
+    "hostPath"
+    "hostPorts"
+    "seLinuxOptions"
+    "sysctls"
+    "volumeTypes"
+  ];
+
+  # Return the key a reason uses for the value of a need: the path of a
+  # hostPath, the port number as a string, or the value itself.
+  keyOf = n: if n.control == "hostPath" then n.value.path else toString n.value;
 
   # Return the controls `manifest`'s pod template needs, as
   # `[ { where, control, value } ]`, or `[ ]` for a manifest that is not a

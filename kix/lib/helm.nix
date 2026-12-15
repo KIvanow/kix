@@ -1445,8 +1445,7 @@ rec {
       kinds ? { },
       # The Helm major version to render with, as a string such as "3".
       helmVersion ? newestHelmMajor,
-      # Extra meta merged over the defaults, e.g. `metaExtra.unsafe =
-      # [ "raw-pvc" ]` for charts that render their own PVCs.
+      # Extra meta merged over the defaults, such as `metaExtra.owner`.
       metaExtra ? { },
     }:
     {

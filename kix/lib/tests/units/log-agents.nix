@@ -83,6 +83,16 @@ let
   lokiLogsDir = ../../../packages/experimental/loki-logs;
   clickhouseLogsDir = ../../../packages/experimental/clickhouse-logs;
   lokiLogsPackage = import lokiLogsDir;
+
+  # What the Vector agent's DaemonSet mounts from the node: the pod logs,
+  # and its own data folder under /var/lib/vector.
+  vectorApproval.hostPath = [
+    "/var/log"
+    {
+      path = "/var/lib/vector";
+      write = true;
+    }
+  ];
   clickhouseLogsPackage = import clickhouseLogsDir;
   pvcPackage = import ../../../packages/stable/persistent-volume-claim;
   secretPackage = import ../../../packages/stable/secret;
@@ -113,6 +123,7 @@ let
           standard-class = storageClassImport "standard";
           loki-logs = {
             inherit package config;
+            approve = vectorApproval;
           }
           // instance;
         }
@@ -158,6 +169,7 @@ let
             };
             clickhouse-logs = {
               inherit package config;
+              approve = vectorApproval;
             };
           };
         }
@@ -444,6 +456,7 @@ in
               inherit ship;
               loki-logs = {
                 package = lokiLogsPackage;
+                approve = vectorApproval;
                 deps.priorityClass = ref.logs.ship;
               };
             };
@@ -495,6 +508,14 @@ in
           {
             _module.args.packages = packages;
             inherit monitoring;
+            instances.monitoring-system = {
+              node-exporter.approve = {
+                hostNetwork = true;
+                hostPID = true;
+                hostPath = [ "/" ];
+              };
+            }
+            // lib.optionalAttrs monitoring.lokiLogs.enabled { loki-logs.approve = vectorApproval; };
           }
         ];
     in

@@ -87,9 +87,10 @@ let
   };
 in
 {
-  # A namespace nothing sets a level for enforces baseline, and the build
-  # refuses a host-network pod there with the error id of the default. The
-  # cluster can widen the namespace.
+  # The floor is baseline, and the build refuses a host-network pod whose
+  # instance does not approve it. A namespace level does not stand in for
+  # the approval. With the approval, the pod builds and its namespace gets
+  # the level the approval needs.
   lib-pod-security-default-baseline-refuses-host-network =
     let
       hostPackage = {
@@ -114,24 +115,45 @@ in
       };
       failed =
         extra:
-        builtins.filter (a: (a.rule or "") == "podSecurity.level")
+        builtins.filter (a: lib.hasPrefix "podSecurity." (a.rule or ""))
           (evalCaught.buildCluster {
             name = "test";
             modules = [
               baseInstances
-              ({ instances.web.app.package = hostPackage; } // extra)
+              (lib.recursiveUpdate { instances.web.app.package = hostPackage; } extra)
             ];
           }).diagnostics.failedAssertions;
       refused = failed { };
-      widened = failed { namespaces.web.podSecurity = "privileged"; };
+      labelled = failed { namespaces.web.podSecurity = "privileged"; };
+      approved = failed { instances.web.app.approve.hostNetwork = true; };
+      level =
+        ((byName "web" (
+          ofKind "Namespace" (
+            manifests (mkCluster [
+              baseInstances
+              {
+                instances.web.app = {
+                  package = hostPackage;
+                  approve.hostNetwork = true;
+                };
+              }
+            ])
+          )
+        )).metadata.labels or { }
+        )."pod-security.kubernetes.io/enforce" or null;
     in
     (
       builtins.length refused == 1
-      && lib.hasInfix "[K5870]" (builtins.head refused).message
-      && lib.hasInfix "\"baseline\"" (builtins.head refused).message
-      && widened == [ ]
+      && (builtins.head refused).rule == "podSecurity.approve"
+      && lib.hasInfix "[K5880]" (builtins.head refused).message
+      && lib.hasInfix "hostNetwork" (builtins.head refused).message
+      && lib.hasInfix "instances.web.app.approve = { hostNetwork = true; };" (builtins.head refused)
+      .message
+      && builtins.length labelled == 1
+      && approved == [ ]
+      && level == "privileged"
     )
-    || throw "refused ${builtins.toJSON refused}; widened ${builtins.toJSON widened}";
+    || throw "refused ${builtins.toJSON refused}; labelled ${builtins.toJSON labelled}; approved ${builtins.toJSON approved}; level ${builtins.toJSON level}";
 
   lib-pod-security-restricted-pod-passes =
     (passes "restricted" restrictedPod && passes "baseline" restrictedPod)
@@ -373,12 +395,11 @@ in
     || throw "a baseline container built under \"restricted\", it failed under \"baseline\", or echo-server failed under \"restricted\"";
 
   # An optional instance that nothing activates deploys no pods, so its
-  # level does not reach its namespace, which keeps the default baseline.
-  # The same instance, not optional, widens it.
+  # approvals neither reach its namespace's level nor count as unused. The
+  # same instance, not optional, widens the namespace.
   lib-pod-security-inactive-optional-does-not-widen =
     let
       privilegedPackage = {
-        meta.podSecurity = "privileged";
         build =
           { self, scope, ... }:
           {
@@ -388,7 +409,10 @@ in
                 selector.matchLabels = scope.selectorLabels;
                 template = {
                   metadata.labels = scope.selectorLabels;
-                  spec.containers = [ (echoContainer // { image = "registry.example.com/agent:1"; }) ];
+                  spec = {
+                    hostPID = true;
+                    containers = [ (echoContainer // { image = "registry.example.com/agent:1"; }) ];
+                  };
                 };
               };
             };
@@ -404,6 +428,7 @@ in
             instances.web.agent = {
               package = privilegedPackage;
               optional = true;
+              approve.hostPID = true;
             };
           } extra)
         ];

@@ -9,7 +9,6 @@
 let
   kixAnnotations = import ../core/annotations.nix;
   kixKeys = kixAnnotations.keys;
-  unsafe = import ../unsafe.nix { inherit lib; };
   kinds = import ../core/workload-kinds.nix { inherit lib; };
   inherit (import ../core/pod-spec.nix { inherit lib; }) podSpecOf podTemplateOf;
   inherit (import ../core/util.nix { inherit lib; }) listOr;
@@ -251,28 +250,6 @@ in
             + "an operator that mints it at runtime, or a step outside Kix.";
         }
       ) (builtins.attrNames (lib.filterAttrs (_: v: !(v.creatorNamed or false)) externalNames));
-  };
-
-  # Report each meta.unsafe grant at info severity so exceptions remain visible
-  # in the scorecard without producing a warning.
-  noUnsafeGrants = {
-    description = "Audit: packages holding unsafe grants (meta.unsafe)";
-    level = "package";
-    severity = "info";
-    # The findings are the record of the package's grants, which an audit
-    # reads.
-    acceptable = false;
-    tags = [
-      "architecture"
-      "unsafe"
-    ];
-    check =
-      { meta, instanceName, ... }:
-      map (grant: {
-        message = "'${instanceName}' declares the '${grant}' exception in meta.unsafe: ${
-          (unsafe.registry.${grant} or { description = "unknown grant"; }).description
-        }";
-      }) (meta.unsafe or [ ]);
   };
 
   # Reject workloads whose `spec.selector` matches another workload's pod

@@ -330,7 +330,6 @@ let
   hostExporter = {
     meta = {
       version = "test";
-      podSecurity = "privileged";
     };
     build =
       {
@@ -468,7 +467,14 @@ let
             package = pkg "prometheus";
             config = server;
           };
-          node-exporter.package = pkg "node-exporter";
+          node-exporter = {
+            package = pkg "node-exporter";
+            approve = {
+              hostNetwork = true;
+              hostPID = true;
+              hostPath = [ "/" ];
+            };
+          };
         };
         instances.apps.scraped.package = scraped;
       }
@@ -1024,6 +1030,7 @@ in
       cluster = clusterWith {
         extra = noDefaultDeny // {
           instances.apps.hostexp.package = hostExporter;
+          instances.apps.hostexp.approve.hostNetwork = true;
         };
       };
       hostRules = rulesOf "host-network-egress" (egressRules cluster);
@@ -1038,6 +1045,7 @@ in
     failsUnderDefaultDeny "target apps/svc-hostexp runs on the host network"
       {
         instances.apps.hostexp.package = hostExporter;
+        instances.apps.hostexp.approve.hostNetwork = true;
       };
 
   # A Prometheus CRD without a podSelector (here through the cluster

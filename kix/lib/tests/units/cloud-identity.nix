@@ -394,10 +394,7 @@ let
       hostNetwork ? false,
     }:
     {
-      meta = {
-        version = "test";
-      }
-      // lib.optionalAttrs hostNetwork { podSecurity = "privileged"; };
+      meta.version = "test";
       build =
         {
           self,
@@ -507,7 +504,8 @@ let
         instances.work.worker = {
           package = workerPackage { inherit cloud hostNetwork; };
         }
-        // lib.optionalAttrs (identity != null) { deps.credentials = identity; };
+        // lib.optionalAttrs (identity != null) { deps.credentials = identity; }
+        // lib.optionalAttrs hostNetwork { approve.hostNetwork = true; };
       }
     ];
 

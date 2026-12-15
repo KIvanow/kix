@@ -977,6 +977,14 @@ in
           "crds"
           "virtualMachines"
         ];
+        modules = [
+          {
+            instances.ops.operator.approve.createdPods = {
+              privileged = true;
+              hostPID = true;
+            };
+          }
+        ];
       };
     in
     (

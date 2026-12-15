@@ -20,6 +20,10 @@
 { kix, packages }:
 
 let
+  approvals = import ./approvals.nix;
+in
+
+let
   senderPackage =
     { scope, kix, ... }:
     {
@@ -107,6 +111,11 @@ in
 kix.buildCluster {
   name = "test-datadog-agent";
   modules = [
+    (approvals.datadog-agent {
+      namespace = "datadog";
+      name = "datadog";
+    })
+    (approvals.cilium { })
     kix.flavors.kind
     (
       { ref, ... }:

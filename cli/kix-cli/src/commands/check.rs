@@ -24,8 +24,8 @@ pub(crate) struct CheckResult {
     /// and where it applies: `namespace`, `instance`, `kind`, `resource`,
     /// and `container`, each null when the finding names none. A library
     /// warning that the cluster's settings lowered to `info` is listed here
-    /// too. A finding that a package or the cluster accepts, or that a
-    /// `meta.unsafe` grant covers, is in `accepted` and not here. On the eval row, the
+    /// too. A finding that a package or the cluster accepts is in
+    /// `accepted` and not here. On the eval row, the
     /// Kix library's errors when the evaluation failed, which its details
     /// already show as text, or its warnings when it passed. Errors and
     /// warnings have the same fields, and a warning also has `severity`.
@@ -38,12 +38,11 @@ pub(crate) struct CheckResult {
     /// and `clusterOption` is a path in the cluster definition.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     findings: Vec<serde_json::Value>,
-    /// On the scorecard row, the findings that a package's `accept` entry,
-    /// a `meta.unsafe` grant, or an accepting entry of the cluster's
-    /// `scorecard.exceptions` covers. They are not in `findings`. Each has
-    /// the fields of a finding and `accepted`, with `by` (`package`,
-    /// `grant`, or `cluster`) and `reason`. Its `severity` is the level it
-    /// would have without the acceptance.
+    /// On the scorecard row, the findings that a package's `accept` entry
+    /// or an accepting entry of the cluster's `scorecard.exceptions`
+    /// covers. They are not in `findings`. Each has the fields of a finding
+    /// and `accepted`, with `by` (`package` or `cluster`) and `reason`. Its
+    /// `severity` is the level it would have without the acceptance.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     accepted: Vec<serde_json::Value>,
     /// On the sops row, how many SOPS files the build names that are not on
@@ -76,8 +75,8 @@ pub(crate) struct ScorecardSummary {
     errors: usize,
     warnings: usize,
     info: usize,
-    /// Findings that a package's `accept` entry, a `meta.unsafe` grant, or
-    /// the cluster's `scorecard.exceptions` covers.
+    /// Findings that a package's `accept` entry or the cluster's
+    /// `scorecard.exceptions` covers.
     accepted: usize,
 }
 
@@ -286,7 +285,6 @@ fn list_findings(
             let rule = field(f, "rule").unwrap_or_else(|| "unknown".into());
             let who = match by(f).as_str() {
                 "package" => "the package",
-                "grant" => "a grant",
                 "cluster" => "this cluster",
                 _ => "an unknown source",
             };
@@ -312,7 +310,7 @@ fn list_findings(
 }
 
 /// Return the line that counts accepted findings and rules that are off,
-/// such as "3 findings accepted (2 by packages, 1 by a grant), 1 rule off.",
+/// such as "3 findings accepted (2 by packages, 1 by this cluster), 1 rule off.",
 /// or `None` when there is neither. `accepted_by` holds the `by` of each
 /// accepted finding.
 fn accepted_summary(accepted_by: &[String], rules_off: usize) -> Option<String> {
@@ -322,11 +320,6 @@ fn accepted_summary(accepted_by: &[String], rules_off: usize) -> Option<String> 
         0 => {}
         1 => sources.push("1 by a package".to_string()),
         n => sources.push(format!("{n} by packages")),
-    }
-    match count("grant") {
-        0 => {}
-        1 => sources.push("1 by a grant".to_string()),
-        n => sources.push(format!("{n} by grants")),
     }
     match count("cluster") {
         0 => {}
@@ -431,8 +424,8 @@ fn to_sarif(scorecard_report: &serde_json::Value) -> serde_json::Value {
             }
 
             if let Some(acceptance) = f.get("accepted").filter(|a| a.is_object()) {
-                // A package or a grant accepts in the definition of the
-                // object. A cluster accepts in its own settings.
+                // A package accepts in the definition of the object. A
+                // cluster accepts in its own settings.
                 let kind = match acceptance.get("by").and_then(|b| b.as_str()) {
                     Some("cluster") => "external",
                     _ => "inSource",
@@ -886,8 +879,8 @@ mod sarif_tests {
         );
     }
 
-    /// A report with one warning, one finding a package accepts, one a grant
-    /// covers, one unused acceptance, and one rule off.
+    /// A report with one warning, one finding a package accepts, one the
+    /// cluster accepts, one unused acceptance, and one rule off.
     fn report_with_acceptances() -> serde_json::Value {
         serde_json::json!({
             "findings": [
@@ -917,7 +910,7 @@ mod sarif_tests {
                     "level": "manifest", "namespace": "kube-system", "instance": "agent",
                     "kind": "DaemonSet", "resource": "agent", "container": "agent",
                     "message": "container 'agent' may run as root",
-                    "accepted": { "by": "grant", "reason": "The package declares the meta.unsafe grant \"run-as-root\", so it may run containers as root." }
+                    "accepted": { "by": "cluster", "reason": "The agent reads files that any user on the node may own." }
                 }
             ],
             "rulesOff": [ { "rule": "governance.hasOwner", "reason": null } ]
@@ -961,7 +954,7 @@ mod sarif_tests {
         let text = scorecard_response(false).text();
         assert!(
             text.ends_with(
-                "2 findings accepted (1 by a package, 1 by a grant), 1 rule off. \
+                "2 findings accepted (1 by a package, 1 by this cluster), 1 rule off. \
                  Run with -v to list them."
             ),
             "{text}"
@@ -983,7 +976,9 @@ mod sarif_tests {
     fn verbose_lists_accepted_findings_and_rules_off() {
         let text = scorecard_response(true).text();
         assert!(
-            text.contains("2 findings accepted (1 by a package, 1 by a grant), 1 rule off.\n\n"),
+            text.contains(
+                "2 findings accepted (1 by a package, 1 by this cluster), 1 rule off.\n\n"
+            ),
             "{text}"
         );
         assert!(
@@ -991,7 +986,7 @@ mod sarif_tests {
                 "Accepted findings, 2:\n  reliability.hasLivenessProbe: apps/web/web: container 'web' \
                  has no livenessProbe\n    accepted by the package: web v1 serves no health \
                  endpoint.\n  security.nonRoot: kube-system/agent/agent: container 'agent' may \
-                 run as root\n    accepted by a grant: The package declares"
+                 run as root\n    accepted by this cluster: The agent reads files"
             ),
             "{text}"
         );
@@ -1077,10 +1072,6 @@ mod sarif_tests {
             accepted_summary(&by(&["package", "package", "cluster"]), 0).as_deref(),
             Some("3 findings accepted (2 by packages, 1 by this cluster).")
         );
-        assert_eq!(
-            accepted_summary(&by(&["grant"]), 0).as_deref(),
-            Some("1 finding accepted (1 by a grant).")
-        );
     }
 
     /// SARIF leaves accepted findings out by default. With `-v` it holds
@@ -1104,7 +1095,7 @@ mod sarif_tests {
                 "justification": "web v1 serves no health endpoint."
             }])
         );
-        assert_eq!(results[3]["suppressions"][0]["kind"], "inSource");
+        assert_eq!(results[3]["suppressions"][0]["kind"], "external");
         assert!(results[0].get("suppressions").is_none());
         assert!(results[1].get("suppressions").is_none());
     }

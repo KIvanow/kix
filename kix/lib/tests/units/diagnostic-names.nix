@@ -166,7 +166,7 @@ in
         [
           "library.noSuchWarning"
           "validation.serviceAccountExists"
-          "security.noPrivileged"
+          "security.nonRoot"
           "podSecurity.level"
           "scorecard.unusedAcceptance"
         ];
@@ -313,7 +313,7 @@ in
       [
         "library.noSuchWarning"
         "validation.serviceAccountExists"
-        "security.noPrivileged"
+        "security.nonRoot"
       ];
 
   # A warning of a cluster hook that sets no `rule` takes

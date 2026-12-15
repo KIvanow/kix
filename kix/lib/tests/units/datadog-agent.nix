@@ -41,6 +41,12 @@ let
         ${name} = {
           package = agentPackage;
           deps.datadogOperator = ref.${operatorNs}.datadog-operator;
+          approve.createdPods.hostPath = [
+            "/proc"
+            "/sys/fs/cgroup"
+            "/var/log/pods"
+            "/var/run"
+          ];
           config = {
             site = "datadoghq.eu";
             clusterName = "unit";
@@ -596,6 +602,12 @@ in
               apiKey = ref.dd.datadog-api-key;
               clusterAgentToken = ref.dd.datadog-token;
             };
+            approve.createdPods.hostPath = [
+              "/proc"
+              "/sys/fs/cgroup"
+              "/var/log/pods"
+              "/var/run"
+            ];
             config = {
               site = "datadoghq.com";
               clusterName = "unit";

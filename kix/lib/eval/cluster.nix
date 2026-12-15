@@ -44,6 +44,7 @@ let
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   dnsPeersLib = import ../core/dns-peers.nix { inherit lib; };
   kixKeys = (import ../core/annotations.nix).keys;
+  approvals = import ./approvals.nix { inherit lib; };
 in
 {
   buildCluster =
@@ -95,13 +96,76 @@ in
 
       cfg = evaluated.config;
 
+      # Split `instances` into the instances the cluster declares and the
+      # blocks that set no `package`. Such a block approves controls for an
+      # instance Kix adds automatically, and sets nothing else.
+      hasPackage = inst: inst.package != null;
+      declaredInstances = lib.mapAttrs (_: lib.filterAttrs (_: hasPackage)) cfg.instances;
+      approveOnly = lib.concatLists (
+        lib.mapAttrsToList (
+          ns: insts:
+          lib.mapAttrsToList (instName: inst: {
+            inherit ns instName;
+            inherit (inst) approve;
+            extra =
+              lib.filterAttrs (k: v: !(approveOnlyDefaults ? ${k}) || v != approveOnlyDefaults.${k}) (
+                removeAttrs inst [
+                  "package"
+                  "approve"
+                  "config"
+                ]
+              )
+              // lib.optionalAttrs (!configIsEmpty inst.config) { inherit (inst) config; };
+          }) (lib.filterAttrs (_: inst: !(hasPackage inst)) insts)
+        ) cfg.instances
+      );
+      # Return true when an instance's `config` holds no definition but the
+      # empty default. The option is a deferred module, so each definition
+      # arrives wrapped in `imports`.
+      configIsEmpty =
+        c: builtins.all (i: builtins.all (m: m == { }) (i.imports or [ i ])) (c.imports or [ c ]);
+      # The values an instance block holds when it sets only `approve`. A
+      # key missing here counts as set, so a new instance option, including
+      # one a plugin adds, must be listed with its default. The test
+      # `approvals-approve-only-block` fails when one is missing.
+      approveOnlyDefaults = {
+        availability = null;
+        platformIntents = { };
+        aliases = null;
+        deps = { };
+        partsOverlays = [ ];
+        version = null;
+        labelStyle = "kix";
+        selectorLabels = null;
+        extraDeps = [ ];
+        optional = false;
+      };
+
       autoResult = computeAutoInstances {
-        explicitInstances = cfg.instances;
+        explicitInstances = declaredInstances;
         availablePackages = cfg.availablePackages;
         autoNamespace = cfg.autoNamespace;
       };
 
-      mergedInstances = lib.recursiveUpdate autoResult.autoInstances cfg.instances;
+      mergedInstances = builtins.foldl' (
+        acc: b:
+        if !((autoResult.autoInstances.${b.ns} or { }) ? ${b.instName}) then
+          fail {
+            instance = "${b.ns}/${b.instName}";
+            message = "`instances.${b.ns}.${b.instName}.package` is not set, and Kix did not add '${b.instName}' in namespace '${b.ns}' from `availablePackages`. Kix stopped evaluation.";
+            fix = "Set `instances.${b.ns}.${b.instName}.package`, or remove this block. If you meant to set `approve` for an automatic instance, check its namespace and name.";
+          }
+        else if b.extra != { } then
+          fail {
+            instance = "${b.ns}/${b.instName}";
+            message = "`instances.${b.ns}.${b.instName}` sets ${
+              lib.concatMapStringsSep ", " (k: "`${k}`") (builtins.attrNames b.extra)
+            } without `package`. An instance block without `package` can set only `approve`. Kix stopped evaluation.";
+            fix = "Set `instances.${b.ns}.${b.instName}.package` to configure this instance, or keep only `approve`.";
+          }
+        else
+          lib.recursiveUpdate acc { ${b.ns}.${b.instName}.approve = b.approve; }
+      ) (lib.recursiveUpdate autoResult.autoInstances declaredInstances) approveOnly;
 
       # Build `ref.<ns>.<inst>` pointers for every name auto-instantiation could
       # produce. Because this set is known before auto-instantiation runs,
@@ -121,20 +185,20 @@ in
             })
           )
           (possibleInstanceNames {
-            explicitInstances = cfg.instances;
+            explicitInstances = declaredInstances;
             availablePackages = cfg.availablePackages;
             autoNamespace = cfg.autoNamespace;
           });
 
       _refTargetsCheck = checkRefTargets {
-        instances = cfg.instances;
+        instances = declaredInstances;
         inherit mergedInstances;
       };
 
       # Validate `extraDeps` on inactive instances too so misplaced or malformed
       # entries fail before anything activates the instance.
       _extraDepsCheck = checkExtraDeps {
-        instances = cfg.instances;
+        instances = declaredInstances;
         inherit mergedInstances;
       };
 
@@ -189,26 +253,6 @@ in
       isSentinelNs = nsName: lib.hasPrefix "_" nsName;
       realNsNames = builtins.filter (n: !isSentinelNs n) allNsNames;
 
-      # Order Pod Security Standards from most to least permissive. A namespace
-      # uses the most permissive level required by any of its instances.
-      podSecurityLevels = [
-        "privileged"
-        "baseline"
-        "restricted"
-      ];
-      podSecurityRank =
-        nsName: instName: level:
-        let
-          i = lib.lists.findFirstIndex (l: l == level) null podSecurityLevels;
-        in
-        if i == null then
-          fail {
-            instance = "${nsName}/${instName}";
-            message = "meta.podSecurity = \"${toString level}\" is not one of ${lib.concatStringsSep ", " podSecurityLevels}.";
-          }
-        else
-          i;
-
       # When this cluster loads a platform interface, stamp every rendered
       # namespace with the interface's consumer label, Pod Security level, and
       # quota.
@@ -221,63 +265,64 @@ in
         if consumerSide == null then own else consumerSide.stamp nsName own;
 
       # Return the level a namespace gets when neither the cluster nor any of
-      # its instances sets one. Kix enforces `baseline` on every namespace it
-      # deploys a package into. Other software may run pods in a namespace
-      # that holds only imports, and Kubernetes or the platform runs its own
-      # pods in kube-system, kube-public, kube-node-lease, and
+      # its instances' approvals set one: the cluster's floor, on every
+      # namespace Kix deploys a package into. Other software may run pods in
+      # a namespace that holds only imports, and Kubernetes or the platform
+      # runs its own pods in kube-system, kube-public, kube-node-lease, and
       # `networkPolicy.platformNamespaces`. Kix cannot check those pods, so
-      # those namespaces stay unlabelled.
-      podSecurityFloor = "baseline";
+      # it derives no label for those namespaces.
+      podSecurityFloor = cfg.cluster.podSecurity;
       unfloored = [
         "kube-system"
         "kube-public"
         "kube-node-lease"
       ]
       ++ (cfg.networkPolicy.platformNamespaces or [ ]);
-      floorOf =
-        nsName:
-        if builtins.elem nsName deployedNsNames && !(builtins.elem nsName unfloored) then
-          podSecurityFloor
-        else
-          null;
+      derivesLabel = nsName: builtins.elem nsName deployedNsNames && !(builtins.elem nsName unfloored);
 
-      # Return the levels the active instances in a namespace ask for in
-      # meta.podSecurity.
-      instanceLevels =
+      # Return the level the approvals of each active instance in a namespace
+      # need, for the instances whose approvals need more than the floor.
+      approvedLevels =
         nsName:
-        lib.filter (n: n.level != null) (
-          lib.mapAttrsToList (instName: _: {
+        builtins.filter (n: approvals.rank n.level < approvals.rank podSecurityFloor) (
+          lib.mapAttrsToList (instName: instCfg: {
             inherit instName;
-            level = (peekedMetas.${nsName}.${instName}).podSecurity or null;
+            level = approvals.levelFor podSecurityFloor (approvals.approvalNeeds (instCfg.approve or { }));
           }) (resolvableInstances.${nsName} or { })
         );
 
-      # Derive the namespace level from its active instances unless the
-      # cluster sets one explicitly. An inactive optional instance deploys no
-      # pods, so it does not widen the level. Reject an explicit level that is more restrictive than
-      # an instance requirement before Kubernetes rejects the resulting pod.
+      # Return the level of a namespace: the level the cluster or a platform
+      # interface sets, or else the most permissive level its active
+      # instances' approvals need, or else the floor. Reject a level set
+      # explicitly that is stricter than an approval needs, before Kubernetes
+      # rejects the pod.
       namespacePodSecurity =
         nsName:
         let
           declared = (namespaceConfig nsName).podSecurity or null;
-          needs = instanceLevels nsName;
-          ranked = map (n: n // { rank = podSecurityRank nsName n.instName n.level; }) needs;
           mostPermissive = builtins.foldl' (
-            acc: n: if acc == null || n.rank < acc.rank then n else acc
-          ) null ranked;
-          declaredRank = if declared == null then null else podSecurityRank nsName "namespace" declared;
+            acc: n: if acc == null || approvals.rank n.level < approvals.rank acc.level then n else acc
+          ) null (approvedLevels nsName);
         in
-        if mostPermissive == null then
-          if declared != null then declared else floorOf nsName
-        else if declaredRank != null && declaredRank > mostPermissive.rank then
+        if
+          declared != null
+          && mostPermissive != null
+          && approvals.rank declared > approvals.rank mostPermissive.level
+        then
           fail {
             instance = "${nsName}/${mostPermissive.instName}";
             clusterOption = "namespaces.${nsName}.podSecurity";
-            message = "package sets meta.podSecurity = \"${mostPermissive.level}\", which is more permissive than namespaces.${nsName}.podSecurity = \"${declared}\". Kubernetes would refuse its pods in namespace '${nsName}'.";
-            fix = "Set `namespaces.${nsName}.podSecurity = \"${mostPermissive.level}\";` in your cluster definition, or move '${mostPermissive.instName}' to a namespace that allows \"${mostPermissive.level}\".";
+            message = "`instances.${nsName}.${mostPermissive.instName}.approve` requires Pod Security level \"${mostPermissive.level}\", but namespace '${nsName}' allows at most \"${declared}\". Kubernetes would reject this instance's pods, so Kix stopped evaluation.";
+            fix = "Remove `namespaces.${nsName}.podSecurity`, set it to `\"${mostPermissive.level}\"`, or move '${mostPermissive.instName}' to a namespace that allows `\"${mostPermissive.level}\"`.";
           }
+        else if declared != null then
+          declared
+        else if !(derivesLabel nsName) then
+          null
+        else if mostPermissive != null then
+          mostPermissive.level
         else
-          mostPermissive.level;
+          podSecurityFloor;
 
       nsResources = builtins.listToAttrs (
         map (nsName: {
@@ -1197,13 +1242,11 @@ in
       outPathKey =
         r: if r ? outPath then builtins.unsafeDiscardStringContext (toString r.outPath) else "";
 
-      # The store paths of the resources that hooks built and that no package
-      # holds as a part: what workload interceptors and instance processors
-      # added to an instance, and what cluster processors returned. Check 12
-      # reads this to tell a policy Kix derived from one a package built.
-      # Reject workloads that violate their namespace's Pod Security level so
-      # evaluation fails with field-level fixes before Kubernetes admission
-      # rejects the pods.
+      # Check each active instance's pods against the cluster's floor and the
+      # instance's `approve`, wherever its pods run. Then check each pod of an
+      # instance that passes against the level of the namespace it runs in,
+      # which can be stricter than the floor when the cluster or a platform
+      # interface sets it.
       podSecurityAssertions =
         let
           levelOf = ns: if builtins.elem ns allNsNames then namespacePodSecurity ns else null;
@@ -1213,33 +1256,109 @@ in
               consumerSide.podSecuritySourceOf ns
             else if (cfg.namespaces.${ns}.podSecurity or null) != null then
               "set by namespaces.${ns}.podSecurity"
-            else if instanceLevels ns == [ ] then
-              "Kix's default [K5870]; to allow these pods, set `namespaces.${ns}.podSecurity = \"privileged\"` in the cluster definition"
+            else if approvedLevels ns != [ ] then
+              "relaxed from cluster.podSecurity by `approve` on ${
+                lib.concatMapStringsSep ", " (n: "${ns}/${n.instName}") (approvedLevels ns)
+              }"
             else
-              "the level its instances ask for in meta.podSecurity";
+              "set by cluster.podSecurity";
           ofInstance =
             inst:
             let
-              owner = "${inst._meta.namespaceName or "?"}/${inst._meta.instanceName or "?"}";
-            in
-            builtins.concatMap (
-              r:
-              let
-                m = r.rawManifest;
-                ns = plain (m.metadata.namespace or (inst._meta.namespaceName or ""));
-                level = levelOf ns;
-                found = if level == null then [ ] else podSecurity.violations level m;
-              in
-              lib.optional (found != [ ]) {
+              nsName = inst._meta.namespaceName or "?";
+              instName = inst._meta.instanceName or "?";
+              owner = "${nsName}/${instName}";
+              instCfg = mergedInstances.${nsName}.${instName};
+              approve = instCfg.approve or { };
+              pkgMeta = peekedMetas.${nsName}.${instName};
+              result = approvals.check {
+                floor = podSecurityFloor;
+                inherit
+                  (inst._podNeeds or {
+                    workloads = [ ];
+                    createdPods = { };
+                  }
+                  )
+                  workloads
+                  createdPods
+                  ;
+                inherit approve;
+              };
+              missingAssertion = lib.optional (result.missing != [ ]) {
                 assertion = false;
-                rule = "podSecurity.level";
+                rule = "podSecurity.approve";
                 instance = owner;
                 message =
-                  "${plain m.kind} ${plain m.metadata.name} breaks Pod Security level \"${level}\", "
-                  + "which namespace ${ns} enforces (${sourceOf ns}). Kubernetes would refuse its pods. Change:"
-                  + lib.concatMapStrings (v: "\n      ${v.where}: ${v.problem}") found;
-              }
-            ) (builtins.filter (r: r ? rawManifest) (collectResources inst));
+                  "[K5880] "
+                  + approvals.missingMessage {
+                    instance = owner;
+                    package =
+                      let
+                        id = packageLib.idOf instCfg.package;
+                      in
+                      "${if id != null then id else pkgMeta.name or "inline package"}${
+                        lib.optionalString ((pkgMeta.version or null) != null) " ${pkgMeta.version}"
+                      }";
+                    inherit (result) missing unused;
+                    inherit approve;
+                  };
+              };
+              unusedAssertion = lib.optional (result.unused != [ ]) {
+                assertion = false;
+                rule = "podSecurity.approve";
+                instance = owner;
+                message =
+                  "[K5880] `instances.${nsName}.${instName}.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:"
+                  + lib.concatMapStrings (
+                    e:
+                    "\n  ${lib.optionalString e.created "createdPods."}${e.control}${
+                      if e.value == true then
+                        ""
+                      else if e.control == "hostPath" then
+                        " ${e.value.path}${lib.optionalString e.value.write " (write)"}"
+                      else
+                        " ${toString e.value}"
+                    }${lib.optionalString e.allowed " (already allowed by cluster.podSecurity = \"${podSecurityFloor}\")"}"
+                  ) result.unused
+                  + "\nRemove each listed entry from `approve`.";
+              };
+              # The level the instance's own approvals allow for the pods it
+              # renders. It catches what the floor refuses beyond needs, such
+              # as unset hardening fields at `restricted`, wherever the pods
+              # run, even when another instance widened their namespace.
+              ownLevel = approvals.levelFor podSecurityFloor (
+                approvals.approvalNeeds (removeAttrs approve [ "createdPods" ])
+              );
+              levelAssertions = builtins.concatMap (
+                r:
+                let
+                  m = r.rawManifest;
+                  ns = plain (m.metadata.namespace or nsName);
+                  nsLevel = levelOf ns;
+                  byNamespace = nsLevel != null && approvals.rank nsLevel >= approvals.rank ownLevel;
+                  level = if byNamespace then nsLevel else ownLevel;
+                  found = podSecurity.violations level m;
+                in
+                lib.optional (found != [ ]) {
+                  assertion = false;
+                  rule = "podSecurity.level";
+                  instance = owner;
+                  message =
+                    "${plain m.kind} ${plain m.metadata.name} violates Pod Security level \"${level}\", "
+                    + (
+                      if byNamespace then
+                        "which namespace '${ns}' enforces (${sourceOf ns}). Kubernetes would reject its pods, so Kix stopped evaluation."
+                      else
+                        "which applies to this instance's pods (cluster.podSecurity, relaxed only by instances.${nsName}.${instName}.approve). Kix stopped evaluation."
+                    )
+                    + " Fix these fields:"
+                    + lib.concatMapStrings (v: "\n      ${v.where}: ${v.problem}") found;
+                }
+              ) (builtins.filter (r: r ? rawManifest) (collectResources inst));
+            in
+            missingAssertion
+            ++ unusedAssertion
+            ++ lib.optionals (result.missing == [ ] && result.unused == [ ]) levelAssertions;
         in
         builtins.concatMap ofInstance allInstancesList;
 

@@ -67,8 +67,8 @@
 # flag from an environment variable too, which would bypass the refused
 # flags. The DaemonSet tolerates every taint and runs on every Linux node.
 #
-# Limits: `meta.unsafe` declares `run-as-root`, which the containerd socket
-# needs; the pods mount host paths, so `meta.podSecurity` is privileged.
+# Limits: the pods run as root, which the containerd socket needs, and
+# mount host paths, so a cluster approves them in `approve`.
 # Removing the instance leaves the `hosts.toml` files on the nodes;
 # containerd then gets connection refused from the mirrors and pulls from
 # the upstream registry. The pods run at the built-in system-node-critical
@@ -151,11 +151,6 @@ in
         source = "Spegel v0.8.3 Kubernetes integration tests (test/integration/kubernetes/kubernetes_test.go): 1.35.6, 1.36.2, and 1.37.0. Upstream states no Kubernetes support range.";
       };
     };
-    # The registry container reads the containerd socket and content store,
-    # which root owns on the host.
-    unsafe = [ "run-as-root" ];
-    # hostPath mounts, which the baseline Pod Security level forbids.
-    podSecurity = "privileged";
     network.intents.containerd.ingress = [
       {
         from = "world";
@@ -365,7 +360,7 @@ in
               # Kubernetes' default; a pull in progress fails over to the
               # upstream registry.
               terminationGracePeriodSeconds = 30;
-              # The image runs as root (meta.unsafe above).
+              # The image runs as root (see Limits above).
               securityContext.seccompProfile.type = "RuntimeDefault";
               initContainers = [
                 {

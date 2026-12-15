@@ -107,6 +107,9 @@ let
     (entry "guard" "error" "podSecurity.level"
       "A workload meets its namespace's enforced Pod Security Standard"
     )
+    (entry "guard" "error" "podSecurity.approve"
+      "Every privileged pod setting or cluster-admin binding beyond cluster.podSecurity is approved on the instance, with no unused approvals"
+    )
   ];
 in
 rec {
@@ -149,10 +152,29 @@ rec {
     "architecture.fqdnWithoutContext" = "architecture.noLiteralServiceFqdn";
     "architecture.clusterDomainLiteral" = "architecture.noClusterDomainLiteral";
     "architecture.annotationDomainOwnership" = "architecture.annotationOwnerIsDependency";
-    "architecture.unsafeGrants" = "architecture.noUnsafeGrants";
     "architecture.untrackedReferences" = "architecture.noUntrackedReferences";
     "architecture.externalMonitorTargets" = "architecture.noExternalMonitorTargets";
   };
+
+  # Map the name of a rule an earlier release removed to a sentence that
+  # says what reports it now.
+  removed =
+    let
+      byApproval =
+        name: control:
+        "`${name}` was removed [K5880]; remove it from your scorecard settings. The `podSecurity.approve` check now blocks ${control} unless approved in `instances.<namespace>.<name>.approve`.";
+    in
+    {
+      "security.noPrivileged" = byApproval "security.noPrivileged" "privileged containers";
+      "security.noHostNetwork" =
+        byApproval "security.noHostNetwork" "pods that share the node's network, PID, or IPC namespace";
+      "security.noClusterAdmin" =
+        byApproval "security.noClusterAdmin" "`cluster-admin` bindings and all-wildcard ClusterRoles";
+      "architecture.noUnsafeGrants" =
+        "`architecture.noUnsafeGrants` was removed [K5880] along with `meta.unsafe`; remove it from your scorecard settings. Clusters now approve privileged settings directly in `instances.<namespace>.<name>.approve`.";
+      "architecture.unsafeGrants" =
+        "`architecture.unsafeGrants` was removed [K5880] along with `meta.unsafe`; remove it from your scorecard settings. Clusters now approve privileged settings directly in `instances.<namespace>.<name>.approve`.";
+    };
 
   # Return the names that replaced `name`, or [ ] for a name that was never
   # renamed.
@@ -201,7 +223,9 @@ rec {
       near = nearest known name;
       targets = newNames name;
     in
-    if targets != [ ] && builtins.all (t: builtins.elem t known) targets then
+    if removed ? ${name} then
+      removed.${name}
+    else if targets != [ ] && builtins.all (t: builtins.elem t known) targets then
       renamedSentence name
     else if near != null then
       "Did you mean `${near}` instead of `${name}`?"

@@ -10,9 +10,22 @@
 #
 { kix, packages }:
 
+let
+  approvals = import ./approvals.nix;
+in
+
 kix.buildCluster {
   name = "test-log-agents";
   modules = [
+    (approvals.vectorAgent {
+      namespace = "chlogs";
+      name = "logs";
+    })
+    (approvals.cilium { })
+    (approvals.vectorAgent {
+      namespace = "lokilogs";
+      name = "loki-logs";
+    })
     kix.flavors.kind
 
     (

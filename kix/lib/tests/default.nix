@@ -214,8 +214,7 @@ let
     {
       meta = {
         version = "test";
-      }
-      // lib.optionalAttrs hostNetwork { podSecurity = "privileged"; };
+      };
       build =
         {
           self,
@@ -1026,6 +1025,9 @@ let
   mkPvcPackage =
     {
       metaExtra ? { },
+      # A package whose root is the claim builds it. Any other package that
+      # builds one fails.
+      claimIsRoot ? true,
     }:
     {
       meta = {
@@ -1044,7 +1046,12 @@ let
               resources.requests.storage = "1Gi";
             };
           };
-          root = self.pvc;
+          cm = scope.mkResource {
+            apiVersion = "v1";
+            kind = "ConfigMap";
+            name = "claims";
+          };
+          root = if claimIsRoot then self.pvc else self.cm;
         };
     };
 
@@ -1535,6 +1542,7 @@ let
             instances.appns.app.package = lib.mkForce (mkAppPackage {
               hostNetwork = true;
             });
+            instances.appns.app.approve.hostNetwork = true;
           }
         ]);
         cnps = ofKind "CiliumNetworkPolicy" ms;
@@ -1802,26 +1810,23 @@ let
 
     # --- capability ownership ---
 
-    # A raw PersistentVolumeClaim from a package build is an eval error.
+    # A PersistentVolumeClaim that is not the package's root is an eval
+    # error.
     t25-raw-pvc-throws = evalFails (mkCluster [
       baseInstances
-      { instances.appns.claims.package = mkPvcPackage { }; }
+      { instances.appns.claims.package = mkPvcPackage { claimIsRoot = false; }; }
     ]);
 
-    # The explicit meta.unsafe grant is the only way through.
-    t26-raw-pvc-unsafe-grant-passes =
+    # A package whose root is the claim builds it.
+    t26-root-claim-passes =
       let
         ms = manifests (mkCluster [
           baseInstances
-          {
-            instances.appns.claims.package = mkPvcPackage {
-              metaExtra.unsafe = [ "raw-pvc" ];
-            };
-          }
+          { instances.appns.claims.package = mkPvcPackage { }; }
         ]);
       in
       hasName "data" (ofKind "PersistentVolumeClaim" ms)
-      || throw "granted raw-pvc package did not emit its claim";
+      || throw "a package whose root is the claim did not emit it";
 
     # The OpenAPI schema does not constrain metadata.name, so check the API
     # server's naming rules during evaluation.
@@ -2033,17 +2038,29 @@ let
         f: f.rule != "cat.byName" && f.rule != "cat.byNameInNamespace"
       ) cluster.scorecardReport.findings;
 
-    # The unsafe vocabulary is closed: a typo'd grant fails the cluster
-    # even though the package never builds a PVC (mkCmPackage builds none).
-    t27-unknown-unsafe-grant-throws = evalFails (mkCluster [
-      baseInstances
-      {
-        instances.appns.bad.package = mkCmPackage {
-          name = "bad-grant";
-          metaExtra.unsafe = [ "raw-pvcs" ];
-        };
-      }
-    ]);
+    # A package that still sets meta.unsafe or meta.podSecurity fails with
+    # the change record's id.
+    t27-removed-meta-keys-throw =
+      let
+        message =
+          metaExtra:
+          let
+            r = builtins.tryEval (
+              builtins.deepSeq (manifests (mkCluster [
+                baseInstances
+                {
+                  instances.appns.bad.package = mkCmPackage {
+                    name = "bad-grant";
+                    inherit metaExtra;
+                  };
+                }
+              ])) true
+            );
+          in
+          r.success == false;
+      in
+      (message { unsafe = [ "run-as-root" ]; } && message { podSecurity = "privileged"; })
+      || throw "meta.unsafe or meta.podSecurity did not fail the build";
 
     # Two packages declaring the same annotation domain is an eager
     # duplicate-symbol error, scorecard on or off.
@@ -3101,21 +3118,32 @@ let
       in
       findings == [ ] || throw "transitive declarer not found: ${builtins.toJSON findings}";
 
-    # A package that needs a Pod Security level gets it on its namespace;
-    # a namespace pinned stricter than an instance needs is an eval error;
-    # a namespace nobody asks about gets baseline when Kix deploys into it,
+    # An instance's approvals set its namespace's Pod Security level; a
+    # namespace pinned stricter than an approval needs is an eval error; a
+    # namespace nobody asks about gets the floor when Kix deploys into it,
     # and no label when it is declared but empty, holds only imports, or is
     # a namespace Kubernetes or the platform runs its own pods in.
-    t92-pod-security-level-from-package-meta =
+    t92-pod-security-level-from-approvals =
       let
-        privileged = mkCmPackage {
-          name = "priv-cm";
-          metaExtra.podSecurity = "privileged";
+        privileged = {
+          meta.version = "test";
+          build =
+            { self, scope, ... }:
+            {
+              cm = scope.mkResource {
+                apiVersion = "v1";
+                kind = "ConfigMap";
+                name = "priv-cm";
+              };
+              created = scope.createdPods { privileged = "the operator's pods are privileged"; };
+              root = self.cm;
+            };
         };
         ms = manifests (mkCluster [
           baseInstances
           {
             instances.virt.operator.package = privileged;
+            instances.virt.operator.approve.createdPods.privileged = true;
             instances.virt.other.package = mkCmPackage { name = "other-cm"; };
             instances.plain.app.package = mkCmPackage { name = "plain-cm"; };
             namespaces.pinned.podSecurity = "restricted";
@@ -3135,6 +3163,7 @@ let
           {
             namespaces.virt.podSecurity = "restricted";
             instances.virt.operator.package = privileged;
+            instances.virt.operator.approve.createdPods.privileged = true;
           }
         ]);
       in

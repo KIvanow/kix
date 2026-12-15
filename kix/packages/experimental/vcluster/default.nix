@@ -882,10 +882,6 @@ in
     # Consumers read the kubeconfig Secret `vc-<instance>`, which exists
     # only in the instance's namespace.
     scope = "namespace";
-    # vCluster creates the tenants' pods in the instance's namespace, so the
-    # host also enforces this level on them. The `podSecurity` option offers
-    # no level above it.
-    podSecurity = "baseline";
   };
 
   options = {
@@ -1800,6 +1796,14 @@ in
             keys = [ "config" ];
             requires = [ self.controlPlane ];
           };
+
+          # vCluster creates the tenants' pods in the instance's namespace,
+          # where the host enforces its own Pod Security level on them.
+          tenantPods = scope.createdPods (
+            lib.optionalAttrs (config.podSecurity == "baseline") {
+              runAsRoot = "vCluster syncs tenant pods into this host namespace, and config.podSecurity = \"baseline\" allows root pods while \"restricted\" requires non-root pods.";
+            }
+          );
 
           root = {
             resource = self.service;

@@ -188,6 +188,40 @@ let
   # records why. A housekeeping file may cover several packages.
   knownFailures = { };
 
+  # The approvals a package's pods need with its default options, from the
+  # same table the repository's clusters use. Each entry takes the
+  # instance's namespace and name and returns a cluster module.
+  approvals =
+    let
+      shared = import ../clusters/approvals.nix;
+    in
+    {
+      inherit (shared)
+        cilium
+        node-exporter
+        mayastor
+        smartctl-exporter
+        falco
+        spegel
+        datadog-agent
+        kubevirt
+        tailscale
+        velero
+        ;
+      # The node options `settings.zfs-localpv` sets.
+      zfs-localpv =
+        instance:
+        shared.zfs-localpv (
+          instance
+          // {
+            kubeletDir = "/var/lib/k0s/kubelet";
+            encrKeysDir = "/home/keys";
+          }
+        );
+      loki-logs = shared.vectorAgent;
+      clickhouse-logs = shared.vectorAgent;
+    };
+
   # What a package needs beyond its defaults. `config` is the instance
   # config, `instances` are added to the package's namespace, and `module`
   # is a cluster module that takes the namespace name.
@@ -968,6 +1002,10 @@ let
           // s.instances or { };
         }
         ((s.module or (_: { })) name)
+        ((approvals.${name} or (_: { })) {
+          namespace = name;
+          inherit name;
+        })
       ];
     };
 
@@ -1008,6 +1046,7 @@ let
     ++ builtins.attrNames refusesWithoutDefaultLimits
     ++ sourceDomainLiteralExceptions
     ++ builtins.attrNames versionExceptions
+    ++ builtins.attrNames approvals
   );
 
   levels = builtins.attrNames levelModules;

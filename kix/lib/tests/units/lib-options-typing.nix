@@ -2230,6 +2230,11 @@ in
             {
               instances.monitoring-system.node-exporter = {
                 package = pkg "node-exporter";
+                approve = {
+                  hostNetwork = true;
+                  hostPID = true;
+                  hostPath = [ "/" ];
+                };
                 inherit config;
               };
             }
@@ -2271,6 +2276,11 @@ in
               };
             };
             instances.monitoring-system.fast-class = storageClassImport "fast";
+            instances.monitoring-system.node-exporter.approve = {
+              hostNetwork = true;
+              hostPID = true;
+              hostPath = [ "/" ];
+            };
             instances.monitoring-system.grafana-admin = {
               package = pkg "secret";
               aliases = [ "grafanaAdmin" ];

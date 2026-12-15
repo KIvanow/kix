@@ -13,7 +13,6 @@ let
   labelsMod = import ./labels.nix;
   validatorsMod = import ./validators.nix { inherit lib; };
   buildersMod = import ./builders.nix { inherit lib k8s; };
-  unsafe = import ../unsafe.nix { inherit lib; };
   errors = import ../core/error.nix { inherit lib; };
 
   emptyEdgeAnalysis = {
@@ -113,11 +112,6 @@ rec {
           capabilities
           roleStatus
           ;
-        # A typo in this closed vocabulary throws during scope
-        # construction, naming the declaring instance.
-        unsafeGrants = map (unsafe.assertKnownGrant "meta.unsafe of instance ${instanceName}") (
-          peekedPackageMeta.unsafe or [ ]
-        );
       };
 
       # Return the arguments of this instance's scope in namespace `nsName`.

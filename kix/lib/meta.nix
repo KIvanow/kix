@@ -1,7 +1,6 @@
 { lib }:
 
 let
-  unsafe = import ./unsafe.nix { inherit lib; };
   roles = import ./eval/roles.nix { inherit lib; };
 
   versions = import ./core/version.nix { inherit lib; };
@@ -395,14 +394,15 @@ rec {
         failedAssertion "meta.scope is ${builtins.toJSON scopeValue}. Set it to \"cluster\" or \"namespace\", or leave it unset."
       );
 
-      # Validate `meta.unsafe` grants up front so unknown grant names fail even
-      # when the corresponding rule does not fire during evaluation.
-      unsafeAssertions = builtins.concatMap (
-        grant:
-        lib.optional (!(unsafe.registry ? ${grant})) (
-          failedAssertion "meta.unsafe contains unknown grant '${grant}'. ${unsafe.knownGrantsHint}"
+      # Refuse the keys a package once used to grant itself risk. The
+      # cluster approves risk now, on the instance.
+      removedKeyAssertions =
+        lib.optional (packageMeta ? unsafe) (
+          failedAssertion "[K5880] `meta.unsafe` was removed, so Kix stopped evaluation. Remove `meta.unsafe` from `meta`. Kix inspects rendered pods and RBAC resources directly, and the cluster approves privileged settings or `clusterAdmin` in `instances.<namespace>.<name>.approve` (or accepts `security.nonRoot` in `scorecard.exceptions`). Document reasons with `needs` on the resource builder (or `scope.createdPods` for pods created at runtime), and replace inline PersistentVolumeClaims with a `storage` dependency."
         )
-      ) (packageMeta.unsafe or [ ]);
+        ++ lib.optional (packageMeta ? podSecurity) (
+          failedAssertion "[K5880] `meta.podSecurity` was removed, so Kix stopped evaluation. Remove `meta.podSecurity` from `meta`. Kix now derives each namespace's Pod Security level from `cluster.podSecurity` and the `instances.<namespace>.<name>.approve` entries of active instances in that namespace (or uses `namespaces.<name>.podSecurity` when set)."
+        );
 
       # Refuse a `meta.warnings` entry or a `meta.name` in the wrong form.
       warningNameAssertions = map (
@@ -429,7 +429,7 @@ rec {
         supportedAssertions
         conflictAssertions
         scopeAssertions
-        unsafeAssertions
+        removedKeyAssertions
         warningNameAssertions
       ];
       warnings =

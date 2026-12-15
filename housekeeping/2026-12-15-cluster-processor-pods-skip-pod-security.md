@@ -1,0 +1,3 @@
+# 2026-12-15 · `kix/lib/eval/cluster.nix` · Workloads emitted by a cluster processor skip both Pod Security checks.
+
+`podSecurityAssertions` runs only on active instances (`allInstancesList`) and never inspects `clusterHookResources`. Because `clusterHookResources` belong to no instance, Kix runs neither `podSecurity.approve` nor `podSecurity.level` on them. No built-in cluster processor emits a pod-creating resource today, but a cluster module that emitted a `DaemonSet` would bypass both checks. Kix could either reject pod-creating kinds in `clusterHookResources` or check them against `cluster.podSecurity` and their namespace's enforced level.

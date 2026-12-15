@@ -512,6 +512,11 @@ rec {
   # evaluators take this set, so a cluster flattens its rules once.
   rulesBySubject = rules: lib.groupBy (r: r.rule.level) (flattenRules rules);
 
+  # Return whether the cluster's `scorecard` options run the policy rules.
+  # The levels and exceptions for library and package warnings apply
+  # whatever this returns.
+  enabled = settings: (settings.enable or false) && (settings.rules or { }) != { };
+
   evaluateManifestRules =
     {
       # The cluster's rules, as `rulesBySubject` returns them.

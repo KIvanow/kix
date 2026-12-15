@@ -546,6 +546,7 @@ in
         config = cfg;
         dnsPeers = dnsPeersLib.dnsPeersOf dnsPeerSource;
         inherit
+          scorecardEnabled
           findRoleProvider
           inactiveOptionalKeys
           realNsNames
@@ -800,7 +801,9 @@ in
       clusterHookWarnings = builtins.concatMap (r: r.warnings or [ ]) clusterHookResults;
 
       scorecardConfig = cfg.scorecard or { };
-      scorecardEnabled = (scorecardConfig.enable or false) && (scorecardConfig.rules or { }) != { };
+      # Whether the scorecard's policy rules run. `eval/instance.nix` reads
+      # it from `clusterCtx`.
+      scorecardEnabled = scorecard.enabled scorecardConfig;
       scorecardRules = scorecard.rulesBySubject (scorecardConfig.rules or { });
 
       instanceScorecardFindings =
@@ -1115,28 +1118,21 @@ in
       );
 
       # The library's warnings at the levels `scorecard.levels` and
-      # `scorecard.exceptions` give them. With the scorecard off, every one
-      # is listed as a warning, whatever level a package declares for it.
-      resolvedWarnings =
-        if scorecardEnabled then
-          scorecard.resolveWarnings {
-            settings = scorecardConfig;
-            warnings = raisedWarnings;
-            packageWarnings = declaredWarnings.names;
-            ownerOf =
-              instance:
-              let
-                parts = lib.splitString "/" instance;
-              in
-              (peekedMetas.${builtins.elemAt parts 0}.${builtins.elemAt parts 1} or { }).owner or null;
-          }
-        else
-          {
-            warnings = raisedWarnings;
-            errors = [ ];
-            findings = [ ];
-            usedExceptions = [ ];
-          };
+      # `scorecard.exceptions` give them, with the level a package declares
+      # as a declared warning's built-in level. These settings apply with
+      # the scorecard on or off. With it off there is no scorecard report,
+      # so a warning at `info` or an accepted one is listed nowhere.
+      resolvedWarnings = scorecard.resolveWarnings {
+        settings = scorecardConfig;
+        warnings = raisedWarnings;
+        packageWarnings = declaredWarnings.names;
+        ownerOf =
+          instance:
+          let
+            parts = lib.splitString "/" instance;
+          in
+          (peekedMetas.${builtins.elemAt parts 0}.${builtins.elemAt parts 1} or { }).owner or null;
+      };
 
       # Report a `k8sVersion` outside the versions this Kix release supports.
       # A package refuses the cluster only where its own range says so.

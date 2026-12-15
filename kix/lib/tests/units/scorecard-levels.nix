@@ -1147,8 +1147,9 @@ in
       && builtins.elem own (rulesOf groups)
       && inReport groups == [ ]
       && levelsOf probes groups.scorecardReport == [ "info" ]
-      # With the scorecard off, no setting applies.
-      && builtins.elem own (rulesOf disabled)
+      # With the scorecard off, the settings still apply.
+      && !(builtins.elem own (rulesOf disabled))
+      && disabled.scorecardReport == null
     )
     || throw "library warnings: ${builtins.toJSON (rulesOf default)} ${builtins.toJSON (inReport info)} ${builtins.toJSON raised}";
 

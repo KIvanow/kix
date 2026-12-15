@@ -701,7 +701,7 @@ in
           builtins.attrNames (go { } directDepLinks);
 
         scorecardConfig = clusterConfig.scorecard or { };
-        scorecardEnabled = (scorecardConfig.enable or false) && (scorecardConfig.rules or { }) != { };
+        scorecardEnabled = clusterCtx.scorecardEnabled or false;
         owner = packageMeta.owner or null;
 
         shippedResources = allPartResources ++ processorResources;

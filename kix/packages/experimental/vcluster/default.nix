@@ -134,7 +134,10 @@
 # The control plane has no CPU limit, as in the chart. A virtual cluster is
 # as available as its control plane: at `none`, a restart pauses every
 # repair inside it. Traffic between tenants and the host is
-# blocked under default deny (see network policy). `kix check` and a deploy
+# blocked under default deny (see network policy). A ClusterIP Service that
+# Kix creates inside the virtual cluster settles on the second deploy:
+# vCluster ${release} recreates a Service created by server-side apply, and
+# its own field manager then co-owns the fields. `kix check` and a deploy
 # were run on kind with Cilium; managed clouds are untested. The package
 # has no monitor or alerts yet.
 #

@@ -118,6 +118,45 @@ in
     })
     || throw "a selector wider than the declared labels was accepted";
 
+  # A declaration through `scope.forNamespace` stands for pods in that
+  # namespace, and may not set `needs`, whose approval labels only the
+  # instance's own namespace.
+  created-pods-for-namespace =
+    let
+      withDeclaration =
+        f:
+        clusterWith {
+          jobs.runner.package = runnerPackage { declare = false; };
+          other.declarer.package = {
+            meta.version = "test";
+            build =
+              { self, scope, ... }:
+              {
+                runners = f (scope.forNamespace "jobs");
+                cm = scope.mkResource {
+                  apiVersion = "v1";
+                  kind = "ConfigMap";
+                  name = "declarer";
+                };
+                root = self.cm;
+              };
+          };
+        };
+    in
+    (
+      !(evalFails (withDeclaration (s: s.createdPods { labels.app = "runner"; })))
+      && evalFails (
+        withDeclaration (
+          s:
+          s.createdPods {
+            labels.app = "runner";
+            needs.runAsRoot = "runs as root";
+          }
+        )
+      )
+    )
+    || throw "a declaration through scope.forNamespace was placed wrongly";
+
   # Declared pods run in the declaring instance's namespace, so they do not
   # satisfy a selector in another namespace.
   created-pods-stay-in-their-namespace =

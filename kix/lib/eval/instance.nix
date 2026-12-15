@@ -1043,10 +1043,14 @@ in
             _hookResources = _scopeInjectedResources ++ processorResources;
             _scorecardFindings = scorecardFindings;
             _podNeeds = podNeeds;
-            # The labels of pods the instance declares with
-            # `scope.createdPods`, which run in its namespace. Selectors may
-            # match them as they match a rendered pod template.
-            _createdPodLabels = builtins.filter (l: l != { }) (map (m: m.labels) createdPodMarkers);
+            # `{ ns; labels; }` for pods the instance declares with
+            # `scope.createdPods`, in the namespace of the scope that declared
+            # them. Selectors may match them as they match a rendered pod
+            # template.
+            _createdPodLabels = map (m: {
+              ns = m.namespace;
+              inherit (m) labels;
+            }) (builtins.filter (m: m.labels != { }) createdPodMarkers);
             inherit _dnsMissing;
             _diagnostics = {
               warnings = diagnostics.allWarnings;

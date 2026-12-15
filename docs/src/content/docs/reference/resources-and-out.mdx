@@ -176,7 +176,7 @@ Kix checks the rendered pod spec and all containers (`containers`, `initContaine
 
 ### `scope.createdPods`
 
-Use `scope.createdPods` in `build` to declare pods that run in the instance's namespace without a pod template in the build, such as pods an operator creates at runtime or pods started with `kubectl`:
+Some pods have no workload manifest in the build, such as pods an operator creates at runtime or pods started with `kubectl`. Declare their labels and privileged pod settings with `scope.createdPods` in `build`:
 
 ```nix
 proxies = scope.createdPods {
@@ -189,12 +189,16 @@ proxies = scope.createdPods {
 };
 ```
 
-Both keys are optional:
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `labels` | attrset of strings | `{ }` | Labels on those pods, exposed as `.out.labels`. |
+| `needs` | attrset of reasons | `{ }` | Reasons for privileged or host-access settings those pods use, using the keys in the [`needs` table](#needs) above. |
 
-- **`labels`**: Labels on those pods. A `Service`, `NetworkPolicy`, `CiliumNetworkPolicy`, or `PodDisruptionBudget` in the same namespace can select these labels and pass [selector validation](/docs/reference/validation-checks/) (checks 4, 12, and 14). Reference `self.<name>.out.labels` in selectors (for example, `podSelector.matchLabels = self.proxies.out.labels;`) so the labels stay in sync. Each label value must be a non-empty string. When a resource in the build (such as a custom resource) creates the pods, the selecting resource can instead set `kix.run/operand-of` to name that resource.
-- **`needs`**: Reasons for privileged or host-access settings those pods use, keyed by the [`needs` table](#needs) above. Because Kix cannot inspect pods outside the build, settings that take values (`capabilities`, `hostPath`, `hostPorts`, `seLinuxOptions`, `sysctls`, and `volumeTypes`) must be non-empty attribute sets mapping each value to a non-empty reason string (such as `hostPath."/dev/net/tun" = "<reason>"` or `hostPorts."8443" = "<reason>"`). Every other key takes a non-empty reason string. The cluster approves these settings in [`approve.createdPods`](/docs/reference/instances-and-composition/#approve).
-- Kix fails the build if you pass anything other than an attribute set with optional `labels` and `needs`, set an empty or non-string label value, use an unknown `needs` key, give an empty or non-string reason, or pass the wrong type for a `needs` key (such as a string for `hostPath` or `{ }` for `capabilities`).
-- Assign the result to a named attribute of `build` (such as `proxies` above). Do not place it inside a list or under `root`, `meta`, `secrets`, or `crds`. `scope.createdPods { }` declares nothing, so passing empty `needs` when an option is disabled is valid. If `build` defines multiple `scope.createdPods` attributes, Kix merges their `needs` and checks selectors against each attribute's `labels` separately.
+- **Selecting declared `labels`**: A `Service`, `NetworkPolicy`, `CiliumNetworkPolicy`, or `PodDisruptionBudget` in the same namespace can select these labels and pass [selector validation](/docs/reference/validation-checks/) (checks 4, 12, and 14). Reference `self.<name>.out.labels` in selectors (for example, `podSelector.matchLabels = self.proxies.out.labels;`) so they stay in sync. Include every label on the pods that any selector checks, including labels tested with `NotIn` or `DoesNotExist` (Kix treats omitted labels as absent). If a resource in the build (such as a custom resource) creates the pods, you can instead set the `kix.run/operand-of` annotation on the selecting resource.
+- **Declaring and approving `needs`**: Because Kix has no pod spec to inspect, `capabilities`, `hostPath`, `hostPorts`, `seLinuxOptions`, `sysctls`, and `volumeTypes` must be non-empty attribute sets mapping each value to a non-empty reason string (such as `hostPath."/dev/net/tun" = "<reason>"` or `hostPorts."8443" = "<reason>"`). Every other key takes a non-empty reason string. Approve these settings in the cluster definition under [`approve.createdPods`](/docs/reference/instances-and-composition/#approve).
+- **Validation**: The build fails if the argument (or `labels` or `needs`) is not an attribute set, uses an unknown key, sets a non-string label value, gives an empty or non-string reason, or uses the wrong shape for a `needs` key (such as a string for `hostPath` or `{ }` for `capabilities`).
+- **Namespaces**: By default, `scope.createdPods` declares pods in the instance's namespace. To declare `labels` for pods in another namespace, call `createdPods` on [`scope.forNamespace`](#fornamespace-and-labels). Setting `needs` through `scope.forNamespace` fails the build, because `approve.createdPods` sets the Pod Security level for the instance's own namespace only.
+- **Placement in `build`**: Assign the result to a named attribute of `build` (such as `proxies` above). Do not place it inside a list or under `root`, `meta`, `secrets`, or `crds`. `scope.createdPods { }` declares nothing, so empty `labels` or `needs` (such as from `lib.optionalAttrs` when an option is disabled) are valid. If `build` defines multiple `scope.createdPods` attributes, Kix merges their `needs` and checks selectors against each attribute's `labels` separately.
 
 ### `ownership.cede`, `factBehavior`, and custom resource `readiness`
 

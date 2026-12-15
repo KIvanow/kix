@@ -447,7 +447,7 @@ in
       && builds (with' { })
     )
     && refusedArgs { privileged = "the old form, without `needs`"; }
-    && refusedArgs { labels.app = ""; }
+    && refusedArgs { labels.app = 1; }
     && refusedArgs { labels = [ "app" ]; }
     && refusedArgs [ ]
     || throw "a wrong `scope.createdPods` was accepted, or a correct one refused";

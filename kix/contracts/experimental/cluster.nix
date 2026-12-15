@@ -18,10 +18,16 @@
 let
   isString = builtins.isString;
   isPort = v: builtins.isInt v && v > 0 && v < 65536;
+  isLabels = v: builtins.isAttrs v && lib.all isString (builtins.attrValues v);
 
   # What the inner definition's flavor reads. A provider sets every field,
   # so a flavor never guesses a default.
   factFields = {
+    # The inner cluster's Kubernetes version, such as "1.36.6".
+    kubernetesVersion = v: isString v && builtins.match "[0-9]+\\.[0-9]+.*" v != null;
+    # The domain that Service names inside the inner cluster end in, such
+    # as "cluster.local".
+    clusterDomain = v: isString v && v != "";
     storageClassSync = builtins.isBool;
     networkPolicySync = builtins.isBool;
     podSecurity =
@@ -31,20 +37,22 @@ let
         "baseline"
         "restricted"
       ];
-    dns = v: builtins.isAttrs v && builtins.isAttrs (v.podLabels or null) && isPort (v.port or null);
+    dns = v: builtins.isAttrs v && isLabels (v.podLabels or null) && isPort (v.port or null);
     apiServerPort = isPort;
   };
 
   fields = {
-    endpoint = {
-      shape = "an https:// URL of the API server inside the host cluster";
+    # The address works only from inside the host cluster. The kubeconfig in
+    # `credentials` points at it.
+    inClusterEndpoint = {
+      shape = "an https:// URL of the API server, reachable from inside the host cluster";
       test = v: isString v && lib.hasPrefix "https://" v;
     };
     # The kubeconfig the provider writes for an administrator of the inner
     # cluster, with its CA.
     credentials = credentialsField { keys = [ "config" ]; };
     facts = {
-      shape = "{ storageClassSync; networkPolicySync; podSecurity; dns = { podLabels; port; }; apiServerPort; } with booleans, a Pod Security level, a label set, and port numbers";
+      shape = "{ kubernetesVersion; clusterDomain; storageClassSync; networkPolicySync; podSecurity; dns = { podLabels; port; }; apiServerPort; } with a version string, a domain, booleans, a Pod Security level, a set of string labels, and port numbers";
       test =
         v:
         builtins.isAttrs v

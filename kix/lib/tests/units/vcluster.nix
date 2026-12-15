@@ -3,8 +3,9 @@
 # package owns in vCluster's config file, the three-replica control plane on
 # etcd at `zone`, the contract fields, the refusal of an overridden locked
 # setting, two same-named instances in two namespaces, the labels that keep
-# tenant pods out of the package's selectors, and the network policies for
-# the paths every virtual cluster needs.
+# tenant pods out of the package's selectors, the network policies for
+# the paths every virtual cluster needs, the default RBAC, the etcd flags,
+# the `store` option's refusals, and the namespace's Pod Security level.
 
 {
   lib,
@@ -37,9 +38,14 @@ let
       } extra)
     ];
 
-  zone = vclusterCluster {
-    extra = lib.recursiveUpdate multiZone { cluster.availability.default = "zone"; };
-  };
+  atLevel =
+    level: config:
+    vclusterCluster {
+      inherit config;
+      extra = lib.recursiveUpdate multiZone { cluster.availability.default = level; };
+    };
+
+  zone = atLevel "zone" { store = "etcd"; };
 
   configOf =
     cluster:
@@ -134,11 +140,13 @@ in
       });
     in
     (
-      out.endpoint == "https://env-a.vc-env-a.svc.cluster.local:443"
+      plain out.inClusterEndpoint == "https://env-a.vc-env-a.svc.cluster.local:443"
       && plain out.credentials.out.name == "vc-env-a"
       && out.credentials.out.keys == [ "config" ]
       &&
         out.facts == {
+          kubernetesVersion = "1.36.6";
+          clusterDomain = "cluster.local";
           storageClassSync = true;
           networkPolicySync = true;
           podSecurity = "restricted";
@@ -153,19 +161,24 @@ in
     )
     || throw "vcluster: out gives ${builtins.toJSON (removeAttrs out [ "credentials" ])}";
 
-  # The contract refuses an `out` without the kubeconfig and with a plain
-  # http endpoint.
+  # The contract refuses an `out` without the kubeconfig, with a plain
+  # http endpoint, and with facts whose DNS labels are not strings.
   vcluster-cluster-contract-refuses-bad-out =
     let
+      good = outOf (vclusterCluster { });
       problems = kixlib.contracts.experimental.cluster.problems {
-        endpoint = "http://example:80";
-        facts = { };
+        inClusterEndpoint = "http://example:80";
+        facts = good.facts // {
+          dns = good.facts.dns // {
+            podLabels."k8s-app" = 1;
+          };
+        };
       };
     in
     (
       builtins.length problems == 3
       && builtins.any (lib.hasPrefix "credentials is missing") problems
-      && builtins.any (lib.hasPrefix "endpoint is not") problems
+      && builtins.any (lib.hasPrefix "inClusterEndpoint is not") problems
       && builtins.any (lib.hasPrefix "facts is not") problems
     )
     || throw "vcluster: the contract gives ${builtins.toJSON problems}";
@@ -230,10 +243,12 @@ in
     && evalFails (vclusterCluster {
       config.settings.controlPlane.distro.k8s.image.tag = "v1.35.0";
     })
-    && evalFails (vclusterCluster {
-      extra = lib.recursiveUpdate multiZone { cluster.availability.default = "zone"; };
-      config.settings.controlPlane.distro.k8s.apiServer.extraArgs = [ "--v=4" ];
-    })
+    && evalFails (
+      atLevel "zone" {
+        store = "etcd";
+        settings.controlPlane.distro.k8s.apiServer.extraArgs = [ "--v=4" ];
+      }
+    )
     && !(evalFails (vclusterCluster {
       config.settings.controlPlane.distro.k8s.apiServer.extraArgs = [ "--v=4" ];
     }));
@@ -383,4 +398,171 @@ in
         }) policies
       )
     }";
+  # Default RBAC: the Role holds the chart's base rules, Endpoints and
+  # EndpointSlice sync (on in upstream's defaults), and NetworkPolicy sync,
+  # which the package turns on. The ClusterRole holds one rule, read
+  # on StorageClasses, because StorageClass sync is on by default and
+  # vCluster's value for it is the string "true". With that sync off and no
+  # node sync, there is no ClusterRole.
+  vcluster-default-rbac =
+    let
+      ms = manifests (vclusterCluster { });
+      role = byName "vc-env-a" (ofKind "Role" ms);
+      clusterRole = byName "vc-env-a-v-vc-env-a" (ofKind "ClusterRole" ms);
+      resourcesOf = rules: lib.sort (a: b: a < b) (lib.concatMap (r: r.resources) rules);
+      noClusterRole = ofKind "ClusterRole" (
+        manifests (vclusterCluster {
+          config.syncStorageClasses = false;
+        })
+      );
+    in
+    (
+      (configOf (vclusterCluster { })).sync.fromHost.storageClasses.enabled == "true"
+      &&
+        resourcesOf role.rules == [
+          "configmaps"
+          "deployments"
+          "endpoints"
+          "endpoints"
+          "endpointslices"
+          "events"
+          "events"
+          "leases"
+          "networkpolicies"
+          "persistentvolumeclaims"
+          "pods"
+          "pods/attach"
+          "pods/ephemeralcontainers"
+          "pods/exec"
+          "pods/log"
+          "pods/portforward"
+          "pods/resize"
+          "pods/status"
+          "replicasets"
+          "secrets"
+          "services"
+          "statefulsets"
+        ]
+      &&
+        clusterRole.rules == [
+          {
+            apiGroups = [ "storage.k8s.io" ];
+            resources = [ "storageclasses" ];
+            verbs = [
+              "get"
+              "list"
+              "watch"
+            ];
+          }
+        ]
+      && builtins.all (c: !(lib.hasPrefix "vc-env-a" c.metadata.name)) noClusterRole
+    )
+    || throw "vcluster: default RBAC is ${
+      builtins.toJSON {
+        role = role.rules;
+        clusterRole = clusterRole.rules or null;
+      }
+    }";
+
+  # A user's own extraSANs stay, and the Service's full name is added to
+  # them, because the endpoint names it.
+  vcluster-extra-sans-keep-service-name =
+    let
+      c = configOf (vclusterCluster {
+        config.settings.controlPlane.proxy.extraSANs = [ "vc.example.com" ];
+      });
+    in
+    c.controlPlane.proxy.extraSANs == [
+      "vc.example.com"
+      "env-a.vc-env-a.svc.cluster.local"
+    ]
+    || throw "vcluster: extraSANs are ${builtins.toJSON c.controlPlane.proxy.extraSANs}";
+
+  # The etcd members find each other by their full names through the
+  # headless Service, and read the certificates vCluster writes into
+  # `<instance>-certs` from the mounted path.
+  vcluster-etcd-flags =
+    let
+      etcd = byName "env-a-etcd" (ofKind "StatefulSet" (manifests zone));
+      container = builtins.head etcd.spec.template.spec.containers;
+      cmd = container.command;
+      headless = "env-a-etcd-headless.vc-env-a.svc.cluster.local";
+      peer = i: "env-a-etcd-${toString i}=https://env-a-etcd-${toString i}.${headless}:2380";
+      certs = builtins.head (builtins.filter (v: v.name == "certs") etcd.spec.template.spec.volumes);
+      mount = builtins.head (builtins.filter (m: m.name == "certs") container.volumeMounts);
+    in
+    (
+      builtins.elem "--initial-cluster=${
+        lib.concatMapStringsSep "," peer [
+          0
+          1
+          2
+        ]
+      }" cmd
+      && builtins.elem "--initial-cluster-state=new" cmd
+      && builtins.elem "--advertise-client-urls=https://$(NAME).${headless}:2379" cmd
+      && builtins.elem "--cert-file=/run/config/pki/etcd-server.crt" cmd
+      && builtins.elem "--key-file=/run/config/pki/etcd-server.key" cmd
+      && builtins.elem "--trusted-ca-file=/run/config/pki/etcd-ca.crt" cmd
+      && builtins.elem "--peer-cert-file=/run/config/pki/etcd-peer.crt" cmd
+      && builtins.elem "--peer-key-file=/run/config/pki/etcd-peer.key" cmd
+      && builtins.elem "--peer-trusted-ca-file=/run/config/pki/etcd-ca.crt" cmd
+      && mount.mountPath == "/run/config/pki"
+      && certs.secret.secretName == "env-a-certs"
+      && container.resources.limits.memory == "3Gi"
+    )
+    || throw "vcluster: etcd runs ${
+      builtins.toJSON {
+        inherit cmd;
+        inherit (container) resources;
+      }
+    }";
+
+  # At `pod`, as at `zone`, three control-plane replicas run on etcd, and
+  # the Deployment's progress deadline covers the start probe's window.
+  vcluster-pod-level-on-etcd =
+    let
+      ms = manifests (atLevel "pod" { store = "etcd"; });
+      deployment = byName "env-a" (ofKind "Deployment" ms);
+      syncer = builtins.head deployment.spec.template.spec.containers;
+      startup = syncer.startupProbe;
+    in
+    (
+      deployment.spec.replicas == 3
+      && (byName "env-a-etcd" (ofKind "StatefulSet" ms)).spec.replicas == 3
+      && deployment.spec.progressDeadlineSeconds >= startup.periodSeconds * startup.failureThreshold
+      && syncer.livenessProbe.httpGet.path == "/livez?exclude=etcd"
+    )
+    || throw "vcluster: at pod the Deployment is ${builtins.toJSON deployment.spec}";
+
+  # The store never follows the availability level. SQLite above `none`
+  # and etcd at `none` both fail; the matching pairs build (the controls
+  # are `zone` above and the default cluster).
+  vcluster-store-refuses-mismatched-availability =
+    evalFails (atLevel "zone" { })
+    && evalFails (atLevel "pod" { store = "sqlite"; })
+    && evalFails (vclusterCluster {
+      config.store = "etcd";
+    })
+    && !(evalFails (atLevel "pod" { store = "etcd"; }))
+    && !(evalFails (vclusterCluster {
+      config.store = "sqlite";
+    }));
+
+  # The package offers no `privileged` level, and labels the namespace for
+  # the host's Pod Security admission at `baseline`.
+  vcluster-pod-security =
+    let
+      ns = byName "vc-env-a" (ofKind "Namespace" (manifests (vclusterCluster { })));
+    in
+    (
+      evalFails (vclusterCluster {
+        config.podSecurity = "privileged";
+      })
+      && !(evalFails (vclusterCluster {
+        config.podSecurity = "restricted";
+      }))
+      && ns.metadata.labels."pod-security.kubernetes.io/enforce" or null == "baseline"
+    )
+    || throw "vcluster: the namespace labels are ${builtins.toJSON ns.metadata.labels}";
 }

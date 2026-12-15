@@ -28,6 +28,7 @@ kix.buildCluster {
       instances.vc-env-a.env-a = {
         package = packages.experimental.vcluster;
         availability = "node";
+        config.store = "etcd";
       };
     }
   ];

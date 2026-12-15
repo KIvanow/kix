@@ -354,8 +354,10 @@ Step 3 follows sections 3.1 to 3.7 with these differences.
   `baseline`, and says the floor allows it. Each approval then names a real
   exception to the floor.
 - **The restricted floor checks only needs.** An unset `seccompProfile` or
-  `allowPrivilegeEscalation` is a hardening defect, not a need. The
-  namespace's `enforce` label catches it, through the existing level check.
+  `allowPrivilegeEscalation` is a hardening defect, not a need. The level
+  check catches it. That check uses the stricter of the namespace's level and
+  the instance's own level (the floor widened only by its own `approve`), so
+  another instance's approval cannot widen it.
 - **`clusterAdmin` is the only RBAC need.** Kix reads it from a
   ClusterRoleBinding to `cluster-admin`, or from a ClusterRole that grants
   every verb on every resource. The package gives its reason in

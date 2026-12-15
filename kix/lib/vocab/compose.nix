@@ -1059,6 +1059,7 @@ rec {
                   builtins.concatStringsSep ", " (map (p: "\"${p.targetPort}\"") badTargets)
                 }] do not match any named container port on the workload. "
                 + "Declared container ports: [${builtins.concatStringsSep ", " workloadPortNames}].";
+              fix = "Set `targetPort` in `ports` to a declared container port name or a port number (such as `8080`), or add the named port to `ports` on the workload's container.";
             }
           else
             null;

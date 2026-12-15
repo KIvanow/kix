@@ -1,7 +1,7 @@
 { lib, k8s }:
 
 let
-  inherit (import ../core/error.nix { inherit lib; }) fail named ownWarnings;
+  inherit (import ../core/error.nix { inherit lib; }) named ownWarnings;
   inherit (import ../core/util.nix { inherit lib; }) reasonSentence;
   kixAnnotations = import ../core/annotations.nix;
   kixKeys = kixAnnotations.keys;
@@ -47,6 +47,9 @@ in
       # cluster can list a resource that several instances hold under the one
       # that built it.
       builtBy,
+      # Stop evaluation with an error naming this scope's home instance and
+      # its package. Every error a builder raises goes through it.
+      fail,
     }:
     rec {
       # Workload kinds must use their typed builders so pod validation, edge
@@ -60,7 +63,6 @@ in
         in
         if builderFor ? ${kind} then
           fail {
-            instance = builtBy;
             message =
               "${kind} '${args.name or "?"}' is built with scope.mkResource, which skips workload-specific processing: "
               + "pod validation, automatic replica placement and PodDisruptionBudgets, and network "
@@ -86,7 +88,6 @@ in
         if (args.annotations or { }) ? ${key} || (args.extra.metadata.annotations or { }) ? ${key} then
           fail {
             id = "K9375";
-            instance = builtBy;
             message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets the `${key}` annotation. Kix reserves this annotation for resources it generates automatically (such as network policies and PodDisruptionBudgets), so Kix rejected this resource.";
             fix = "Remove `${key}` from `annotations` and `extra.metadata.annotations`. If this resource selects pods created at runtime by an operator or controller, set the `${kixKeys.operandOf}` annotation (or use `kix.operandPolicy` with `operandOf`) instead.";
           }
@@ -142,7 +143,6 @@ in
         else
           fail {
             id = "K5421";
-            instance = builtBy;
             message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets `${first}` automatically and does not accept it as an argument, so Kix rejected this resource.";
             fix = fixes.${first};
           };
@@ -167,7 +167,6 @@ in
         args:
         if args ? holdsData then
           fail {
-            instance = builtBy;
             message = "${args.kind or "?"} '${args.name or "?"}' sets holdsData on one object. holdsData is declared once per kind.";
             fix = "Set holdsData on the scope.mkCRD or scope.mkCRDRef of the kind and build the resource with scope.mkCR. Kix decides whether a built-in object holds data from its shape.";
           }
@@ -182,7 +181,7 @@ in
           [ ]
         else
           scorecard.checkAcceptances {
-            failWith = failure: fail ({ instance = builtBy; } // failure);
+            failWith = fail;
             subject = "${builder} for ${args.kind or "?"} '${args.name or "?"}'";
             inherit (args) accept;
             clusterRules = clusterCtx.config.scorecard.rules or { };
@@ -203,7 +202,6 @@ in
           refuse =
             message: fix:
             fail {
-              instance = builtBy;
               inherit message fix;
             };
           isReason = v: builtins.isString v && v != "";
@@ -259,7 +257,6 @@ in
           refuse =
             message: fix:
             fail {
-              instance = builtBy;
               message = "scope.createdPods: ${message} Kix stopped the build.";
               inherit fix;
             };
@@ -364,7 +361,6 @@ in
           null
         else
           fail {
-            instance = builtBy;
             message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets `needs` for ${builtins.concatStringsSep ", " stale}, but its pod spec does not use ${
               if builtins.length stale == 1 then "it" else "them"
             }. Kix rejected this resource.";
@@ -380,7 +376,6 @@ in
           null
         else
           fail {
-            instance = builtBy;
             message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets `needs.clusterAdmin`, but this resource does not bind `cluster-admin` or grant `*` on `apiGroups`, `resources`, and `verbs`. Kix rejected this resource.";
             fix = "Remove `needs.clusterAdmin`.";
           };
@@ -423,7 +418,7 @@ in
             if identity == null then
               { }
             else if rendered.problem != null then
-              fail ({ instance = builtBy; } // rendered.problem)
+              fail rendered.problem
             else
               {
                 annotations = (args.annotations or { }) // rendered.serviceAccountAnnotations;
@@ -456,8 +451,7 @@ in
                     (
                       let
                         res = k8s.mkResourceFor {
-                          inherit builder;
-                          instance = builtBy;
+                          inherit builder fail;
                         } resourceArgs;
                       in
                       res
@@ -565,8 +559,7 @@ in
                 (
                   let
                     res = k8s.mkResourceFor {
-                      inherit builder;
-                      instance = builtBy;
+                      inherit builder fail;
                     } resourceArgs;
                   in
                   res
@@ -637,7 +630,6 @@ in
         else if (rawTemplateSpec.hostNetwork or false) && !identity.servesHostNetwork then
           fail {
             id = "K2669";
-            instance = builtBy;
             message = "${workload} sets `hostNetwork: true` and uses ServiceAccount `${sa.out.name}`, which has a cloud identity${
               lib.optionalString (identity.dependency != null) " from `deps.${identity.dependency}`"
             }. ${identity.description} does not grant cloud identities to host-network pods, so they would run with the node's credentials. Kix rejected ${workload}.";
@@ -691,12 +683,10 @@ in
             removeAttrs spec [ "headlessService" ]
           else if (svc._type or "") != "k8s-resource" || svc.kind or "" != "Service" then
             fail {
-              instance = builtBy;
               message = "mkStatefulSet headlessService must be a Service resource (got ${svc._type or "non-resource"}, kind=${svc.kind or "?"}).";
             }
           else if svcNs != null && svcNs != namespaceName then
             fail {
-              instance = builtBy;
               message = "StatefulSet headlessService '${svc.name}' is in namespace \"${svcNs}\" but the StatefulSet is in namespace \"${namespaceName}\".";
             }
           else
@@ -880,7 +870,6 @@ in
       workloadCeilingOf =
         kind: attrs:
         let
-          where = "${namespaceName}/${instanceName}";
           subject = "${kind} '${attrs.name or "?"}'";
           a = attrs.availability;
           unknown = builtins.attrNames (
@@ -894,19 +883,16 @@ in
           null
         else if kind == "DaemonSet" then
           fail {
-            instance = where;
             message = "${subject} sets availability, but a DaemonSet runs one pod per node, so availability.max has no effect on it.";
             fix = "Remove it.";
           }
         else if !builtins.isAttrs a then
           fail {
-            instance = where;
             message = "${subject} availability is a ${builtins.typeOf a}.";
             fix = "Write availability.max = \"<level>\".";
           }
         else if unknown != [ ] then
           fail {
-            instance = where;
             message = "${subject} availability has unknown attribute(s): ${lib.concatStringsSep ", " unknown}.";
             fix = "Use only `max` and `reason` in availability.";
           }
@@ -914,14 +900,13 @@ in
           null
         else if !builtins.isString (a.reason or "") then
           fail {
-            instance = where;
             message = "${subject} availability.reason must be a string, got ${builtins.typeOf a.reason}.";
             fix = "Set availability.reason to a sentence explaining why this workload cannot run at a higher level, for example `availability.reason = \"Only one pod can write to the SQLite database at a time.\";`.";
           }
         else
           availabilityLib.checkCeiling {
             value = a.max;
-            inherit where;
+            inherit fail;
             what = "${subject} availability.max";
           };
 
@@ -947,7 +932,6 @@ in
           spec = if kind == "StatefulSet" then _expandHeadlessService rawSpec else rawSpec;
           selector =
             spec.selector.matchLabels or (fail {
-              instance = "${namespaceName}/${instanceName}";
               message = "${kind} '${attrs.name or "?"}' (built with ${builderFor.${kind}}) is missing spec.selector.matchLabels.";
               fix = "Set `spec.selector.matchLabels = scope.selectorLabels;` in the ${builderFor.${kind}} call.";
             });
@@ -1123,7 +1107,6 @@ in
           rawSpec = attrs.spec or { };
           selector =
             rawSpec.selector.matchLabels or rawSpec.template.metadata.labels or (fail {
-              instance = builtBy;
               message = "mkJob: spec.selector.matchLabels or spec.template.metadata.labels is required.";
             });
           templateMeta = rawSpec.template.metadata or { };
@@ -1209,7 +1192,6 @@ in
         let
           kind =
             attrs.kind or (fail {
-              instance = builtBy;
               message = "mkHelmWorkload: kind is required.";
             });
           apiVersion = attrs.apiVersion or "apps/v1";
@@ -1229,7 +1211,6 @@ in
               rawSpec.selector.matchLabels
             else
               templateMeta.labels or (fail {
-                instance = builtBy;
                 message =
                   "mkHelmWorkload (${kind}): "
                   + lib.optionalString hasSelector "spec.selector.matchLabels or "
@@ -1387,7 +1368,6 @@ in
         let
           crdSpec =
             attrs.spec or (fail {
-              instance = builtBy;
               message = "mkCRD: spec is required.";
             });
           labels = attrs.labels or { };
@@ -1408,34 +1388,31 @@ in
           crdScope = crdSpec.scope or "Namespaced";
           factBehavior =
             if attrs ? factBehavior && attrs.factBehavior != null then
-              k8s.facts.validateBehavior scopeObj.fail "mkCRD ${instanceName}" "${group}/${crKind}"
-                attrs.factBehavior
+              k8s.facts.validateBehavior fail "mkCRD ${instanceName}" "${group}/${crKind}" attrs.factBehavior
             else
               null;
           # Force validation below so malformed declarations fail while
           # evaluating the CRD-owning package, even if no CR is built.
-          readiness = k8s.validateReadiness scopeObj.fail "mkCRD ${instanceName}" "${group}/${crKind}" (
+          readiness = k8s.validateReadiness fail "mkCRD ${instanceName}" "${group}/${crKind}" (
             attrs.readiness or null
           );
           declaredBy = "scope.mkCRD ${plural}.${group} in ${namespaceName}/${instanceName}";
-          crRequires = k8s.validateCrRequires scopeObj.fail declaredBy "${group}/${crKind}" (
-            attrs.crRequires or [ ]
-          );
+          crRequires = k8s.validateCrRequires fail declaredBy "${group}/${crKind}" (attrs.crRequires or [ ]);
           controllers =
             if attrs ? controller then
-              k8s.validateController scopeObj.fail declaredBy "${group}/${crKind}" attrs.controller
+              k8s.validateController fail declaredBy "${group}/${crKind}" attrs.controller
             else
-              k8s.missingController scopeObj.fail declaredBy "${group}/${crKind}";
+              k8s.missingController fail declaredBy "${group}/${crKind}";
 
           holdsData = k8s.validateHoldsData {
-            inherit (scopeObj) fail;
+            inherit fail;
             inherit declaredBy group;
             kind = crKind;
             required = true;
           } (attrs.holdsData or null);
 
           replaceOnChange = k8s.validateReplaceOnChange {
-            inherit (scopeObj) fail;
+            inherit fail;
             inherit declaredBy group;
             kind = crKind;
           } (attrs.replaceOnChange or null);
@@ -1500,7 +1477,7 @@ in
       mkCRDRef = k8s.mkCRDRefHandle {
         mkResource = scopeMkResource;
         inherit instanceName namespaceName;
-        failHere = scopeObj.fail;
+        failHere = fail;
       };
 
       mkCR = crd: args: crd.out.mkCR scopeObj args;
@@ -1544,7 +1521,6 @@ in
               null
             else
               fail {
-                instance = builtBy;
                 message = "mkSecret \"${name}\": plainKeys lists ${builtins.concatStringsSep ", " unknownPlain}, which has no value in stringData or extra.data. plainKeys marks a key whose value is written in the manifest and is not a credential.";
               };
 
@@ -1555,7 +1531,6 @@ in
               valuedKeys
             else
               fail {
-                instance = builtBy;
                 message = "mkSecret \"${name}\": either 'keys' or 'stringData' must be provided.";
               };
 
@@ -1567,7 +1542,6 @@ in
               null
             else
               fail {
-                instance = builtBy;
                 message = "mkSecret \"${name}\": key(s) ${builtins.concatStringsSep ", " undeclared} have a value in stringData or extra.data but are not in 'keys'.";
                 fix = "List every key the Secret holds, or omit 'keys' to derive them from the values.";
               };
@@ -1581,7 +1555,6 @@ in
               declaredKeys
             else
               fail {
-                instance = builtBy;
                 message = "mkSecret \"${name}\": key(s) ${builtins.concatStringsSep ", " unvalued} have no value and there is no SOPS source, so the Secret would be created without them and a pod that reads them would not start.";
                 fix = "Give the values in stringData, set source to a SOPS file that holds them, or use scope.mkSecretRef when something outside Kix creates this Secret.";
               };
@@ -1610,7 +1583,6 @@ in
             else
               fail {
                 id = "K4732";
-                instance = builtBy;
                 message = "mkSecret \"${name}\": `hash` was removed. Kix now computes a digest of the SOPS file itself.";
                 fix = "Delete the `hash` line.";
               };
@@ -1681,7 +1653,6 @@ in
                 inherit source digest;
                 hash = fail {
                   id = "K4732";
-                  instance = builtBy;
                   message = "mkSecret \"${name}\": `out.sops.hash` was removed.";
                   fix = "Read `out.sops.digest`, the SHA-256 of the encrypted file, instead.";
                 };
@@ -1705,7 +1676,6 @@ in
           _ =
             if !(builtins.isList keys) then
               fail {
-                instance = builtBy;
                 message = "mkSecretRef \"${name}\": 'keys' must be a list of strings (got ${builtins.typeOf keys}).";
               }
             else

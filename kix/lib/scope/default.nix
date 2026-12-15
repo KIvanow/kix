@@ -104,11 +104,19 @@ rec {
         else
           "unknown";
 
+      # Stop evaluation with an error for a person to fix, naming this
+      # instance and its package (`core/error.nix`). A scope from
+      # `forNamespace` names the same instance, because the instance that
+      # raised the error lives in `homeNamespaceName`.
+      fail = errors.failFor {
+        instance = "${homeNamespaceName}/${instanceName}";
+        package = packageId;
+      };
+
       validators = validatorsMod.mkValidators {
         inherit
-          instanceName
           namespaceName
-          packageId
+          fail
           capabilities
           roleStatus
           ;
@@ -119,7 +127,7 @@ rec {
         nsName:
         let
           nsRes =
-            namespaces.${nsName} or (scopeObj.fail {
+            namespaces.${nsName} or (fail {
               message = "scope.forNamespace requested namespace '${nsName}', which does not exist in this cluster. Declared namespaces: ${builtins.concatStringsSep ", " (builtins.attrNames namespaces)}.";
               fix = "Check this instance's config for a misspelled namespace name, or declare the namespace in the cluster definition:\n  namespaces.${nsName} = { };";
             });
@@ -168,6 +176,7 @@ rec {
           availability
           factBehaviorOverrides
           scopeObj
+          fail
           ;
         builtBy = "${homeNamespaceName}/${instanceName}";
       };
@@ -209,12 +218,8 @@ rec {
         mkResource = scopeMkResource;
 
         # Stop evaluation with an error for a person to fix, naming this
-        # instance and its package (`core/error.nix`). Takes what `kix.fail`
-        # takes.
-        fail = errors.failFor {
-          instance = "${homeNamespaceName}/${instanceName}";
-          package = packageId;
-        };
+        # instance and its package. Takes what `kix.fail` takes.
+        inherit fail;
 
         # Check that the cluster serves `metrics.k8s.io` for `subject`, and
         # return a list of warnings. A package whose workloads read the
@@ -274,7 +279,7 @@ rec {
           dep:
           let
             depNs =
-              dep._meta.namespaceName or (errors.fail {
+              dep._meta.namespaceName or (fail {
                 message = "scope.forService: the dependency does not declare its namespace (_meta.namespaceName is missing).";
                 fix = "Use scope.forNamespace with the namespace name instead.";
               });

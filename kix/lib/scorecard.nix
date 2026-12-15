@@ -1241,7 +1241,7 @@ rec {
             problem "uses a `*` wildcard in ${quoted patterned}. Only `rule`, `namespace`, and `owner` support `*` wildcards." "Use an exact name in ${quoted patterned}, or match by `namespace` or `owner` instead."
           )
           ++ lib.optional (!reachable) (
-            problem "can never match a finding, because no rule it names reports a finding that has every target the entry sets. ${lib.concatMapStringsSep " " (s: "Findings of ${findingsOf.${s}} can have only ${quoted (lib.reverseList targetsOf.${s})}.") subjects}" "Set only targets that these findings can have, or remove the entry."
+            problem "cannot match any finding: no matched rule or warning supports every target field set here. ${lib.concatMapStringsSep " " (s: "Valid target fields for ${findingsOf.${s}}: ${quoted (lib.reverseList targetsOf.${s})}.") subjects}" "Change this entry to use only valid target fields, or remove the entry."
             // {
               id = "K2638";
             }

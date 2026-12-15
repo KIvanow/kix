@@ -1016,13 +1016,13 @@ in
       };
     in
     refuses [
-      "can never match a finding"
-      "Findings of namespace rules can have only `namespace`, `object`, `container`."
+      "cannot match any finding"
+      "Valid target fields for namespace rules: `namespace`, `object`, `container`."
     ] onNamespaceRule
     && builtins.elem "K2638" (ids onNamespaceRule)
-    && refuses [ "Findings of cluster rules can have only" ] onClusterRule
+    && refuses [ "Valid target fields for cluster rules:" ] onClusterRule
     && refuses [
-      "Findings of library and package warnings can have only `owner`, `namespace`, `instance`, `object`."
+      "Valid target fields for library and package warnings: `owner`, `namespace`, `instance`, `object`."
     ] onWarning
     # A target that some finding of the rule can have is allowed.
     && passes (only {

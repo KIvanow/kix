@@ -318,7 +318,9 @@ Order of work:
 2. Grants of a whole cluster in `kix/lib/eval/consumers.nix`, with the
    host-side policy, admission policy, and vCluster settings they generate,
    and a `target` in the interface file. Library work, testable with
-   `kix check`.
+   `kix check`. The grant takes the form of doc 194's consumer approval
+   (194 §3.8): it yields the tenant instance's `approve.createdPods` and its
+   Pod Security level, and the consumer cluster writes no `approve`.
 3. The usage file and the host-side checks that read it.
 4. The refusal of a plain Nix import across definitions.
 5. The two conveniences in §5.5 and §5.6, if users ask.

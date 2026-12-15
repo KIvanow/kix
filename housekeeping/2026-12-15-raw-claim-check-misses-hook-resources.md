@@ -1,3 +1,3 @@
-# 2026-12-15 · `kix/lib/eval/instance.nix` · The check that refuses a PersistentVolumeClaim outside a package's root reads only the package's named parts.
+# 2026-12-15 · `kix/lib/eval/instance.nix` · `_rawClaimCheck` misses PersistentVolumeClaims added by workload interceptors or instance processors.
 
-`_rawClaimCheck` scans `_partResourcesFromParts`. A claim that a workload interceptor or an instance processor adds to an instance is not scanned, so it ships without the refusal. No hook adds a claim today. Scanning the instance's shipped resources minus its root would close the gap.
+Kix rejects any `PersistentVolumeClaim` outside an instance's `root` resource with `[K5880]`. However, `_rawClaimCheck` inspects only `_partResourcesFromParts` and skips `_scopeInjectedResources` and `processorResources`, so a claim added by a hook would pass evaluation. No built-in hook adds a `PersistentVolumeClaim` today. Checking `_scopeInjectedResources` and `processorResources` as well would close the gap.

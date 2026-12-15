@@ -152,16 +152,16 @@ in
         if !((autoResult.autoInstances.${b.ns} or { }) ? ${b.instName}) then
           fail {
             instance = "${b.ns}/${b.instName}";
-            message = "`instances.${b.ns}.${b.instName}.package` is not set, and Kix did not automatically add an instance named '${b.instName}' in namespace '${b.ns}', so Kix stopped evaluation.";
-            fix = "Set `instances.${b.ns}.${b.instName}.package`. If you meant to approve settings for an automatically added instance, match its namespace and instance name, or remove this block.";
+            message = "`instances.${b.ns}.${b.instName}.package` is not set, and Kix did not add '${b.instName}' in namespace '${b.ns}' from `availablePackages`. Kix stopped evaluation.";
+            fix = "Set `instances.${b.ns}.${b.instName}.package`, or remove this block. If you meant to set `approve` for an automatic instance, check its namespace and name.";
           }
         else if b.extra != { } then
           fail {
             instance = "${b.ns}/${b.instName}";
-            message = "`instances.${b.ns}.${b.instName}` omits `package` while setting ${
+            message = "`instances.${b.ns}.${b.instName}` sets ${
               lib.concatMapStringsSep ", " (k: "`${k}`") (builtins.attrNames b.extra)
-            }, so Kix stopped evaluation. An instance block without `package` can set only `approve` (for an instance Kix adds automatically).";
-            fix = "Set `instances.${b.ns}.${b.instName}.package` to declare and configure this instance explicitly, or remove everything except `approve`.";
+            } without `package`. An instance block without `package` can set only `approve`. Kix stopped evaluation.";
+            fix = "Set `instances.${b.ns}.${b.instName}.package` to configure this instance, or keep only `approve`.";
           }
         else
           lib.recursiveUpdate acc { ${b.ns}.${b.instName}.approve = b.approve; }
@@ -312,8 +312,8 @@ in
           fail {
             instance = "${nsName}/${mostPermissive.instName}";
             clusterOption = "namespaces.${nsName}.podSecurity";
-            message = "`instances.${nsName}.${mostPermissive.instName}.approve` requires Pod Security level \"${mostPermissive.level}\", which is more permissive than `namespaces.${nsName}.podSecurity = \"${declared}\"`. Kubernetes would reject its pods in namespace '${nsName}', so Kix stopped evaluation.";
-            fix = "Remove `namespaces.${nsName}.podSecurity` (or set it to `\"${mostPermissive.level}\"`), or move '${mostPermissive.instName}' to a namespace that allows `\"${mostPermissive.level}\"`.";
+            message = "`instances.${nsName}.${mostPermissive.instName}.approve` requires Pod Security level \"${mostPermissive.level}\", but namespace '${nsName}' allows at most \"${declared}\". Kubernetes would reject this instance's pods, so Kix stopped evaluation.";
+            fix = "Remove `namespaces.${nsName}.podSecurity`, set it to `\"${mostPermissive.level}\"`, or move '${mostPermissive.instName}' to a namespace that allows `\"${mostPermissive.level}\"`.";
           }
         else if declared != null then
           declared
@@ -1257,7 +1257,7 @@ in
             else if (cfg.namespaces.${ns}.podSecurity or null) != null then
               "set by namespaces.${ns}.podSecurity"
             else if approvedLevels ns != [ ] then
-              "widened from cluster.podSecurity by the approvals of ${
+              "relaxed from cluster.podSecurity by `approve` on ${
                 lib.concatMapStringsSep ", " (n: "${ns}/${n.instName}") (approvedLevels ns)
               }"
             else
@@ -1308,7 +1308,7 @@ in
                 rule = "podSecurity.approve";
                 instance = owner;
                 message =
-                  "[K5880] `instances.${nsName}.${instName}.approve` includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:"
+                  "[K5880] `instances.${nsName}.${instName}.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:"
                   + lib.concatMapStrings (
                     e:
                     "\n  ${lib.optionalString e.created "createdPods."}${e.control}${
@@ -1320,7 +1320,7 @@ in
                         " ${toString e.value}"
                     }${lib.optionalString e.allowed " (already allowed by cluster.podSecurity = \"${podSecurityFloor}\")"}"
                   ) result.unused
-                  + "\nRemove these entries from `approve`.";
+                  + "\nRemove each listed entry from `approve`.";
               };
               # The level the instance's own approvals allow for the pods it
               # renders. It catches what the floor refuses beyond needs, such
@@ -1344,14 +1344,14 @@ in
                   rule = "podSecurity.level";
                   instance = owner;
                   message =
-                    "${plain m.kind} ${plain m.metadata.name} breaks Pod Security level \"${level}\", "
+                    "${plain m.kind} ${plain m.metadata.name} violates Pod Security level \"${level}\", "
                     + (
                       if byNamespace then
-                        "which namespace ${ns} enforces (${sourceOf ns}). Kubernetes would refuse its pods."
+                        "which namespace '${ns}' enforces (${sourceOf ns}). Kubernetes would reject its pods, so Kix stopped evaluation."
                       else
-                        "the most this instance's pods may use: cluster.podSecurity, widened only by instances.${nsName}.${instName}.approve."
+                        "which applies to this instance's pods (cluster.podSecurity, relaxed only by instances.${nsName}.${instName}.approve). Kix stopped evaluation."
                     )
-                    + " Change:"
+                    + " Fix these fields:"
                     + lib.concatMapStrings (v: "\n      ${v.where}: ${v.problem}") found;
                 }
               ) (builtins.filter (r: r ? rawManifest) (collectResources inst));

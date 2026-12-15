@@ -162,14 +162,14 @@ in
       exact == [ ]
       && says [ "[K5880]" "hostPath /var/lib/agent (read-write)" ] readOnly
       && says [
-        "includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:\n  hostPath /var/lib\n"
+        "lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:\n  hostPath /var/lib\n"
       ] readOnly
       && says [
         "Set:  instances.web.app.approve = { hostPath = [ \"/var/log\" { path = \"/var/lib/agent\"; write = true; } ]; };"
       ] readOnly
       && says [ "hostPath /var/log/pods (read-only)" ] partial
       && says [
-        "includes settings that this instance does not use or that do not need approval"
+        "lists settings that this instance does not use or that `cluster.podSecurity` already allows"
         "hostPath /var/lo"
       ] partial
       && says [
@@ -198,12 +198,12 @@ in
     (
       builtins.length extra == 1
       && says [
-        "`instances.web.app.approve` includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:\n  hostPID"
+        "`instances.web.app.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:\n  hostPID"
       ] extra
       && builtins.length allowed == 1
       && says [ "capabilities CHOWN" ] allowed
       && says [
-        "includes settings that this instance does not use or that do not need approval"
+        "lists settings that this instance does not use or that `cluster.podSecurity` already allows"
         "hostPID"
       ] both
       && says [ "Set:  instances.web.app.approve = { hostNetwork = true; };" ] both
@@ -274,7 +274,7 @@ in
       builtins.length found == 1
       && (builtins.head found).rule == "podSecurity.level"
       && says [
-        "breaks Pod Security level \"restricted\""
+        "violates Pod Security level \"restricted\""
         "set by cluster.podSecurity"
       ] found
     )
@@ -310,8 +310,8 @@ in
     (
       builtins.length found == 1
       && says [
-        "breaks Pod Security level \"restricted\""
-        "widened only by instances.web.app.approve"
+        "violates Pod Security level \"restricted\""
+        "relaxed only by instances.web.app.approve"
       ] found
     )
     || throw "own level: ${builtins.toJSON (messages found)}";
@@ -400,7 +400,7 @@ in
       failed { createdPods.privileged = true; } operator == [ ]
       && says [ "created pods:\n    privileged\n        the proxies program" ] wrongPlace
       && says [
-        "includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:\n  privileged"
+        "lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:\n  privileged"
       ] wrongPlace
       &&
         labelOf "web" [

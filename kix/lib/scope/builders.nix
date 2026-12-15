@@ -232,7 +232,7 @@ in
         else if !(builtins.isAttrs needs) then
           refuse "${subject}: `needs` must be an attribute set of reasons, got ${builtins.typeOf needs}. Kix rejected this resource." "Set `needs` to an attribute set mapping each pod setting to a reason, such as `needs = { hostPath = \"<reason>\"; };`."
         else if unknown != [ ] then
-          refuse "${subject} sets unknown key `needs.${builtins.head unknown}`, so Kix rejected this resource. Allowed keys are: ${builtins.concatStringsSep ", " allowed}." "Replace `needs.${builtins.head unknown}` with one of the allowed keys, or remove it."
+          refuse "${subject} sets unknown key `needs.${builtins.head unknown}`. Kix rejected this resource. Allowed keys for this resource: ${builtins.concatStringsSep ", " allowed}." "Use an allowed `needs` key, or remove `needs.${builtins.head unknown}`."
         else if badValues != [ ] then
           refuse "${subject}: `needs.${builtins.head badValues}` must be a non-empty reason string (or, for settings with values, a non-empty attribute set of non-empty reason strings). Kix rejected this resource." "Set `needs.${builtins.head badValues}` to a non-empty string explaining why the pods need this setting${lib.optionalString (builtins.elem (builtins.head badValues) podSecurity.keyedControls) ", or map each value to its reason with `{ \"<value>\" = \"<reason>\"; }`"}."
         else
@@ -341,7 +341,7 @@ in
         else
           fail {
             instance = builtBy;
-            message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets `needs.clusterAdmin`, but it neither binds `cluster-admin` nor grants every verb on every resource. Kix rejected this resource.";
+            message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets `needs.clusterAdmin`, but this resource does not bind `cluster-admin` or grant `*` on `apiGroups`, `resources`, and `verbs`. Kix rejected this resource.";
             fix = "Remove `needs.clusterAdmin`.";
           };
 

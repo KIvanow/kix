@@ -1799,11 +1799,11 @@ in
 
           # vCluster creates the tenants' pods in the instance's namespace,
           # where the host enforces its own Pod Security level on them.
-          tenantPods = scope.createdPods (
-            lib.optionalAttrs (config.podSecurity == "baseline") {
+          tenantPods = scope.createdPods {
+            needs = lib.optionalAttrs (config.podSecurity == "baseline") {
               runAsRoot = "vCluster syncs tenant pods into this host namespace, and config.podSecurity = \"baseline\" allows root pods while \"restricted\" requires non-root pods.";
-            }
-          );
+            };
+          };
 
           root = {
             resource = self.service;

@@ -656,7 +656,7 @@ in
         # The operator creates the proxies' pods from tailscale.com
         # resources, so Kix never renders them.
         proxyPods = scope.createdPods {
-          privileged = "Each Tailscale proxy pod has a privileged init container that enables IP forwarding on its node.";
+          needs.privileged = "Each Tailscale proxy pod has a privileged init container that enables IP forwarding on its node.";
         };
 
         root = {

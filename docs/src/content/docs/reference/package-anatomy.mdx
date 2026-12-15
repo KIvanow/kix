@@ -355,7 +355,7 @@ Packages document why a resource requires privileged settings so Kix can display
 
 - `needs = { <setting> = "<reason>"; }` on a workload builder (see [`needs`](/docs/reference/resources-and-out/#needs)), or `needs.clusterAdmin = "<reason>"` on a `ClusterRole` or `ClusterRoleBinding` built with `scope.mkClusterResource`;
 - `needs."<Kind>/<name>"` on `scope.helm.importChart` or `kix.helmChart` for Helm chart workloads (see [Helm and imports](/docs/reference/helm-and-imports/#needs));
-- [`scope.createdPods`](/docs/reference/resources-and-out/#scopecreatedpods) for pods that an operator creates at runtime and that Kix cannot inspect at build time (approved in `approve.createdPods`).
+- `needs` in [`scope.createdPods`](/docs/reference/resources-and-out/#scopecreatedpods) for pods without a pod template in the build, such as pods an operator creates at runtime or pods started with `kubectl` (approved in `approve.createdPods`). Pass `labels` on the same call so a `Service`, network policy, or `PodDisruptionBudget` can select those pods.
 
 `needs` reasons are optional; omitting one displays `(no reason given)` in the approval error.
 

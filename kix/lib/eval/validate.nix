@@ -1,14 +1,16 @@
 # Validate cross-resource references and selectors across a cluster's rendered
 # manifests.
 #
-# `crossResourceFailures { manifests, identityHashes, owners, externalNames }`
+# `crossResourceFailures { manifests, identityHashes, owners, externalNames, createdPods }`
 # returns a list of failures. A failure is `{ rule; message; fix ? ; id ? ; }`.
 # `rule` is the check's name in the registry of findings
 # (`rules/registry.nix`), and `fix` is set when the check knows what to change. `identityHashes` and `owners` align with
 # `manifests` and record the store hash used in `kix.run/depends-on` and the
 # `<namespace>/<instance>` owner of each resource. `externalNames` contains
 # `<namespace>/<name>` entries marked with `kix.untrackedRef` before string
-# context is stripped. Import markers (`PackageInstance` resources with
+# context is stripped. `createdPods` lists `{ ns; labels; }` for pods that
+# packages declare with `scope.createdPods`, which Kix does not render;
+# selectors may match them. Import markers (`PackageInstance` resources with
 # `kix.run/import-kind` and `kix.run/import-name`) satisfy reference and
 # selector lookups for the external resources they represent.
 #
@@ -68,6 +70,7 @@ rec {
       identityHashes,
       owners,
       externalNames ? { },
+      createdPods ? [ ],
     }:
     let
       resources = manifests;
@@ -198,24 +201,29 @@ rec {
         || externalNames ? "${ns}/${name}"
         || externalNames ? "cluster-scoped/${name}";
 
-      # Collect pod selectors declared on ServiceRef import markers
-      # (`kix.run/service-selector`) so Services, NetworkPolicies, and PDBs can
-      # match operator-managed pods.
-      refPodSelectors = builtins.concatMap (
-        r:
-        let
-          anns = r.metadata.annotations or { };
-        in
-        if r.kind == "PackageInstance" && anns ? ${kixKeys.serviceSelector} then
-          [
-            {
-              ns = r.metadata.namespace or "cluster-scoped";
-              labels = builtins.fromJSON anns.${kixKeys.serviceSelector};
-            }
-          ]
-        else
-          [ ]
-      ) resources;
+      # Collect pod labels that stand for pods Kix does not render, so
+      # Services, NetworkPolicies, and PDBs can select them: the selectors on
+      # ServiceRef import markers (`kix.run/service-selector`), and the labels
+      # packages declare with `scope.createdPods`.
+      refPodSelectors =
+        builtins.concatMap (
+          r:
+          let
+            anns = r.metadata.annotations or { };
+          in
+          if r.kind == "PackageInstance" && anns ? ${kixKeys.serviceSelector} then
+            [
+              {
+                ns = r.metadata.namespace or "cluster-scoped";
+                labels = builtins.fromJSON anns.${kixKeys.serviceSelector};
+              }
+            ]
+          else
+            [ ]
+        ) resources
+        # Pods declared with `scope.createdPods`, which operators or people
+        # create at runtime, match a selector the same way.
+        ++ createdPods;
       selectsRefPods =
         ns: selector: builtins.any (w: w.ns == ns && selectorMatches selector w.labels) refPodSelectors;
 
@@ -393,7 +401,7 @@ rec {
       # The fix line for a selector that matches no pod template.
       operandHint =
         ns:
-        "If an operator or controller creates these pods at runtime, set the ${operandOfAnnotation} annotation to \"<group>/<Kind>/<name>\". Name the custom resource or built-in workload in namespace '${ns}' that creates them, such as \"postgresql.cnpg.io/Cluster/db\" or \"apps/Deployment/runner\".";
+        "If nothing in the build creates these pods (for example, pods started with kubectl), declare their labels in a package in namespace '${ns}' with `scope.createdPods { labels = { ... }; }`.\nIf an operator or controller creates these pods at runtime, set the ${operandOfAnnotation} annotation to \"<group>/<Kind>/<name>\". Name the custom resource or built-in workload in namespace '${ns}' that creates them, such as \"postgresql.cnpg.io/Cluster/db\" or \"apps/Deployment/runner\".";
 
       systemComponentSelectors = [
         { "k8s-app" = "kube-dns"; }
@@ -526,7 +534,7 @@ rec {
             [
               {
                 message = "Service ${ns}/${svc.metadata.name} selector ${builtins.toJSON selector} matches no workload pod template in namespace '${ns}'.";
-                fix = "Update spec.selector to match the target workload's pod labels, or build the Service with kix.service.fromWorkload.";
+                fix = "Update spec.selector to match the target workload's pod labels, or build the Service with kix.service.fromWorkload.\n${operandHint ns}";
               }
             ]
       ) (builtins.filter (r: r.kind == "Service") resources);

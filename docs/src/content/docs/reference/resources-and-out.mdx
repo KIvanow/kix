@@ -176,19 +176,25 @@ Kix checks the rendered pod spec and all containers (`containers`, `initContaine
 
 ### `scope.createdPods`
 
-Some packages install an operator or controller that creates pods at runtime. Because Kix does not render those pod manifests, declare the privileged or host-access settings those runtime pods use with `scope.createdPods` in `build`:
+Use `scope.createdPods` in `build` to declare pods that run in the instance's namespace without a pod template in the build, such as pods an operator creates at runtime or pods started with `kubectl`:
 
 ```nix
-proxies = scope.createdPods (lib.optionalAttrs config.proxies.enable {
-  privileged = "operator 1.8 runs proxy pods that program the node's routing table";
-  capabilities.NET_ADMIN = "operator 1.8 proxy pods add routes";
-  hostPath."/dev/net/tun" = "operator 1.8 proxy pods open the TUN device";
-});
+proxies = scope.createdPods {
+  labels = { app = "proxy"; };
+  needs = lib.optionalAttrs config.proxies.enable {
+    privileged = "proxy pods program the node's routing table";
+    capabilities.NET_ADMIN = "proxy pods add routes";
+    hostPath."/dev/net/tun" = "proxy pods open the TUN device";
+  };
+};
 ```
 
-- Use the keys from the [`needs` table](#needs) above. Because Kix cannot inspect pods created at runtime, `capabilities`, `hostPath`, `hostPorts`, `seLinuxOptions`, `sysctls`, and `volumeTypes` require a non-empty attribute set mapping each value to a non-empty reason string (such as `hostPath."/dev/net/tun" = "<reason>"` or `hostPorts."8443" = "<reason>"`). Every other key takes a non-empty reason string.
-- The build fails if the argument is not an attribute set, uses an unknown key, gives an empty or non-string reason, or uses the wrong shape for a key (such as a string for `hostPath` or `{ }` for `capabilities`).
-- Assign the result to a named attribute of `build` (such as `proxies` above). Do not place it inside a list or under `root`, `meta`, `secrets`, or `crds`. `scope.createdPods { }` declares nothing, so passing an empty set when an option is disabled is valid. If `build` defines multiple `scope.createdPods` attributes, Kix merges them.
+Both keys are optional:
+
+- **`labels`**: Labels on those pods. A `Service`, `NetworkPolicy`, `CiliumNetworkPolicy`, or `PodDisruptionBudget` in the same namespace can select these labels and pass [selector validation](/docs/reference/validation-checks/) (checks 4, 12, and 14). Reference `self.<name>.out.labels` in selectors (for example, `podSelector.matchLabels = self.proxies.out.labels;`) so the labels stay in sync. Each label value must be a non-empty string. When a resource in the build (such as a custom resource) creates the pods, the selecting resource can instead set `kix.run/operand-of` to name that resource.
+- **`needs`**: Reasons for privileged or host-access settings those pods use, keyed by the [`needs` table](#needs) above. Because Kix cannot inspect pods outside the build, settings that take values (`capabilities`, `hostPath`, `hostPorts`, `seLinuxOptions`, `sysctls`, and `volumeTypes`) must be non-empty attribute sets mapping each value to a non-empty reason string (such as `hostPath."/dev/net/tun" = "<reason>"` or `hostPorts."8443" = "<reason>"`). Every other key takes a non-empty reason string. The cluster approves these settings in [`approve.createdPods`](/docs/reference/instances-and-composition/#approve).
+- Kix fails the build if you pass anything other than an attribute set with optional `labels` and `needs`, set an empty or non-string label value, use an unknown `needs` key, give an empty or non-string reason, or pass the wrong type for a `needs` key (such as a string for `hostPath` or `{ }` for `capabilities`).
+- Assign the result to a named attribute of `build` (such as `proxies` above). Do not place it inside a list or under `root`, `meta`, `secrets`, or `crds`. `scope.createdPods { }` declares nothing, so passing empty `needs` when an option is disabled is valid. If `build` defines multiple `scope.createdPods` attributes, Kix merges their `needs` and checks selectors against each attribute's `labels` separately.
 
 ### `ownership.cede`, `factBehavior`, and custom resource `readiness`
 

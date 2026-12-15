@@ -1236,6 +1236,13 @@ in
               identityHashes = map (r: if r ? outPath then k8s.extractStoreHash r.outPath else null) allResources;
               owners = map (r: resourceOwners.${outPathKey r} or null) allResources;
               externalNames = externalRefNames;
+              createdPods = builtins.concatMap (
+                inst:
+                map (labels: {
+                  ns = inst._meta.namespaceName;
+                  inherit labels;
+                }) (inst._createdPodLabels or [ ])
+              ) allInstancesList;
             }
           );
 

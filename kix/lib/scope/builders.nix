@@ -238,13 +238,17 @@ in
         else
           needs;
 
-      # Return the marker `scope.createdPods` puts in a package's build: the
-      # controls that pods the instance creates at runtime use, such as an
-      # operator's pods, with a reason for each. Kix cannot read these pods,
+      # Return the marker `scope.createdPods` puts in a package's build for
+      # pods that run in the instance's namespace but that Kix never renders:
+      # pods an operator creates, or pods people start by hand. `labels` are
+      # labels those pods carry. A Service, network policy, or
+      # PodDisruptionBudget in the namespace may select them, and the marker's
+      # `out.labels` gives them to that selector. `needs` gives a reason for
+      # each pod security control the pods use. Kix cannot read these pods,
       # so a control with values (a capability, a host path, a host port, a
       # volume type) names each value.
       createdPods =
-        reasons:
+        args:
         let
           keyed = podSecurity.keyedControls;
           isReason = v: builtins.isString v && v != "";
@@ -255,12 +259,27 @@ in
               message = "scope.createdPods: ${message} Kix stopped the build.";
               inherit fix;
             };
-          names = if builtins.isAttrs reasons then builtins.attrNames reasons else [ ];
+          topKeys = if builtins.isAttrs args then builtins.attrNames args else [ ];
+          strayTop = builtins.filter (
+            k:
+            !(builtins.elem k [
+              "labels"
+              "needs"
+            ])
+          ) topKeys;
+          labels = args.labels or { };
+          needs = args.needs or { };
+          badLabels =
+            if builtins.isAttrs labels then
+              builtins.filter (k: !(isReason labels.${k})) (builtins.attrNames labels)
+            else
+              [ ];
+          names = if builtins.isAttrs needs then builtins.attrNames needs else [ ];
           unknown = builtins.filter (k: !(builtins.elem k podSecurity.controls)) names;
           wrong = builtins.filter (
             k:
             let
-              v = reasons.${k};
+              v = needs.${k};
             in
             if builtins.elem k keyed then
               !(builtins.isAttrs v && v != { } && builtins.all isReason (builtins.attrValues v))
@@ -270,7 +289,7 @@ in
           example =
             k:
             if builtins.elem k keyed then
-              "`${k}.\"<${
+              "`needs.${k}.\"<${
                 if k == "hostPath" then
                   "path"
                 else if k == "hostPorts" then
@@ -279,18 +298,32 @@ in
                   "value"
               }>\" = \"<reason>\";`"
             else
-              "`${k} = \"<reason>\";`";
+              "`needs.${k} = \"<reason>\";`";
         in
-        if !(builtins.isAttrs reasons) then
-          refuse "expected an attribute set of reasons for runtime-created pods, got ${builtins.typeOf reasons}." "Pass an attribute set such as `{ privileged = \"<reason>\"; }`, or `{ }`."
+        if !(builtins.isAttrs args) then
+          refuse "argument must be an attribute set, got ${builtins.typeOf args}." "Pass an attribute set with `labels`, `needs`, or both, such as `{ labels = { app = \"runner\"; }; }` or `{ needs.privileged = \"<reason>\"; }`."
+        else if strayTop != [ ] then
+          refuse "unknown key `${builtins.head strayTop}`. Allowed keys are `labels` and `needs`." (
+            if builtins.elem (builtins.head strayTop) podSecurity.controls then
+              "Move `${builtins.head strayTop}` under `needs`: `needs.${builtins.head strayTop} = ...;`."
+            else
+              "Remove `${builtins.head strayTop}`, or put pod labels under `labels` and pod security reasons under `needs`."
+          )
+        else if !(builtins.isAttrs labels) then
+          refuse "`labels` must be an attribute set of non-empty strings, got ${builtins.typeOf labels}." "Set `labels` to an attribute set of pod labels, such as `{ app = \"runner\"; }`, or omit `labels`."
+        else if badLabels != [ ] then
+          refuse "`labels.${builtins.head badLabels}` must be a non-empty string." "Set `labels.${builtins.head badLabels}` to a non-empty string, or remove it."
+        else if !(builtins.isAttrs needs) then
+          refuse "`needs` must be an attribute set of reasons, got ${builtins.typeOf needs}." "Set `needs` to an attribute set such as `{ privileged = \"<reason>\"; }`, or omit `needs`."
         else if unknown != [ ] then
-          refuse "unknown key `${builtins.head unknown}`. Allowed keys are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Replace `${builtins.head unknown}` with one of the allowed keys, or remove it."
+          refuse "unknown key `needs.${builtins.head unknown}`. Allowed keys in `needs`: ${builtins.concatStringsSep ", " podSecurity.controls}." "Replace `needs.${builtins.head unknown}` with one of the allowed keys, or remove it."
         else if wrong != [ ] then
-          refuse "invalid value for `${builtins.head wrong}`. Because Kix cannot inspect pods created at runtime, ${builtins.concatStringsSep ", " (map (k: "`${k}`") keyed)} must be non-empty attribute sets mapping each value to a non-empty reason string; other keys must be non-empty reason strings." "Write ${example (builtins.head wrong)} with a non-empty reason."
+          refuse "invalid value for `needs.${builtins.head wrong}`. Settings that take values (${builtins.concatStringsSep ", " (map (k: "`${k}`") keyed)}) must map at least one value to a non-empty reason string, because Kix cannot inspect pods outside the build. Every other key takes a non-empty reason string." "Write ${example (builtins.head wrong)} with a non-empty reason, or remove the entry."
         else
           {
             _type = "kix-created-pods";
-            needs = reasons;
+            inherit needs labels;
+            out = { inherit labels; };
           };
 
       # Return null, or fail when `needs` gives a reason for a control that

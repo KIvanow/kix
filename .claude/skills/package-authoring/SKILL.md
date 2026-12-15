@@ -606,11 +606,20 @@ agent = scope.mkDaemonSet {
   when chart values can disable the workload. If you replace a chart workload
   with `replaceResource`, remove its key from `importChart` and set `needs` on
   the replacement's builder call.
-- When an operator or controller creates pods at runtime, assign
-  `scope.createdPods { ... }` to a named attribute in `build`. Because Kix
-  cannot inspect runtime pods, `capabilities`, `hostPath`, `hostPorts`,
-  `seLinuxOptions`, `sysctls`, and `volumeTypes` must map each value to a reason
-  string. The cluster approves these in `approve.createdPods`.
+- For pods without a pod template in the build (pods an operator creates at
+  runtime, or pods started with `kubectl`), assign
+  `scope.createdPods { labels = { ... }; needs = { ... }; }` to a named
+  attribute in `build` (both keys are optional).
+  - Set `needs` for privileged or host-access settings those pods use; the
+    cluster approves them in `approve.createdPods`. Because Kix cannot inspect
+    pods outside the build, `capabilities`, `hostPath`, `hostPorts`,
+    `seLinuxOptions`, `sysctls`, and `volumeTypes` in `needs` must map each
+    value to a reason string.
+  - Set `labels` when nothing in the build creates the pods and a `Service`,
+    network policy, or `PodDisruptionBudget` in the namespace selects them
+    (pass `self.<name>.out.labels` as the selector). When a resource in the
+    build creates the pods, use `kix.run/operand-of` (or `kix.operandPolicy`)
+    on the selecting resource instead of `labels`.
 - For a `ClusterRoleBinding` to `cluster-admin`, or a `ClusterRole` that grants
   every verb on every resource in every API group, pass
   `needs.clusterAdmin = "<reason>"` to `scope.mkClusterResource`. Prefer

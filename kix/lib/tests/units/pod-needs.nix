@@ -349,8 +349,10 @@ in
               };
             };
             proxies = scope.createdPods {
-              privileged = "the operator's proxies program the node's routing table";
-              capabilities.NET_ADMIN = "the proxies add routes";
+              needs = {
+                privileged = "the operator's proxies program the node's routing table";
+                capabilities.NET_ADMIN = "the proxies add routes";
+              };
             };
             root = self.agent;
           };
@@ -401,10 +403,26 @@ in
                 };
               };
             };
-            proxies = scope.createdPods reasons;
+            proxies = scope.createdPods { needs = reasons; };
             root = self.agent;
           };
       };
+      # Refuse a call whose own shape is wrong, before `needs`.
+      refusedArgs =
+        args:
+        refused {
+          build =
+            { self, scope, ... }:
+            {
+              agent = scope.mkResource {
+                apiVersion = "v1";
+                kind = "ConfigMap";
+                name = "agent";
+              };
+              proxies = scope.createdPods args;
+              root = self.agent;
+            };
+        };
     in
     (
       refused (with' {
@@ -428,6 +446,10 @@ in
       })
       && builds (with' { })
     )
+    && refusedArgs { privileged = "the old form, without `needs`"; }
+    && refusedArgs { labels.app = ""; }
+    && refusedArgs { labels = [ "app" ]; }
+    && refusedArgs [ ]
     || throw "a wrong `scope.createdPods` was accepted, or a correct one refused";
 
   # A chart's workloads take reasons keyed by `<Kind>/<name>`, and get the

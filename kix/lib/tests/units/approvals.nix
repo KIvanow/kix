@@ -391,7 +391,7 @@ in
       operator = podPackage {
         spec = { };
         extraParts = scope: {
-          proxies = scope.createdPods { privileged = "the proxies program the node's routing table"; };
+          proxies = scope.createdPods { needs.privileged = "the proxies program the node's routing table"; };
         };
       };
       wrongPlace = failed { privileged = true; } operator;

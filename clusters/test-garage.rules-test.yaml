@@ -65,8 +65,8 @@ tests:
               namespace: "storage"
               service: "garage-admin"
             exp_annotations:
-              description: "No pod of Garage storage/garage has reported cluster metrics on its admin port for 5 minutes, so every pod may be down. Run `kubectl get pods -n storage` and check the `garage` container logs."
-              summary: "Garage reports no cluster metrics."
+              description: "No pod in Garage instance storage/garage has reported cluster metrics on its admin port for 5 minutes, so all pods may be down. Run `kubectl get pods -n storage` and check the `garage` container logs."
+              summary: "No Garage pods are reporting cluster metrics."
   # garage-2 is down from minute 5, so the others report the cluster
   # unhealthy but available.
   - interval: 1m
@@ -87,7 +87,7 @@ tests:
               namespace: "storage"
               service: "garage-admin"
             exp_annotations:
-              description: "A pod of Garage storage/garage has reported a storage node of the layout disconnected for 15 minutes. One more lost node stops reads and writes. Check the pods, and run `garage status` in a running pod; a node replaced with a new ID needs the layout Job run again."
+              description: "Garage instance storage/garage has had a layout storage node disconnected for 15 minutes. Losing another node will stop S3 reads and writes. Check pod status and run `garage status` in a running Garage pod; if a pod returned with an empty metadata volume and a new node ID, delete the layout Job and run `kix deploy` again."
               summary: "A Garage storage node is disconnected."
       - eval_time: 25m
         alertname: GarageUnavailable
@@ -109,8 +109,8 @@ tests:
               namespace: "storage"
               service: "garage-admin"
             exp_annotations:
-              description: "A pod of Garage storage/garage reports partitions without a quorum of connected nodes, so reads and writes to them fail. Check which pods are down with `garage status` in a running pod."
-              summary: "Garage partitions have no quorum."
+              description: "Garage instance storage/garage lacks a quorum of connected storage nodes for one or more partitions, so S3 reads and writes to those partitions are failing. Run `garage status` in a running Garage pod to see which pods are down."
+              summary: "Garage lost quorum on one or more data partitions."
   # garage-1 holds 3 blocks it cannot copy from minute 5. On garage-0 the
   # errors clear within the hour, which fires nothing.
   - interval: 1m
@@ -131,5 +131,5 @@ tests:
               namespace: "storage"
               service: "garage-admin"
             exp_annotations:
-              description: "A pod of Garage storage/garage has failed to copy 3 blocks from the other pods for an hour, which upstream says means data is likely lost. Run `garage block list-errors` in that pod."
-              summary: "Garage cannot copy blocks between pods."
+              description: "At least one pod in Garage instance storage/garage has failed to copy 3 data blocks from peer pods for 1 hour, which indicates that data is likely lost. Run `garage block list-errors` in each Garage pod to inspect the failing blocks."
+              summary: "Garage cannot copy data blocks between pods."

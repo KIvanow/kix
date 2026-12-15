@@ -17,17 +17,17 @@ let
   fields = {
     url = {
       required = true;
-      shape = "the S3 endpoint, http:// or https:// then host[:port], with no path";
+      shape = "an http:// or https:// S3 endpoint URL with no path (http://host[:port] or https://host[:port])";
       test = v: builtins.isString v && builtins.match "https?://[^/]+" v != null;
     };
     bucket = {
       required = true;
-      shape = "the bucket name";
+      shape = "a non-empty bucket name string";
       test = isNonEmptyString;
     };
     region = {
       required = true;
-      shape = "the region the store signs requests for, such as us-east-1";
+      shape = "a non-empty S3 region string, such as us-east-1";
       test = isNonEmptyString;
     };
     # Path-style addressing puts the bucket in the path (`<url>/<bucket>`).
@@ -35,7 +35,7 @@ let
     # `<bucket>.<host>`, so it needs path style.
     pathStyle = {
       required = false;
-      shape = "true when clients must put the bucket in the path instead of the host name";
+      shape = "true or false for whether clients must put the bucket name in the URL path (<url>/<bucket>) instead of the hostname";
       test = builtins.isBool;
     };
     credentials = credentialsField {
@@ -49,6 +49,6 @@ in
 mkContract {
   name = "S3 bucket";
   alias = "s3Bucket";
-  remedyNoun = "bucket";
+  remedyNoun = "S3 bucket";
   inherit fields;
 }

@@ -315,17 +315,17 @@ When the external identity provider has a single issuer URL, declare a `kix.mkIm
 
 ## S3 bucket (`kix.contracts.experimental.s3Bucket`)
 
-`kix.contracts.experimental.s3Bucket` (`kix/contracts/experimental/s3Bucket.nix`) defines the contract for one bucket on an S3-compatible store and a key that may use it, taken as the `s3Bucket` dependency. `garage-bucket` provides it; a bucket on another store is a `kix.mkImport` with the same fields and `credentials = ref.<namespace>.<secret>`.
+`kix.contracts.experimental.s3Bucket` (`kix/contracts/experimental/s3Bucket.nix`) defines the contract for an S3-compatible bucket and access key, taken as the `s3Bucket` dependency. `garage-bucket` provides it in-cluster. To connect an external bucket, declare a `kix.mkImport` in the consumer's namespace with `scope = "namespace"` and `credentials = ref.<namespace>.<secret>`.
 
 ### `s3Bucket` fields
 
 | Field | Required | Type / shape | Description |
 | --- | --- | --- | --- |
-| `url` | Yes | `str` (`https?://host[:port]`) | The S3 endpoint, with no path. |
-| `bucket` | Yes | `str` | The bucket name. |
-| `region` | Yes | `str` | The region the store signs requests for. |
-| `credentials` | Yes | secret | A secret with the keys `accessKeyId` and `secretAccessKey`, in the consumer's namespace. |
-| `pathStyle` | No | `bool` | `true` when clients must put the bucket in the path (`<url>/<bucket>`) instead of the host name. |
+| `url` | Yes | `str` (`https?://host[:port]`) | S3 endpoint base URL with no path (such as `"https://s3.example.com"`). |
+| `bucket` | Yes | `str` | Bucket name. |
+| `region` | Yes | `str` | S3 signing region (such as `"us-east-1"`, or `"garage"` on `garage-bucket`). |
+| `credentials` | Yes | secret (`accessKeyId`, `secretAccessKey`) | Secret or secret instance in the consumer's namespace exposing `out.keyRef "accessKeyId"` and `out.keyRef "secretAccessKey"`. |
+| `pathStyle` | No (required on provider `check`) | `bool` | `true` when clients must put the bucket name in the URL path (`<url>/<bucket>`) instead of the hostname (`<bucket>.<host>`). |
 
 ---
 

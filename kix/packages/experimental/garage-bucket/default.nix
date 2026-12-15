@@ -124,7 +124,7 @@ let
 in
 {
   meta = {
-    description = "A bucket and an access key on a Garage object store, the key in the consumer's namespace";
+    description = "S3 bucket and access key on a Garage object store, using a Secret in this namespace";
     owner = "platform";
     lifecycle = "stateful";
     scope = "namespace";
@@ -136,24 +136,24 @@ in
       type = bucketName;
       default = "${scope.namespaceName}-${name}";
       defaultText = lib.literalExpression ''"<namespace>-<instance>"'';
-      description = "Name of the bucket. Several instances may name one bucket; give write access to one of them. Defaults to the namespace and the instance name, joined by a dash.";
+      description = "Name of the S3 bucket to create (3 to 63 lowercase letters, digits, dots, or hyphens, starting and ending with a letter or digit). Defaults to `<namespace>-<instance>`. Multiple `garage-bucket` instances can share a `bucket` name, such as one writer and one or more read-only instances (`permissions.write = false`); give write access to only one instance so their setup Jobs do not overwrite each other's lifecycle rules.";
     };
 
     permissions = {
       read = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "The key may list and read objects.";
+        description = "Allow the access key to list and read objects in the bucket.";
       };
       write = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "The key may write and delete objects.";
+        description = "Allow the access key to write and delete objects in the bucket.";
       };
       owner = lib.mkOption {
         type = lib.types.bool;
         default = false;
-        description = "The key may change the bucket's settings through S3: its lifecycle rules, CORS rules, and website settings, and delete it. The Job replaces the lifecycle rules each run.";
+        description = "Allow the access key to delete the bucket and change its settings (lifecycle rules, CORS rules, and website settings) through the S3 API. When `permissions.write` is `true`, the bucket setup Job overwrites any S3-configured lifecycle rules whenever it runs.";
       };
     };
 
@@ -162,19 +162,19 @@ in
         type = days;
         default = null;
         example = 7;
-        description = "Delete each object this many days after it was last written. Null keeps objects.";
+        description = "Permanently delete objects this many days after they were last written. `null` disables automatic expiry. Requires `permissions.write = true`.";
       };
       abortIncompleteUploadsAfterDays = lib.mkOption {
         type = days;
         default = null;
         example = 1;
-        description = "Drop multipart uploads that have not finished this many days after they started, with the parts already sent. Null keeps them.";
+        description = "Abort unfinished multipart uploads and delete their uploaded parts this many days after the upload started. `null` leaves unfinished uploads in place. Requires `permissions.write = true`.";
       };
     };
 
     image = kix.options.image {
       inherit (kix.healthCheck.runtimes.python.image) repository tag digest;
-      description = "Python image of the Job that sets up the bucket.";
+      description = "Python container image for the Job that creates and configures the bucket.";
     };
   };
 
@@ -188,8 +188,8 @@ in
             config.lifecycle.expireAfterDays == null && config.lifecycle.abortIncompleteUploadsAfterDays == null
           );
         option = "lifecycle";
-        message = "`lifecycle` is set on an instance whose key may not write (`permissions.write = false`). The bucket's lifecycle rules belong to the instance that writes it, and the Job of a read-only instance leaves them alone.";
-        fix = "Set `lifecycle` on the instance that writes the bucket, and remove it here.";
+        message = "`lifecycle` is set while `permissions.write` is `false`. Read-only `garage-bucket` instances do not update bucket lifecycle rules, so Kix cannot apply `lifecycle` on this instance.";
+        fix = "Move `lifecycle` to the `garage-bucket` instance that writes to this bucket and remove `lifecycle` here, or set `permissions.write = true` if this instance should write to the bucket.";
       }
     ];
 

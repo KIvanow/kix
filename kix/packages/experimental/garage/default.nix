@@ -327,14 +327,14 @@ in
 {
   meta = {
     version = release;
-    description = "Garage S3-compatible object store, replicated across pods";
+    description = "Garage S3-compatible object store, replicated across three pods by default";
     owner = "platform";
     lifecycle = "stateful";
     defaultAliases = [ "garage" ];
     conflictsWith = [
       {
         key = "cluster:garage";
-        reason = "Each instance renders the cluster-wide GarageNode definition (garagenodes.deuxfleurs.fr) that its pods use to find each other.";
+        reason = "Each `garage` instance creates the cluster-wide `garagenodes.deuxfleurs.fr` CustomResourceDefinition for pod discovery, so two instances cannot share a cluster.";
       }
     ];
   };
@@ -345,8 +345,8 @@ in
       {
         assertion = config.replicas != 2;
         option = "replicas";
-        message = "`replicas` is 2. Garage replicates each object on 3 pods once it has 3 or more, and with 2 pods and `replication_factor = 2` a write needs both, so losing either pod stops writes.";
-        fix = "Set `replicas` to 1, or to 3 or more.";
+        message = "`replicas` is set to 2, which this package does not allow. In a two-pod Garage cluster, every write requires both pods, so losing either pod stops writes instead of adding fault tolerance.";
+        fix = "Set `replicas` to 1 (single pod, no replication) or to 3 or more (three-way replication, tolerates one pod down).";
       }
     ];
 
@@ -363,7 +363,7 @@ in
       # Not from the availability level: the replication factor follows the
       # count, and Garage refuses to start when it changes under data.
       default = 3;
-      description = "Garage pods, 3 at every availability level. One runs with `replication_factor = 1`; 3 or more run with `replication_factor = 3`. 2 is refused. Changing between 1 and 3 or more on an instance that holds data stops it from starting (see the package's Limits).";
+      description = "Number of Garage pods (defaults to `3` at every availability level). `1` runs a single pod without replication (`replication_factor = 1`); `3` or more store three copies of each object (`replication_factor = 3`); `2` is not allowed. Scale down by at most one pod per deploy. Do not switch an instance with existing data between `1` and `3` or more: Garage refuses to start if `replication_factor` changes on existing metadata, so copy buckets to a new instance instead.";
     };
 
     storage =
@@ -372,12 +372,12 @@ in
           size = lib.mkOption {
             type = kix.types.quantity;
             default = size;
-            description = "Size of each pod's ${what} volume claim. Kubernetes does not resize a StatefulSet's volume claims in place, so a new size reaches new pods only.";
+            description = "Requested size for each pod's ${what} PersistentVolumeClaim. Kubernetes does not resize existing StatefulSet PersistentVolumeClaims in place, so changing this value affects only newly created claims.";
           };
           storageClassName = lib.mkOption {
             type = lib.types.nullOr lib.types.str;
             default = null;
-            description = "StorageClass of each pod's ${what} volume. When null, the `storageClasses` dependency's class if there is one, else the cluster's default class.";
+            description = "StorageClass name for each pod's ${what} volume. When `null`, uses the class from the `storageClasses` dependency if bound, or the cluster's default StorageClass otherwise.";
           };
         };
       in
@@ -388,7 +388,7 @@ in
           size = lib.mkOption {
             type = kix.types.quantity;
             default = "10Gi";
-            description = "Size of each pod's data volume claim, and the capacity the layout Job gives each pod. Kubernetes does not resize a StatefulSet's volume claims in place, so a new size reaches new pods only, while the layout takes it for every pod.";
+            description = "Requested size for each pod's data PersistentVolumeClaim, and the storage capacity assigned to each pod in the Garage cluster layout. Kubernetes does not resize existing StatefulSet PersistentVolumeClaims in place, so changing this value updates the layout capacity for every pod while leaving existing volume claims at their old size.";
           };
         };
       };
@@ -400,11 +400,11 @@ in
         block_size = "10M";
         compression_level = 2;
       };
-      description = "garage.toml keys merged over the package's own. Null removes a key, such as `metadata_auto_snapshot_interval = null`. Refused: metadata_dir, data_dir, replication_factor, replication_mode, rpc_bind_addr, rpc_secret, rpc_secret_file, kubernetes_discovery, s3_api.api_bind_addr, and admin.api_bind_addr, admin_token, admin_token_file, metrics_token, metrics_token_file, and metrics_require_token.";
+      description = "Extra `garage.toml` settings merged over the package defaults. Set a key to `null` to remove a default (such as `metadata_auto_snapshot_interval = null`). Cannot override keys managed by this package: `metadata_dir`, `data_dir`, `replication_factor`, `replication_mode`, `rpc_bind_addr`, `rpc_secret`, `rpc_secret_file`, `kubernetes_discovery`, `s3_api.api_bind_addr`, `admin.api_bind_addr`, `admin.admin_token`, `admin.admin_token_file`, `admin.metrics_token`, `admin.metrics_token_file`, and `admin.metrics_require_token` (or remove `s3_api.s3_region`).";
     };
 
     env = kix.options.env // {
-      description = "Extra environment variables for the `garage` container. Refused: GARAGE_CONFIG_FILE, GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN, GARAGE_METRICS_TOKEN, and their _FILE forms.";
+      description = "Extra environment variables for the `garage` container. Cannot set variables managed or reserved by this package: `GARAGE_CONFIG_FILE`, `GARAGE_RPC_SECRET`, `GARAGE_RPC_SECRET_FILE`, `GARAGE_ADMIN_TOKEN`, `GARAGE_ADMIN_TOKEN_FILE`, `GARAGE_METRICS_TOKEN`, and `GARAGE_METRICS_TOKEN_FILE`.";
     };
 
     # Garage buffers up to block_ram_buffer_max (256MiB by default,
@@ -422,7 +422,7 @@ in
 
     layoutJob.image = kix.options.image {
       inherit (kix.healthCheck.runtimes.python.image) repository tag digest;
-      description = "Python image of the Job that assigns the cluster layout.";
+      description = "Python container image for the Job that assigns the Garage cluster layout.";
     };
 
     metrics = kix.options.monitor;
@@ -493,8 +493,8 @@ in
         region =
           settings.s3_api.s3_region or (scope.fail {
             option = "settings.s3_api.s3_region";
-            message = "settings removes s3_api.s3_region, which Garage requires and consumers read as the bucket's region.";
-            fix = "Set settings.s3_api.s3_region to a region name, or remove it from settings.";
+            message = "`settings.s3_api.s3_region` is `null`, which removes the S3 region from `garage.toml`. Garage requires `s3_region` to start and applications need it to sign S3 requests, so Kix cannot build the Garage configuration.";
+            fix = "Set `settings.s3_api.s3_region` to a region name (such as `\"eu-west-1\"`), or remove `s3_api.s3_region` from `settings` to use the default (`\"garage\"`).";
           });
 
         garageEnv = kix.mkEnvVars (
@@ -503,7 +503,7 @@ in
             owned = [
               {
                 vars.GARAGE_CONFIG_FILE = "${configDir}/garage.toml";
-                from = "the ConfigMap the package renders";
+                from = "the `garage.toml` ConfigMap built from `settings` (set `garage.toml` keys in `settings` instead)";
               }
               {
                 vars.GARAGE_RPC_SECRET = rpc.out.keyRef "secret";
@@ -520,7 +520,7 @@ in
                   "GARAGE_METRICS_TOKEN"
                   "GARAGE_METRICS_TOKEN_FILE"
                 ];
-                reason = "the ServiceMonitor scrapes /metrics without a token";
+                reason = "this package serves `/metrics` without a bearer token so its ServiceMonitor can scrape metrics, and restricts access to the admin Service with network policy.";
               }
             ];
           } config.env
@@ -910,29 +910,29 @@ in
             expr = "absent(cluster_healthy{${sel}})";
             "for" = "5m";
             severity = "critical";
-            summary = "Garage reports no cluster metrics.";
-            description = "No pod of Garage ${instance} has reported cluster metrics on its admin port for 5 minutes, so every pod may be down. Run `kubectl get pods -n ${scope.namespaceName}` and check the `garage` container logs.";
+            summary = "No Garage pods are reporting cluster metrics.";
+            description = "No pod in Garage instance ${instance} has reported cluster metrics on its admin port for 5 minutes, so all pods may be down. Run `kubectl get pods -n ${scope.namespaceName}` and check the `garage` container logs.";
           };
           GarageUnavailable = {
             expr = "min by (${by}) (cluster_available{${sel}}) == 0";
             "for" = "5m";
             severity = "critical";
-            summary = "Garage partitions have no quorum.";
-            description = "A pod of Garage ${instance} reports partitions without a quorum of connected nodes, so reads and writes to them fail. Check which pods are down with `garage status` in a running pod.";
+            summary = "Garage lost quorum on one or more data partitions.";
+            description = "Garage instance ${instance} lacks a quorum of connected storage nodes for one or more partitions, so S3 reads and writes to those partitions are failing. Run `garage status` in a running Garage pod to see which pods are down.";
           };
           GarageNodeDisconnected = {
             expr = "min by (${by}) (cluster_healthy{${sel}}) == 0";
             "for" = "15m";
             severity = "warning";
             summary = "A Garage storage node is disconnected.";
-            description = "A pod of Garage ${instance} has reported a storage node of the layout disconnected for 15 minutes. One more lost node stops reads and writes. Check the pods, and run `garage status` in a running pod; a node replaced with a new ID needs the layout Job run again.";
+            description = "Garage instance ${instance} has had a layout storage node disconnected for 15 minutes. Losing another node will stop S3 reads and writes. Check pod status and run `garage status` in a running Garage pod; if a pod returned with an empty metadata volume and a new node ID, delete the layout Job and run `kix deploy` again.";
           };
           GarageResyncErrors = {
             expr = "max by (${by}) (block_resync_errored_blocks{${sel}}) > 0";
             "for" = "1h";
             severity = "critical";
-            summary = "Garage cannot copy blocks between pods.";
-            description = "A pod of Garage ${instance} has failed to copy {{ $value }} blocks from the other pods for an hour, which upstream says means data is likely lost. Run `garage block list-errors` in that pod.";
+            summary = "Garage cannot copy data blocks between pods.";
+            description = "At least one pod in Garage instance ${instance} has failed to copy {{ $value }} data blocks from peer pods for 1 hour, which indicates that data is likely lost. Run `garage block list-errors` in each Garage pod to inspect the failing blocks.";
           };
         };
       } args

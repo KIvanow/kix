@@ -50,12 +50,6 @@ in
     inherit (vectorAgent) version k8s;
     description = "Pod logs into Loki, shipped by a Vector agent on every node";
     owner = "platform";
-    # The kubelet writes pod logs as root with mode 0640, so the agent reads
-    # them as uid 0, with no capabilities and a read-only root filesystem.
-    unsafe = [ "run-as-root" ];
-    # hostPath volumes (the node's /var/log and the read positions), which
-    # the baseline Pod Security level forbids.
-    podSecurity = "privileged";
   };
 
   options = vectorAgent.options // {

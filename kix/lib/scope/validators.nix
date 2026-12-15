@@ -64,8 +64,6 @@ in
       packageId ? null,
       capabilities,
       roleStatus ? (_: "unknown"),
-      # Validated unsafe grants from peeked package meta (kix/lib/unsafe.nix).
-      unsafeGrants ? [ ],
     }:
     let
       # Fail with `e`, naming this instance.
@@ -292,24 +290,6 @@ in
           failHere (withId {
             message = "${kind} name '${name}' is not valid. It must be ${rule.desc}.${hint}";
           })
-        else
-          null;
-
-      # Reject PersistentVolumeClaims built directly by a package unless the
-      # package declares `meta.unsafe = [ "raw-pvc" ]`. Packages should request
-      # storage through dependency injection instead.
-      checkRawPvc =
-        args:
-        if (args.kind or "") == "PersistentVolumeClaim" && !(builtins.elem "raw-pvc" unsafeGrants) then
-          failHere {
-            message = "PersistentVolumeClaim '${args.name or "unknown"}' is built directly by this package.";
-            fix =
-              "Declare a `storage` dependency and mount it with "
-              + "`kix.mount.pvc storage { mountPath = ...; }`, and add a "
-              + "`persistent-volume-claim` instance in the cluster definition. Packages that must author "
-              + "claims themselves, such as Helm charts with persistence, must declare "
-              + "`meta.unsafe = [ \"raw-pvc\" ]`. The scorecard will report this exception.";
-          }
         else
           null;
 

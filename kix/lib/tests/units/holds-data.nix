@@ -24,13 +24,13 @@ let
       gadget ? { },
       widget ? { },
       lifecycle ? null,
-      unsafe ? [ ],
+      # The part the package's root names. A claim builds only as the root.
+      rootPart ? "gadgetCrd",
       extraParts ? _: { },
     }:
     {
       meta = {
         version = "test";
-        inherit unsafe;
       }
       // lib.optionalAttrs (lifecycle != null) { inherit lifecycle; };
       build =
@@ -75,7 +75,7 @@ let
           );
           gadgetCr = scope.mkCR self.gadgetCrd { name = "g"; };
           widgetCr = scope.mkCR self.widgetCrd { name = "w"; };
-          root = self.gadgetCrd;
+          root = self.${rootPart};
         }
         // extraParts scope;
     };
@@ -116,7 +116,7 @@ in
         k8s.holdsDataOf null { inherit apiVersion kind spec; };
       pvcCluster = build (gadgetsPackage {
         inherit (declared) gadget widget;
-        unsafe = [ "raw-pvc" ];
+        rootPart = "claim";
         extraParts = scope: {
           claim = scope.mkResource {
             apiVersion = "v1";

@@ -163,7 +163,6 @@ in
       "security"
       "cis-benchmark"
     ];
-    grant = "run-as-root";
     appliesTo = { resource, ... }: isWorkload resource;
     check =
       { resource, ... }:
@@ -176,28 +175,6 @@ in
         message =
           "container '${c.name or "unnamed"}' may run as root: neither it nor the pod "
           + "sets securityContext.runAsNonRoot, and no non-zero runAsUser resolves for it";
-      }) failing;
-  };
-
-  noPrivileged = {
-    description = "No containers may run in privileged mode";
-    level = "manifest";
-    severity = "error";
-    tags = [
-      "security"
-      "cis-benchmark"
-    ];
-    grant = "privileged";
-    appliesTo = { resource, ... }: isWorkload resource;
-    check =
-      { resource, ... }:
-      let
-        containers = getContainers resource;
-        failing = builtins.filter (c: c.securityContext.privileged or false) containers;
-      in
-      map (c: {
-        container = c.name or null;
-        message = "container '${c.name or "unnamed"}' runs in privileged mode";
       }) failing;
   };
 
@@ -217,84 +194,6 @@ in
         container = c.name or null;
         message = "container '${c.name or "unnamed"}' does not set readOnlyRootFilesystem";
       }) failing;
-  };
-
-  noHostNetwork = {
-    description = "Pods must not use host networking";
-    level = "manifest";
-    severity = "error";
-    tags = [
-      "security"
-      "cis-benchmark"
-    ];
-    grant = "host-network";
-    appliesTo = { resource, ... }: isWorkload resource;
-    check =
-      { resource, ... }:
-      let
-        podSpec = getPodSpec resource;
-        violations = lib.concatLists [
-          (lib.optional (podSpec.hostNetwork or false) { message = "pod uses hostNetwork"; })
-          (lib.optional (podSpec.hostPID or false) { message = "pod uses hostPID"; })
-          (lib.optional (podSpec.hostIPC or false) { message = "pod uses hostIPC"; })
-        ];
-      in
-      violations;
-  };
-
-  # Reject ClusterRoleBindings to `cluster-admin` and ClusterRoles that grant
-  # `*` on `apiGroups`, `resources`, and `verbs`. Namespaced RoleBindings and
-  # wildcards scoped to specific API groups are allowed.
-  noClusterAdmin = {
-    description = "No ClusterRoleBinding may grant cluster-admin, and no ClusterRole may grant every verb on every resource";
-    level = "manifest";
-    severity = "error";
-    tags = [
-      "security"
-      "rbac"
-      "cis-benchmark"
-    ];
-    grant = "cluster-admin";
-    appliesTo =
-      { resource, ... }:
-      builtins.elem (resource.kind or "") [
-        "ClusterRoleBinding"
-        "ClusterRole"
-      ];
-    check =
-      { resource, ... }:
-      let
-        name = resource.metadata.name or "unnamed";
-        fix =
-          "Derive the rules the program needs with scope.rbac, or, when it must read and write "
-          + "every kind (a cluster-wide backup tool), add \"cluster-admin\" to the package's meta.unsafe "
-          + "with a comment that gives the reason.";
-        describeSubject =
-          s:
-          if (s.kind or "") == "ServiceAccount" then
-            "ServiceAccount ${s.namespace or "?"}/${s.name or "?"}"
-          else
-            "${s.kind or "subject"} ${s.name or "?"}";
-        subjects = map describeSubject (listOr (resource.subjects or [ ]));
-        subjectText = if subjects == [ ] then "no subjects" else lib.concatStringsSep ", " subjects;
-        isAllWildcard =
-          rule:
-          builtins.all (field: builtins.elem "*" (listOr (rule.${field} or [ ]))) [
-            "apiGroups"
-            "resources"
-            "verbs"
-          ];
-      in
-      if resource.kind == "ClusterRoleBinding" then
-        lib.optional
-          ((resource.roleRef.kind or "") == "ClusterRole" && (resource.roleRef.name or "") == "cluster-admin")
-          {
-            message = "ClusterRoleBinding '${name}' grants cluster-admin to ${subjectText}. ${fix}";
-          }
-      else
-        lib.optional (builtins.any isAllWildcard (listOr (resource.rules or [ ]))) {
-          message = "ClusterRole '${name}' grants every verb on every resource in every API group, the reach of cluster-admin. ${fix}";
-        };
   };
 
   noLatestTag = {

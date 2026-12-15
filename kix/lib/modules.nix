@@ -15,6 +15,85 @@ let
 
   isMoved = package: (package._type or "") == "kix-moved";
   isRemoved = package: (package._type or "") == "kix-removed";
+
+  # The options of `instances.<ns>.<name>.approve`, and of its `createdPods`
+  # when `created` is true. Each option names a control from the Pod
+  # Security Standards (`eval/pod-security.nix`), plus `clusterAdmin`.
+  approveOptions =
+    created:
+    let
+      flag =
+        description:
+        lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          inherit description;
+        };
+      list =
+        type: description:
+        lib.mkOption {
+          type = lib.types.listOf type;
+          default = [ ];
+          inherit description;
+        };
+      # An absolute path with no `..` segment, so a prefix match cannot
+      # leave the folder.
+      hostFolder =
+        lib.types.addCheck lib.types.str (
+          p: lib.hasPrefix "/" p && !(builtins.elem ".." (lib.splitString "/" p))
+        )
+        // {
+          description = "absolute path without `..`";
+        };
+    in
+    {
+      privileged = flag "Approve privileged containers.";
+      hostNetwork = flag "Approve pods on the node's network namespace.";
+      hostPID = flag "Approve pods that share the node's process namespace.";
+      hostIPC = flag "Approve pods that share the node's IPC namespace.";
+      hostProcess = flag "Approve Windows HostProcess containers.";
+      runAsRoot = flag "Approve containers that may run as user 0.";
+      allowPrivilegeEscalation = flag "Approve containers that set `allowPrivilegeEscalation = true`.";
+      seccompProfile = flag "Approve the `Unconfined` seccomp profile.";
+      appArmorProfile = flag "Approve the `Unconfined` AppArmor profile.";
+      procMount = flag "Approve a `procMount` other than `Default`.";
+      capabilities = list lib.types.str "Approve these Linux capabilities in `securityContext.capabilities.add`.";
+      hostPorts = list lib.types.port "Approve these host ports.";
+      sysctls = list lib.types.str "Approve these sysctls outside the set `baseline` allows.";
+      seLinuxOptions = list lib.types.str "Approve these SELinux values: a type, `user:<user>`, or `role:<role>`.";
+      volumeTypes = list lib.types.str "Approve these volume types outside the set `restricted` allows.";
+      hostPath =
+        list
+          (lib.types.either hostFolder (
+            lib.types.submodule {
+              options = {
+                path = lib.mkOption {
+                  type = hostFolder;
+                  description = "The folder on the node. The approval covers it and every path under it.";
+                };
+                write = lib.mkOption {
+                  type = lib.types.bool;
+                  default = false;
+                  description = "Approve read-write mounts. A path alone approves read-only mounts.";
+                };
+              };
+            }
+          ))
+          "Approve hostPath volumes under these folders: a path for read-only mounts, or `{ path; write = true; }`.";
+    }
+    // lib.optionalAttrs (!created) {
+      clusterAdmin = flag "Approve a ClusterRoleBinding to `cluster-admin`, or a ClusterRole that grants every verb on every resource.";
+      createdPods = lib.mkOption {
+        type = lib.types.submodule { options = approveOptions true; };
+        default = { };
+        description = ''
+          Approve controls for pods the instance creates at runtime, such as
+          an operator's pods, which the package declares with
+          `scope.createdPods`. Kix cannot read these pods, so these
+          approvals are wider than the rest.
+        '';
+      };
+    };
 in
 {
   imports = [
@@ -44,6 +123,21 @@ in
         Public base domain for exposed services. When an instance has no
         explicit `ingress.host`, `kix.expose` derives
         `<instance>.<domain>`. When null, it creates no Ingress or HTTPRoute.
+      '';
+    };
+
+    cluster.podSecurity = lib.mkOption {
+      type = lib.types.enum [
+        "baseline"
+        "restricted"
+      ];
+      default = "baseline";
+      description = ''
+        The floor: the Pod Security Standards level a pod meets without an
+        approval. A pod that needs more fails the build until its instance
+        sets `approve` for each control. Every namespace Kix deploys a
+        package into is labelled with this level, or with the level its
+        instances' approvals need.
       '';
     };
 
@@ -88,13 +182,16 @@ in
           lib.types.submodule {
             options = {
               package = lib.mkOption {
-                type = lib.types.raw;
+                type = lib.types.nullOr lib.types.raw;
+                default = null;
                 # `packages.stable.<name>` for an experimental package, and
                 # the name of a removed package, are markers that carry the
                 # error to show.
                 apply =
                   package:
-                  if isMoved package || isRemoved package then
+                  if package == null then
+                    null
+                  else if isMoved package || isRemoved package then
                     errors.fail package.error
                   else if builtins.isPath package then
                     errors.fail {
@@ -106,6 +203,8 @@ in
                 description = ''
                   The package function. types.raw avoids recursive merge
                   processing that would break lib.fix in package evaluation.
+                  Leave it unset only in a block that sets `approve` for an
+                  instance Kix adds automatically.
                   Two modules declaring the same (ns, instance) is caught
                   by the submodule merge at the instance level.
                 '';
@@ -141,6 +240,22 @@ in
                   package receives a list of instances), or any other value,
                   bound as it is. Collision = error (two modules setting same
                   dep for same instance must be resolved explicitly).
+                '';
+              };
+              approve = lib.mkOption {
+                type = lib.types.submodule { options = approveOptions false; };
+                default = { };
+                example = lib.literalExpression ''
+                  { hostPath = [ "/var/log" ]; hostNetwork = true; }
+                '';
+                description = ''
+                  The controls this instance's pods may use beyond the
+                  cluster's floor (`cluster.podSecurity`). Kix reads what each
+                  pod uses from its spec, and the build fails for a control
+                  the floor refuses and nothing here approves. It also fails
+                  for an approval that matches no such control, including
+                  one the floor already allows, such as `runAsRoot` at
+                  `baseline`.
                 '';
               };
               partsOverlays = lib.mkOption {
@@ -305,12 +420,12 @@ in
               default = null;
               description = ''
                 Pod Security Standards level enforced on this namespace
-                (`pod-security.kubernetes.io/enforce`). A package whose pods
-                need more declares `meta.podSecurity`; the namespace gets the
-                most permissive level any of its instances needs, and a level
-                set here that is stricter than an instance needs is an eval
-                error. Unset with no instance declaring one, the namespace
-                gets `baseline` when Kix deploys a package into it.
+                (`pod-security.kubernetes.io/enforce`). Unset, the namespace
+                gets the most permissive level its active instances'
+                `approve` settings need, or the floor (`cluster.podSecurity`)
+                when they need nothing more, if Kix deploys a package into
+                it. A level set here that is stricter than an approval needs
+                is an eval error.
                 kube-system, kube-public, kube-node-lease,
                 `networkPolicy.platformNamespaces`, and namespaces where Kix
                 deploys no package carry no label.

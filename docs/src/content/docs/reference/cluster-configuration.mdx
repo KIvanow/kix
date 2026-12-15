@@ -54,6 +54,7 @@ kix.buildCluster {
 | [`cluster.network`](#cluster-network) | submodule | `{ }` | Pod CIDR, Service CIDR, and upstream DNS resolvers. |
 | [`cluster.containerd`](#cluster-capabilities-and-nodes) | submodule | standard containerd paths | Node containerd socket, registry config path, content store path, and layer retention setting. |
 | [`cluster.maintenance`](#cluster-capabilities-and-nodes) | submodule | `{ enable = false; ... }` | Maintenance window marker exposed on `cluster.out.maintenance`. |
+| [`cluster.podSecurity`](#pod-security-floor-and-approvals) | `"baseline" \| "restricted"` | `"baseline"` | Pod Security Standards level a pod meets without an approval. |
 | [`cluster.secrets.accept`](#cluster-capabilities-and-nodes) | `nullOr (listOf enum)` | `null` | Secret value sources permitted by the `security.secretSourceAccepted` scorecard rule. |
 | [`cluster.roles`](#cluster-roles) | `attrsOf submodule` | `{ }` (or flavor default) | How the environment claims infrastructure roles such as `cni`, `dns`, and `storageClasses`. |
 | [`cluster.factBehavior`](#cluster-factbehavior) | `attrsOf anything` | `{ }` | Per-kind override for whether custom resources conduct or terminate Service endpoint facts. |
@@ -329,6 +330,46 @@ cluster.factBehavior."monitoring.coreos.com/Prometheus" = {
 | `podSelector` | `cr: attrsOf str` | when `endpoint = "terminate"` | Function from the rendered custom resource manifest to the pod selector labels of the pods the operator creates. |
 | `podNamespace` | `str` or `cr: str` | no | Namespace where the operand pods run, if different from the custom resource's own namespace. |
 
+## Pod security floor and approvals
+
+`cluster.podSecurity` sets the floor: the [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/) level a pod meets without an approval. It is `"baseline"` (the default) or `"restricted"`. A pod that uses a control the floor refuses fails the build until its instance approves that control in [`instances.<namespace>.<name>.approve`](/docs/reference/instances-and-composition/#approve). Kix reads what each pod uses from its rendered spec, so a package does not declare it. For example:
+
+```nix
+cluster.podSecurity = "baseline";
+
+instances.logging.vector = {
+  package = packages.experimental.loki-logs;
+  approve.hostPath = [ "/var/log" { path = "/var/lib/vector"; write = true; } ];
+};
+instances.vpn.tailscale = {
+  package = packages.experimental.tailscale;
+  approve.createdPods.privileged = true;
+};
+```
+
+At `baseline`, running as root and the 13 capabilities `baseline` allows (`AUDIT_WRITE`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `MKNOD`, `NET_BIND_SERVICE`, `SETFCAP`, `SETGID`, `SETPCAP`, `SETUID`, and `SYS_CHROOT`) need no approval. At `restricted`, running as root, `allowPrivilegeEscalation`, volume types outside the `restricted` set, and those capabilities except `NET_BIND_SERVICE` need approval. `clusterAdmin` needs approval at every floor.
+
+The check is named `podSecurity.approve` and fails with `[K5880]`. Its error lists each object and control with the reasons the package gives (or `(no reason given)`), and ends with a `Set:` line that holds the full `approve` value to copy into the cluster definition. No scorecard setting lowers this error. These are also errors:
+
+- an approval that no pod of the instance uses;
+- an approval for a control the floor already allows, such as `runAsRoot` at `baseline`.
+
+Kix does not check the approvals of an inactive `optional` instance.
+
+Kix checks each pod against its own instance's approvals in every namespace, including `kube-system`. It then checks each pod of an instance that passes against its namespace's level (`podSecurity.level`, see [Build-time Pod Security and ResourceQuota checks](#build-time-pod-security-and-resourcequota-checks)). That second check matters when `namespaces.<name>.podSecurity` or a platform interface sets a stricter level than the approvals need.
+
+To approve controls for an instance Kix adds automatically from `availablePackages`, write an instance block that sets only `approve` and leaves out `package`:
+
+```nix
+instances.monitoring.node-exporter.approve = {
+  hostNetwork = true;
+  hostPID = true;
+  hostPath = [ "/" ];
+};
+```
+
+Any other instance block without `package` fails and names the missing option.
+
 ## Namespaces
 
 Kix automatically creates a `Namespace` resource for every namespace that contains an active instance. Use `namespaces.<name>` to attach metadata, quotas, Kubernetes `NetworkPolicy` objects, or Pod Security Admission levels to a namespace, or to create an empty namespace.
@@ -357,11 +398,11 @@ namespaces.apps = {
 | `resourceQuota` | `nullOr anything` | `null` | When non-null, emits `ResourceQuota/<namespace>-quota` with this set as `spec.hard` and checks namespace workload usage at build time. |
 | `limitRange` | `nullOr (listOf anything)` | `null` | When set to a non-empty list, emits `LimitRange/<namespace>-limits` with this list as `spec.limits`. Any `type = "Container"` defaults satisfy unset container requests and limits during build-time quota checks. Platform clusters can set `limitRange` under `consumers.<name>.namespaces` for consumer namespaces. |
 | `networkPolicies` | `attrsOf anything` | `{ }` | Emits one standard `networking.k8s.io/v1` `NetworkPolicy` per key, named `<namespace>-<key>`, with the value as `spec`. |
-| `podSecurity` | `null \| "privileged" \| "baseline" \| "restricted"` | `null` | Sets `pod-security.kubernetes.io/enforce` on the `Namespace` and checks all pod templates in the namespace against that Pod Security Standard at build time. When `null`, Kix uses the most permissive `meta.podSecurity` among packages in the namespace, or `"baseline"` on namespaces where it deploys packages (see below). |
+| `podSecurity` | `null \| "privileged" \| "baseline" \| "restricted"` | `null` | Sets `pod-security.kubernetes.io/enforce` on the `Namespace` and checks all pod templates in the namespace against that Pod Security Standard at build time. When `null`, Kix uses the most permissive level the approvals of the namespace's active instances need, or `cluster.podSecurity` on namespaces where it deploys packages (see below). |
 
 ### Build-time Pod Security and ResourceQuota checks
 
-- **Pod Security Admission**: If any active instance in the namespace declares `meta.podSecurity`, the namespace receives the most permissive level required by its instances. Setting `namespaces.<name>.podSecurity` to a stricter level fails evaluation. When neither `namespaces.<name>.podSecurity`, `meta.podSecurity`, nor a consumer platform interface sets a level, Kix enforces `baseline` on namespaces where it deploys packages. It leaves `kube-system`, `kube-public`, `kube-node-lease`, and `networkPolicy.platformNamespaces` (where Kubernetes or the platform runs its own pods) unlabeled, along with namespaces where Kix deploys no packages, such as import-only namespaces (`kix.mkImport`). On every namespace with an enforced level, Kix sets `pod-security.kubernetes.io/enforce` and pins `pod-security.kubernetes.io/enforce-version` to `v1.36` so newer clusters enforce the same rules as the build. At build time, Kix checks every pod template in the namespace against that Pod Security Standard and reports each pod or container field that violates it.
+- **Pod Security Admission**: A namespace's level comes from `namespaces.<name>.podSecurity` or a consumer platform interface. When neither sets one, a namespace where Kix deploys packages receives the most permissive level its active instances' [approvals](#pod-security-floor-and-approvals) need, or the floor (`cluster.podSecurity`) when they need nothing above it. Setting `namespaces.<name>.podSecurity` to a level stricter than an approval needs fails evaluation. It leaves `kube-system`, `kube-public`, `kube-node-lease`, and `networkPolicy.platformNamespaces` (where Kubernetes or the platform runs its own pods) unlabeled, along with namespaces where Kix deploys no packages, such as import-only namespaces (`kix.mkImport`). On every namespace with an enforced level, Kix sets `pod-security.kubernetes.io/enforce` and pins `pod-security.kubernetes.io/enforce-version` to `v1.36` so newer clusters enforce the same rules as the build. At build time, Kix checks every pod template in the namespace against that Pod Security Standard and reports each pod or container field that violates it.
 - **ResourceQuota**: Kix sums the minimum pod, CPU, memory, and storage usage across all workloads in the namespace (including custom resources whose CRD declares `usesAtLeast`) and compares the total against `namespaces.<name>.resourceQuota`, any unscoped `ResourceQuota` resource in the namespace, and any consumer interface quota. If the minimum usage exceeds a limit, evaluation fails with one error per limit. The error lists the objects Kix counted with their usage, and the objects it could not count: DaemonSets and CronJobs by name, and custom resources whose kind declares no `usesAtLeast` grouped by kind. See [Declaring quota usage](/docs/reference/secrets-crds-and-rbac/#declaring-quota-usage-usesatleast-and-kixusage) for how a package declares it.
 - **Unset CPU and memory requests and limits**: When a namespace quota caps CPU or memory requests (`requests.cpu`, `requests.memory`, `cpu`, or `memory`) or limits (`limits.cpu` or `limits.memory`), Kubernetes rejects any pod unless every container and init container sets that value. Kix stops the build with `[K9285]` and lists each container missing it. A container satisfies the check when it sets the value in its own `resources`, sets a limit for the same resource (which Kubernetes copies into a missing request), gets a default from a `LimitRange` in the build, or runs on a cluster with `cluster.capabilities.fillsContainerRequests = true` (requests only). In a `LimitRange`, a `type = "Container"` entry supplies a limit default through `default` or `max`, and a request default through `default`, `max`, `defaultRequest`, or `min`. Pods that set requests or limits in pod-level `spec.resources` also pass, because Kubernetes then skips per-container quota checks. Kix cannot see defaults injected outside the build by an external `LimitRange` or a mutating webhook (such as Kyverno, Gatekeeper, or Vertical Pod Autoscaler). Declare matching defaults in `namespaces.<name>.limitRange` (which creates `LimitRange/<name>-limits`) so the check can see them. When `cluster.defaultLimits.cpu` or `cluster.defaultLimits.memory` is `"none"`, packages omit that default limit, so capping `limits.cpu` or `limits.memory` in a quota requires `namespaces.<name>.limitRange` or explicit limits on each instance. Both quota checks group resources by `metadata.namespace` (including resources built with `scope.forNamespace`). This check skips workloads that run zero pods (such as `replicas = 0` or suspended `Job`s) and pods that operators create from custom resources.
 

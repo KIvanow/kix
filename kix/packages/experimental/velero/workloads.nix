@@ -400,6 +400,7 @@ in
     apiVersion = "rbac.authorization.k8s.io/v1";
     kind = "ClusterRoleBinding";
     name = "${name}-server";
+    needs.clusterAdmin = "the server reads every kind for a backup and recreates any kind on restore, including custom resources installed after this build, so no rule list derived here covers it";
     extra = {
       roleRef = {
         apiGroup = "rbac.authorization.k8s.io";
@@ -508,6 +509,10 @@ in
       scope.mkDaemonSet {
         name = "node-agent";
         inherit (config.nodeAgent) annotations;
+        needs = {
+          hostPath = "reads every pod's volumes through the kubelet's folders to back them up and restore them";
+          runAsRoot = "reads volume files that any user on the node may own";
+        };
         spec = {
           # Velero finds node-agent pods by `role` (pkg/nodeagent/node_agent.go).
           selector.matchLabels =

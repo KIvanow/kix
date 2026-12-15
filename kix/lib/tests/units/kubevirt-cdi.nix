@@ -158,6 +158,12 @@ let
       };
   };
 
+  # virt-handler, which the KubeVirt operator creates, needs these.
+  kubevirtApproval.createdPods = {
+    privileged = true;
+    hostPID = true;
+  };
+
   mkVirtCluster =
     {
       withCdi ? true,
@@ -171,6 +177,7 @@ let
         {
           instances.kubevirt.kubevirt = {
             package = kubevirtPackage;
+            approve = kubevirtApproval;
           }
           // kubevirt;
         }
@@ -541,7 +548,14 @@ in
   # instance; nothing binds kubevirt.io:operator.
   kubevirt-cdi-rbac =
     let
-      c = mkCluster [ { instances.kv.kv.package = kubevirtPackage; } ];
+      c = mkCluster [
+        {
+          instances.kv.kv = {
+            package = kubevirtPackage;
+            approve = kubevirtApproval;
+          };
+        }
+      ];
       ms = manifests c;
       bindings = ofKind "ClusterRoleBinding" ms ++ ofKind "RoleBinding" ms;
       refs = map (b: "${b.kind}/${b.metadata.name}->${b.roleRef.name}") bindings;

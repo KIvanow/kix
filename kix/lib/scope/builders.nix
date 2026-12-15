@@ -185,9 +185,11 @@ in
           };
 
       # Validate the shape of a builder call's `needs` and return it, or
-      # `{ }` when the call has none. Each key names a control from
-      # `podSecurity.controls` and holds the reason the workload needs it.
-      # `capabilities` may instead hold one reason per capability name.
+      # `{ }` when the call has none. On a workload, each key names a
+      # control from `podSecurity.controls` and holds the reason the
+      # workload needs it. A control with values, such as `capabilities`,
+      # may instead hold one reason per value. On a ClusterRole or
+      # ClusterRoleBinding, the one key is `clusterAdmin`.
       checkNeeds =
         builder: args:
         let
@@ -200,7 +202,12 @@ in
               inherit message fix;
             };
           isReason = v: builtins.isString v && v != "";
-          unknown = builtins.filter (k: !(builtins.elem k podSecurity.controls)) (builtins.attrNames needs);
+          isRbac = builtins.elem (args.kind or null) [
+            "ClusterRole"
+            "ClusterRoleBinding"
+          ];
+          allowed = if isRbac then [ "clusterAdmin" ] else podSecurity.controls;
+          unknown = builtins.filter (k: !(builtins.elem k allowed)) (builtins.attrNames needs);
           badValues = builtins.filter (
             k:
             let
@@ -219,12 +226,12 @@ in
         in
         if !(args ? needs) then
           { }
-        else if !(workloadKinds.isPodKind args) then
+        else if !(workloadKinds.isPodKind args) && !isRbac then
           refuse "${subject} sets `needs`, which applies only to Kubernetes workloads and Pods (`Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `CronJob`, `Pod`, `ReplicaSet`, and `ReplicationController`; got ${args.kind or "this kind"}). Kix rejected this resource." "Remove `needs` from this resource. Move it to the workload builder whose pods use these settings, or call `scope.createdPods` in `build` for pods an operator creates at runtime."
         else if !(builtins.isAttrs needs) then
           refuse "${subject}: `needs` must be an attribute set of reasons, got ${builtins.typeOf needs}. Kix rejected this resource." "Set `needs` to an attribute set mapping each pod setting to a reason, such as `needs = { hostPath = \"<reason>\"; };`."
         else if unknown != [ ] then
-          refuse "${subject} sets unknown key `needs.${builtins.head unknown}`, so Kix rejected this resource. Allowed keys are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Replace `needs.${builtins.head unknown}` with one of the allowed keys, or remove it."
+          refuse "${subject} sets unknown key `needs.${builtins.head unknown}`, so Kix rejected this resource. Allowed keys are: ${builtins.concatStringsSep ", " allowed}." "Replace `needs.${builtins.head unknown}` with one of the allowed keys, or remove it."
         else if badValues != [ ] then
           refuse "${subject}: `needs.${builtins.head badValues}` must be a non-empty reason string (or, for settings with values, a non-empty attribute set of non-empty reason strings). Kix rejected this resource." "Set `needs.${builtins.head badValues}` to a non-empty string explaining why the pods need this setting${lib.optionalString (builtins.elem (builtins.head badValues) podSecurity.keyedControls) ", or map each value to its reason with `{ \"<value>\" = \"<reason>\"; }`"}."
         else
@@ -389,65 +396,63 @@ in
           builtins.seq (refuseDerivedBy builder args) (
             builtins.seq (checkNoHoldsData args) (
               builtins.seq (builtins.deepSeq [ accepted needs ] (validators.checkResourceName { } args)) (
-                builtins.seq (validators.checkRawPvc args) (
-                  builtins.seq loadBalancerWarnings (
-                    builtins.seq metricsApiWarnings (
-                      (
-                        let
-                          res = k8s.mkResourceFor {
-                            inherit builder;
-                            instance = builtBy;
-                          } resourceArgs;
-                        in
-                        res
-                        // lib.optionalAttrs (needs != { }) {
-                          # Check the reasons against the pods only when the
-                          # resource is emitted, as `withChecks` does, so
-                          # reading the manifest cannot recurse.
-                          outPath = builtins.seq (checkNeedsUsed builder args needs res.rawManifest) res.outPath;
-                        }
-                        // {
-                          packageLabels = labels;
-                          _builtBy = builtBy;
-                          # The reasons the builder call gave in `needs`,
-                          # outside the manifest. `eval/instance.nix` joins
-                          # them to the controls read from the pods.
-                          _needs = needs;
-                          # The checked `accept` entries of the builder call,
-                          # outside the manifest. `eval/instance.nix` matches
-                          # them against the object's scorecard findings.
-                          _accept = accepted;
-                          # The pod labels, restart stamp, credential egress,
-                          # and the mechanism's facts about pods of a
-                          # ServiceAccount bound with
-                          # `kix.cloudIdentity.use`, or null. The workload
-                          # builders read it from the pod's ServiceAccount,
-                          # outside the manifest.
-                          _cloudIdentity =
-                            if identity == null then
-                              null
-                            else
-                              {
-                                # The dependency that holds the identity, or null.
-                                inherit (identity) dependency;
-                                inherit (rendered)
-                                  podLabels
-                                  stamp
-                                  egress
-                                  podCheck
-                                  servesHostNetwork
-                                  description
-                                  ;
-                              };
-                          # Warnings raised while building the resource, outside the
-                          # manifest. `eval/instance.nix` collects them from the
-                          # instance's parts into its warnings.
-                          _warnings = res._warnings ++ ownWarnings (loadBalancerWarnings ++ metricsApiWarnings);
-                        }
-                      )
+                (builtins.seq loadBalancerWarnings (
+                  builtins.seq metricsApiWarnings (
+                    (
+                      let
+                        res = k8s.mkResourceFor {
+                          inherit builder;
+                          instance = builtBy;
+                        } resourceArgs;
+                      in
+                      res
+                      // lib.optionalAttrs (needs != { }) {
+                        # Check the reasons against the pods only when the
+                        # resource is emitted, as `withChecks` does, so
+                        # reading the manifest cannot recurse.
+                        outPath = builtins.seq (checkNeedsUsed builder args needs res.rawManifest) res.outPath;
+                      }
+                      // {
+                        packageLabels = labels;
+                        _builtBy = builtBy;
+                        # The reasons the builder call gave in `needs`,
+                        # outside the manifest. `eval/instance.nix` joins
+                        # them to the controls read from the pods.
+                        _needs = needs;
+                        # The checked `accept` entries of the builder call,
+                        # outside the manifest. `eval/instance.nix` matches
+                        # them against the object's scorecard findings.
+                        _accept = accepted;
+                        # The pod labels, restart stamp, credential egress,
+                        # and the mechanism's facts about pods of a
+                        # ServiceAccount bound with
+                        # `kix.cloudIdentity.use`, or null. The workload
+                        # builders read it from the pod's ServiceAccount,
+                        # outside the manifest.
+                        _cloudIdentity =
+                          if identity == null then
+                            null
+                          else
+                            {
+                              # The dependency that holds the identity, or null.
+                              inherit (identity) dependency;
+                              inherit (rendered)
+                                podLabels
+                                stamp
+                                egress
+                                podCheck
+                                servesHostNetwork
+                                description
+                                ;
+                            };
+                        # Warnings raised while building the resource, outside the
+                        # manifest. `eval/instance.nix` collects them from the
+                        # instance's parts into its warnings.
+                        _warnings = res._warnings ++ ownWarnings (loadBalancerWarnings ++ metricsApiWarnings);
+                      }
                     )
                   )
-                )
+                ))
               )
             )
           )
@@ -488,6 +493,7 @@ in
             removeAttrs (withDerivedBy derivedBy args) [
               "labels"
               "accept"
+              "needs"
             ]
             // {
               namespace = clusterScoped;
@@ -514,6 +520,7 @@ in
           packageLabels = labels;
           _builtBy = builtBy;
           _accept = accepted;
+          _needs = needs;
         };
 
       _expandServiceAccount =

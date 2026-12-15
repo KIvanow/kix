@@ -53,7 +53,7 @@ configMap = scope.mkResource {
 | `ownership.cede` | list of strings | `[ ]` | Field paths ceded to in-cluster controllers during Server-Side Apply. Paths are dot-separated and can select list items with `[*]`, `[<index>]`, or `[<key>=<value>, ...]` (see [`kix.run/cede-fields`](/docs/reference/annotations-crds-and-receipts/#kixruncede-fields)). |
 | `factBehavior` | `{ endpoint?: "conduct" \| "terminate" }` | `{ }` | Overrides how the network-policy engine treats endpoints on custom resources (`"conduct"` forwards traffic to backing pods; `"terminate"` stops at the resource). |
 | `accept` | list of `{ rule; container?; reason; }` | `[ ]` | Scorecard findings to accept on this resource, each with a `reason` (see [`accept`](#accept)). Omitted from the rendered manifest. |
-| `needs` | attrset of reasons | `{ }` | Reasons for privileged or host-access pod settings such as `hostPath` or `privileged` (see [`needs`](#needs)). Accepted on workload builders, and on `scope.mkResource` for `Pod`, `ReplicaSet`, and `ReplicationController`. Omitted from the rendered manifest. |
+| `needs` | attrset of reasons | `{ }` | Reasons for privileged or host-access pod settings such as `hostPath` or `privileged` (see [`needs`](#needs)). Accepted on workload builders, on `scope.mkResource` for `Pod`, `ReplicaSet`, and `ReplicationController`, and as `needs.clusterAdmin` on `scope.mkClusterResource` for `ClusterRole` and `ClusterRoleBinding`. Omitted from the rendered manifest. |
 
 ### `whenRemoved`
 
@@ -169,7 +169,7 @@ Kix checks the rendered pod spec and all containers (`containers`, `initContaine
 | `volumeTypes` | Pod uses a volume type other than `configMap`, `csi`, `downwardAPI`, `emptyDir`, `ephemeral`, `persistentVolumeClaim`, `projected`, `secret`, or `hostPath` (keyed by volume type, such as `"nfs"`) |
 
 - Each key takes a non-empty reason string. Settings with values (`capabilities`, `hostPath`, `hostPorts`, `seLinuxOptions`, `sysctls`, and `volumeTypes`) can instead take a non-empty attribute set mapping each value to its own reason, such as `capabilities.NET_ADMIN = "<reason>"`, `hostPath."/var/log" = "<reason>"`, or `hostPorts."53" = "<reason>"`.
-- The build fails if `needs` uses an unknown key, gives an empty or invalid reason, names a setting or value the pod spec does not use, or appears on any resource other than a workload or `Pod`, `ReplicaSet`, or `ReplicationController`. When a pod setting depends on package `config`, guard its `needs` entry with `lib.optionalAttrs` under the same condition.
+- The build fails if `needs` uses an unknown key, gives an empty or invalid reason, names a setting or value the pod spec does not use, or appears on any resource other than a workload or `Pod`, `ReplicaSet`, or `ReplicationController`. The one exception is `needs.clusterAdmin` on a `ClusterRole` or `ClusterRoleBinding` built with `scope.mkClusterResource`, which gives the reason the cluster owner sees when Kix asks them to approve `clusterAdmin`. When a pod setting depends on package `config`, guard its `needs` entry with `lib.optionalAttrs` under the same condition.
 - `needs` is optional. Leaving out a reason for a setting the pod uses does not fail the build.
 - `needs` is omitted from the rendered manifest and does not change the resource's identity hash.
 - For workloads rendered by a Helm chart, pass `needs."<Kind>/<name>"` to `scope.helm.importChart` or `kix.helmChart` (see [Helm and imports](/docs/reference/helm-and-imports/#needs)).

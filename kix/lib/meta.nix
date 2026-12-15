@@ -1,7 +1,6 @@
 { lib }:
 
 let
-  unsafe = import ./unsafe.nix { inherit lib; };
   roles = import ./eval/roles.nix { inherit lib; };
 
   versions = import ./core/version.nix { inherit lib; };
@@ -395,14 +394,15 @@ rec {
         failedAssertion "meta.scope is ${builtins.toJSON scopeValue}. Set it to \"cluster\" or \"namespace\", or leave it unset."
       );
 
-      # Validate `meta.unsafe` grants up front so unknown grant names fail even
-      # when the corresponding rule does not fire during evaluation.
-      unsafeAssertions = builtins.concatMap (
-        grant:
-        lib.optional (!(unsafe.registry ? ${grant})) (
-          failedAssertion "meta.unsafe contains unknown grant '${grant}'. ${unsafe.knownGrantsHint}"
+      # Refuse the keys a package once used to grant itself risk. The
+      # cluster approves risk now, on the instance.
+      removedKeyAssertions =
+        lib.optional (packageMeta ? unsafe) (
+          failedAssertion "[K5880] meta.unsafe was removed. Kix reads what the package's pods use from their specs, and the cluster approves it in `instances.<namespace>.<name>.approve`. Remove meta.unsafe. Give each workload's reasons in its `needs` argument, declare pods an operator creates with `scope.createdPods`, and build a PersistentVolumeClaim only as the package's root."
         )
-      ) (packageMeta.unsafe or [ ]);
+        ++ lib.optional (packageMeta ? podSecurity) (
+          failedAssertion "[K5880] meta.podSecurity was removed. A namespace's Pod Security level now follows the approvals of its instances in `instances.<namespace>.<name>.approve`. Remove meta.podSecurity."
+        );
 
       # Refuse a `meta.warnings` entry or a `meta.name` in the wrong form.
       warningNameAssertions = map (
@@ -429,7 +429,7 @@ rec {
         supportedAssertions
         conflictAssertions
         scopeAssertions
-        unsafeAssertions
+        removedKeyAssertions
         warningNameAssertions
       ];
       warnings =

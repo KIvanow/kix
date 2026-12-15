@@ -4,7 +4,6 @@ let
   inherit (import ./core/error.nix { inherit lib; }) fail;
   inherit (import ./core/util.nix { inherit lib; }) discardContextDeep;
   registry = import ./rules/registry.nix { inherit lib; };
-  unsafe = import ./unsafe.nix { inherit lib; };
   builtInRules = import ./rules { inherit lib; };
   # The levels a cluster may write, lowest first. `off` means that the
   # finding is not reported at all. A rule's own `severity` is one of the
@@ -233,8 +232,8 @@ let
   #
   # 1. The entry of `scorecard.exceptions` that matches `target` and that
   #    `narrowest` picks.
-  # 2. `acceptance`, which is the package's `accept` entry or `meta.unsafe`
-  #    grant for the finding, unless `scorecard.levels.<rule>` sets
+  # 2. `acceptance`, which is the package's `accept` entry for the
+  #    finding, unless `scorecard.levels.<rule>` sets
   #    `honorPackageAcceptances = false`.
   # 3. `scorecard.levels.<rule>`.
   # 4. The rule's built-in level, capped at `scorecard.maxDefaultLevel`.
@@ -320,19 +319,6 @@ let
   checkAppliesTo =
     rule: ctx: if rule ? appliesTo && rule.appliesTo != null then rule.appliesTo ctx else true;
 
-  # Return the acceptance a `meta.unsafe` grant gives a finding.
-  grantAcceptance = grant: {
-    by = "grant";
-    reason = "The package declares the meta.unsafe grant \"${grant}\", so it ${
-      unsafe.registry.${grant}.description or "is exempt from this rule"
-    }.";
-  };
-
-  # Return the grant that excuses `rule` for a package with `meta`, or null.
-  heldGrant =
-    rule: meta:
-    if rule ? grant && builtins.elem rule.grant (meta.unsafe or [ ]) then rule.grant else null;
-
   # Build the finding a report holds from what a rule's check returned and
   # from `resolved`, the result of `resolve` for it.
   mkFinding =
@@ -378,18 +364,15 @@ let
     f.rule == entry.rule && (entry.container == null || (f.container or null) == entry.container);
 
   # Return the acceptance a package gives finding `finding` of rule
-  # `ruleName`, or null: its `meta.unsafe` grant for the rule, or else the
-  # first of its `accept` entries that covers the finding.
+  # `ruleName`, or null: the first of its `accept` entries that covers the
+  # finding.
   packageAcceptance =
     {
       ruleName,
-      rule,
-      meta,
       accept,
       finding,
     }:
     let
-      grant = heldGrant rule meta;
       entry = lib.findFirst (
         e:
         covers e {
@@ -398,9 +381,7 @@ let
         }
       ) null accept;
     in
-    if grant != null then
-      grantAcceptance grant
-    else if entry != null then
+    if entry != null then
       {
         by = "package";
         inherit (entry) reason;
@@ -491,7 +472,7 @@ rec {
                 container = f.container or null;
               };
               acceptance = packageAcceptance {
-                inherit rule meta accept;
+                inherit accept;
                 ruleName = name;
                 finding = f;
               };
@@ -567,7 +548,7 @@ rec {
                 container = f.container or null;
               };
               acceptance = packageAcceptance {
-                inherit rule meta accept;
+                inherit accept;
                 ruleName = name;
                 finding = f;
               };
@@ -774,11 +755,7 @@ rec {
         else if level == "error" then
           failWith {
             message = "${subject}: `accept` cannot suppress `${name}` because its default severity is `error`. Packages can accept only `warning` and `info` scorecard rules, so Kix stopped evaluation.";
-            fix =
-              if definition.grant or null != null then
-                "Remove this `accept` entry. Fix the resource, or add \"${definition.grant}\" to the package's `meta.unsafe` (with a comment explaining why) if the software requires it."
-              else
-                "Remove this `accept` entry and fix the resource.";
+            fix = "Remove this `accept` entry and fix the resource. A cluster can accept the finding for one instance in `scorecard.exceptions`.";
           }
         else if scope == "namespace" || scope == "cluster" then
           failWith {
@@ -894,9 +871,7 @@ rec {
       reportsUnused = name: reportEveryUnused || !(definitions.${name}.dependsOnClusterSettings or false);
       ruleRuns = name: definitions ? ${name} && mayReport settings name;
 
-      # A finding that a grant covers is the grant's, and no entry is used
-      # by it.
-      usedBy = e: f: covers e f && (f.accepted.by or null) != "grant";
+      usedBy = covers;
 
       unusedFor =
         o:
@@ -1423,14 +1398,6 @@ rec {
         ) "set ${lib.concatStringsSep ", " (raisedBy "reason")} to \"${capBefore}\" with a `reason`"
       );
 
-      # A byNamespace or byOwner entry left a finding that a `meta.unsafe`
-      # grant covers accepted. The entry of `scorecard.exceptions` does not.
-      grantRules = lib.unique (
-        builtins.concatMap (
-          e: builtins.filter (n: (definitions.${n}.grant or null) != null) e.matched
-        ) exceptionEntries
-      );
-
       # A pattern such as `*` matched no library warning under
       # `ruleOverrides`, and matches them all now. A warning is built in at
       # `warning`, so only another level changes what is reported.
@@ -1494,9 +1461,6 @@ rec {
                 e: e.result == "error"
               ) raised) ", so `error` now fails the build when the rule reports a finding"
             }. To keep the previous behavior, ${keepAdvice}."
-        ++
-          lib.optional (grantRules != [ ])
-            "Previously, byNamespace and byOwner kept findings accepted when a package's `meta.unsafe` grant covered them. A `level` entry in scorecard.exceptions now overrides `meta.unsafe` grants for ${quoted grantRules}, reporting those findings (and failing the build at `error`). To keep a grant-covered finding accepted, add a narrower exception with `accept = true`, such as `{ rule = ${nix (builtins.head grantRules)}; instance = \"<namespace>/<name>\"; accept = true; reason = \"...\"; }`."
         ++ map (
           e:
           "Previously, `${e.rule}` in ${

@@ -13,8 +13,8 @@
 # admin ClusterRole `kubevirt.io:operator`, and the CRDs and webhooks
 # virt-operator installs are cluster-wide, so `conflictsWith` refuses a
 # second instance. virt-handler runs privileged, as root, in the host PID
-# namespace, so the namespace is labelled for the privileged Pod Security
-# level.
+# namespace. The package declares these pods with `scope.createdPods`, and
+# the cluster approves them in `approve.createdPods`.
 #
 # Nodes need /dev/kvm. On nodes without it, set
 # `extraSpec.configuration.developerConfiguration.useEmulation = true`, or
@@ -244,9 +244,6 @@ in
       maxVersion = "1.37";
       source = "KubeVirt's release policy (docs/release.md, Platform Support) and Kubernetes support periods at the v1.10.0 GA";
     };
-    # virt-operator runs virt-handler on every node, privileged, as root, in
-    # the host PID namespace. Upstream labels its namespace the same way.
-    podSecurity = "privileged";
     # The API server calls virt-operator's admission webhook, which the
     # operator serves on 8444 behind the Service it creates.
     network.intents.webhook.ingress = [
@@ -886,6 +883,14 @@ in
             }
           else
             null;
+      };
+
+      # virt-operator creates virt-handler on every node, so Kix never
+      # renders its pods.
+      handlerPods = scope.createdPods {
+        privileged = "virt-handler configures each node's devices, network, and storage for the virtual machines it runs";
+        hostPID = "virt-handler reaches the processes of the virtual machines on its node";
+        runAsRoot = "virt-handler runs as root on the node";
       };
 
       root = {

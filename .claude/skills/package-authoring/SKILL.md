@@ -547,14 +547,15 @@ or `kix.helmChart` (`docs/src/content/docs/reference/helm-and-imports.mdx`,
   reasons. For a `package`-level rule, one `accept` entry on any resource in
   the package covers the whole instance.
 - **Cluster exceptions override `accept`.** A `scorecard.exceptions` entry
-  that sets `level` overrides both `accept` and `meta.unsafe` grants. A
-  cluster can also ignore package acceptances and grants for a rule across
+  that sets `level` overrides `accept`. A
+  cluster can also ignore package acceptances for a rule across
   the whole cluster with
   `scorecard.levels."<rule>".honorPackageAcceptances = false`.
 - **Accept only `warning` and `info` scorecard rules.** Evaluation rejects
-  `accept` for `error`-severity rules (fix the resource or declare the matching
-  `meta.unsafe` grant), `architecture.noUnsafeGrants`, `validation.*` and
-  `podSecurity.*` checks, and `library.*` warnings.
+  `accept` for `error`-severity rules (fix the resource; for
+  `security.nonRoot`, give `needs.runAsRoot` a reason and let the cluster
+  accept it in `scorecard.exceptions`), `validation.*` and `podSecurity.*`
+  checks, and `library.*` warnings.
 - `accept` is omitted from rendered manifests and does not change resource
   identity hashes.
 - **Accept only the rules that report a finding.** Each built-in rule checks a
@@ -576,7 +577,10 @@ same names on the `every-package-evaluates` flake check.
 When a package's pods use privileged or host-access settings (such as `hostPath`,
 `hostNetwork`, `privileged`, added Linux `capabilities`, or `runAsRoot`), pass
 `needs` on the workload builder call beside `spec` to explain why each setting
-is required:
+is required. The package cannot allow these settings itself. The cluster
+approves each control beyond its floor (`cluster.podSecurity`) in
+`instances.<ns>.<name>.approve`, and the build fails with `[K5880]` until it
+does. The error shows your reasons to the person who writes the approval:
 
 ```nix
 agent = scope.mkDaemonSet {
@@ -606,7 +610,13 @@ agent = scope.mkDaemonSet {
   `scope.createdPods { ... }` to a named attribute in `build`. Because Kix
   cannot inspect runtime pods, `capabilities`, `hostPath`, `hostPorts`,
   `seLinuxOptions`, `sysctls`, and `volumeTypes` must map each value to a reason
-  string.
+  string. The cluster approves these in `approve.createdPods`.
+- For a ClusterRoleBinding to `cluster-admin`, or a ClusterRole that grants
+  every verb on every resource, pass `needs.clusterAdmin = "<reason>"` to
+  `scope.mkClusterResource`. Prefer least-privilege RBAC.
+- Add the approval your package needs to its test cluster and to the
+  `approvals` set in `kix/package-eval.nix` (shared entries live in
+  `clusters/approvals.nix`), and name it in the package header.
 - See `docs/src/content/docs/reference/resources-and-out.mdx` ("`needs`" and
   "`scope.createdPods`") for all supported keys and validation rules.
 

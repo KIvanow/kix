@@ -40,8 +40,7 @@ scorecard.rules.organization.requiresOwner = {
 | `severity` | `"info" \| "warning" \| "error"` | no | `scorecard.ruleDefaults.severity`, then `"warning"` | Built-in level of the rule, before `scorecard.maxDefaultLevel`, `scorecard.levels`, and `scorecard.exceptions` apply. |
 | `tags` | `listOf str` | no | `[ ]` | Free-form labels copied onto every finding from this rule. |
 | `appliesTo` | `ctx -> bool` | no | `_: true` | Optional filter predicate receiving the level context. When it returns `false`, `check` is skipped. |
-| `grant` | `str` | no | none | [`meta.unsafe` grant](/docs/reference/package-anatomy/) that covers this rule. When a package declares the grant, the rule still runs and marks its findings [accepted](#accepted-findings) with `by = "grant"`. |
-| `acceptable` | `bool` | no | `true` | When `false`, packages cannot [accept](#accepted-findings) findings from this rule. Used by `architecture.noUnsafeGrants` so grant audit findings remain visible. |
+| `acceptable` | `bool` | no | `true` | When `false`, packages cannot [accept](#accepted-findings) findings from this rule. Used by `scorecard.unusedAcceptance`. |
 | `dependsOnClusterSettings` | `bool` | no | `false` | When `true`, cluster builds skip [`scorecard.unusedAcceptance`](#unused-acceptances) for this rule, because cluster settings can suppress its findings. Built-in rules that set this: `reliability.hasCpuLimit` and `reliability.hasMemoryLimit` (`cluster.defaultLimits`), `security.secretSourceAccepted` (`cluster.secrets.accept`), `security.noWidenedNetworkPolicy` (flavor network facts), `architecture.annotationOwnerIsDependency` (`scorecard.knownAnnotationDomains`), and `architecture.noClusterDomainLiteral` (`clusterDomain`). |
 | `check` | `ctx -> listOf { message, container?, namespace?, resource?, detail? }` | yes | none | Evaluates the target and returns `[ ]` when it passes, or a list of finding attribute sets when it fails. For per-container `manifest` checks, set `container` to the container name so packages can scope `accept` entries to a single container. Setting `detail = true` forces that finding's severity to `"info"` (even when the rule or an override sets `"warning"` or `"error"`), which is useful for per-resource breakdowns or informational notes alongside a rule's actionable findings. `kix check` shows `"info"` findings only with `-v`. |
 
@@ -219,7 +218,7 @@ When `scorecard.enable = true` and no error-severity finding aborts evaluation, 
 | `message` | `string` | Diagnostic message from `check` (defaults to `"check failed"` if omitted). |
 | `tags` | `array of string` | Tags copied from the rule definition. |
 | `id` | `string` | Optional change ID (such as `"K1895"`) that links the finding to a changelog entry. Present only when `check` sets `id` on the finding; Kix prints it in brackets before the message. |
-| `accepted` | `{ by, reason }` | Present only on entries in the report's `accepted` list (see [Accepted findings](#accepted-findings)). `by` is `"package"`, `"grant"`, or `"cluster"`, and `reason` explains why the finding is accepted. |
+| `accepted` | `{ by, reason }` | Present only on entries in the report's `accepted` list (see [Accepted findings](#accepted-findings)). `by` is `"package"` or `"cluster"`, and `reason` explains why the finding is accepted. |
 
 `findings` contains only unaccepted findings, and `summary.total`, `summary.errors`, `summary.warnings`, `summary.info`, `summary.byNamespace`, and `summary.byRule` count only `findings`. Accepted findings appear in `accepted` and are counted in `summary.accepted`. `rulesOff` lists each rule and library warning set to `"off"` in `scorecard.levels` as `{ rule, reason }`. Library warnings lowered to `info` or accepted appear in `findings` or `accepted` alongside scorecard findings, with `level` set to `"package"` for instance warnings and `"cluster"` otherwise.
 
@@ -253,8 +252,8 @@ Packages can accept `manifest`- and `package`-level scorecard rules whose built-
 - omits `reason`, or sets `reason` to an empty or whitespace-only string;
 - repeats the same `rule` and `container` on one resource;
 - names an unknown rule (the error suggests the closest match or gives the new name of a renamed rule; a rule split into multiple rules fails with `[K1272]` and lists the replacement rules);
-- names a rule whose built-in severity is `error` (when a `meta.unsafe` grant covers that rule, the error names the grant);
-- names a rule with `acceptable = false` (`architecture.noUnsafeGrants` or `scorecard.unusedAcceptance`);
+- names a rule whose built-in severity is `error`;
+- names a rule with `acceptable = false` (`scorecard.unusedAcceptance`);
 - names a `namespace`- or `cluster`-level rule, a `validation.*` or `podSecurity.*` check, or a `library.*` warning.
 
 Omitting `container` covers all containers in the resource, including containers added in later versions. An `accept` entry for a `package`-level rule covers every finding from that rule in the instance.
@@ -276,17 +275,24 @@ Some rules depend on cluster settings: for example, `reliability.hasCpuLimit` re
 
 ### Cluster settings on accepted findings
 
-A [`scorecard.exceptions`](#levels-and-exceptions) entry that sets `level` overrides both package `accept` entries and `meta.unsafe` grants: matching findings stay in `findings` at that level, and Kix does not report the package's `accept` entry as unused. To keep a specific finding accepted beneath a wider `level` exception, add a narrower exception with `accept = true`.
+A [`scorecard.exceptions`](#levels-and-exceptions) entry that sets `level` overrides package `accept` entries: matching findings stay in `findings` at that level, and Kix does not report the package's `accept` entry as unused. To keep a specific finding accepted beneath a wider `level` exception, add a narrower exception with `accept = true`.
 
-`scorecard.levels` leaves package `accept` entries and `meta.unsafe` grants accepted unless the rule's entry sets `honorPackageAcceptances = false`, which reports every finding of that rule at the configured level.
+`scorecard.levels` leaves package `accept` entries accepted unless the rule's entry sets `honorPackageAcceptances = false`, which reports every finding of that rule at the configured level.
 
-Clusters can also accept findings directly with `accept = true` in `scorecard.exceptions`. Matching findings move to `accepted` with `by = "cluster"` and the entry's `reason`. Cluster exceptions can accept any scorecard rule (except `scorecard.unusedAcceptance`) and any `library.*` warning, including `architecture.noUnsafeGrants`, which packages cannot accept. When multiple `accept = true` entries with equally specific targets match one finding, the first entry in `scorecard.exceptions` supplies `reason`.
+Clusters can also accept findings directly with `accept = true` in `scorecard.exceptions`. Matching findings move to `accepted` with `by = "cluster"` and the entry's `reason`. Cluster exceptions can accept any scorecard rule (except `scorecard.unusedAcceptance`) and any `library.*` warning, including rules whose built-in severity is `error`, which packages cannot accept. For example, a cluster accepts `security.nonRoot` for an instance whose software must run as root:
+
+```nix
+scorecard.exceptions = [
+  {
+    rule = "security.nonRoot";
+    instance = "logging/vector";
+    accept = true;
+    reason = "The kubelet writes pod logs as root with mode 0640.";
+  }
+];
+``` When multiple `accept = true` entries with equally specific targets match one finding, the first entry in `scorecard.exceptions` supplies `reason`.
 
 If an `accept = true` entry in `scorecard.exceptions` matches no reported finding, Kix reports `scorecard.unusedAcceptance` at cluster scope and identifies the entry by its 1-based list index. An entry counts as used whenever a reported finding matches its rule and targets, even if a narrower exception takes precedence on that finding.
-
-### `meta.unsafe` grants
-
-Four built-in `error` security rules have a matching `meta.unsafe` grant (see [Built-in security rules](#built-in-security-rules)). When a package declares one of those grants, the rule still runs and marks each matching finding as accepted with `by = "grant"` and a reason naming the grant.
 
 ## Levels and exceptions
 
@@ -330,7 +336,7 @@ Keys must be exact rule or library warning names (`*` wildcards are rejected). E
 | --- | --- | --- | --- |
 | `level` | `"off" \| "info" \| "warning" \| "error" \| null` | `null` | Cluster-wide level (`null` keeps the built-in level). |
 | `reason` | `string \| null` | `null` | Required when `level` is `"off"` or lower than the rule's built-in level. |
-| `honorPackageAcceptances` | `bool` | `true` | Honor package `accept` entries and `meta.unsafe` grants for this rule (`false` reports those findings anyway). |
+| `honorPackageAcceptances` | `bool` | `true` | Honor package `accept` entries for this rule (`false` reports those findings anyway). |
 
 ### `scorecard.exceptions`
 
@@ -355,7 +361,7 @@ An entry matches a finding only when every target field set on the entry matches
 Kix resolves each finding's outcome in the following order (first match wins):
 
 1. **Narrowest matching `scorecard.exceptions` entry.** Targets rank from narrowest to widest: `container`, `object`, `instance`, `namespace`, then `owner` (an entry's specificity is determined by the narrowest target it sets). When entries have the same narrowest target, an exact `rule` name overrides a `*` pattern, so setting `"*"` to `"info"` in `kube-system` while keeping `security.nonRoot` at `"error"` uses two entries with `namespace = "kube-system"`.
-2. **Package `accept` entry or `meta.unsafe` grant**, unless `scorecard.levels."<rule>".honorPackageAcceptances = false`.
+2. **Package `accept` entry**, unless `scorecard.levels."<rule>".honorPackageAcceptances = false`.
 3. **Cluster-wide `scorecard.levels."<rule>"`.**
 4. **Built-in level capped at `scorecard.maxDefaultLevel`** (default `"warning"`). The built-in level comes from the rule's `severity`, falling back to `scorecard.ruleDefaults.severity`, then `"warning"`.
 
@@ -370,6 +376,7 @@ Accepted findings record the `severity` they would have without the acceptance (
 | Unknown name or unmatched pattern in `scorecard.levels` or `scorecard.exceptions` | `[K7580]` suggesting the new name of a renamed rule or the closest match |
 | Rule split into multiple rules in `scorecard.levels` or `scorecard.exceptions` | `[K1272]` listing the replacement rules |
 | `validation.*` or `podSecurity.*` check name | Rejects the entry because guard checks cannot be modified |
+| Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K5880]` saying the rule was removed and that `instances.<namespace>.<name>.approve` covers it now |
 | Missing or blank `reason` when setting `"off"`, lowering a level, or setting `accept = true` | Prints the setting with `reason = "..."` |
 | `level = "off"` in `scorecard.exceptions` | Prints the entry rewritten with `accept = true` |
 | `*` wildcard in a `scorecard.levels` key, or in `instance`, `object`, or `container` | Lists the fields that accept `*` wildcards |
@@ -390,7 +397,6 @@ When a cluster still sets `scorecard.ruleOverrides` or `scorecard.maxSeverity`, 
 | Previous (`ruleOverrides` and `maxSeverity`) | Current (`levels`, `exceptions`, and `maxDefaultLevel`) |
 | --- | --- |
 | `maxSeverity` capped explicit overrides too | Explicit levels apply directly; `"error"` fails the build under any cap |
-| `byNamespace` and `byOwner` left `meta.unsafe` grant findings accepted | `level` exceptions override `meta.unsafe` grants; add a narrower `accept = true` entry to keep one accepted |
 | `"*"` matched scorecard rules only | `rule = "*"` matches `library.*` warnings too |
 | `byRule` overrode `byOwner`, and `byOwner` overrode `byNamespace` | `scorecard.exceptions` overrides `scorecard.levels`, and `namespace` overrides `owner` |
 | Overlapping keys in a section used Nix attribute order (patterns beat exact names) | Exact `rule` names beat `*` patterns; equal-specificity conflicts between two exact names or two patterns fail the build |
@@ -408,7 +414,7 @@ kix.scorecard.effectiveSeverity {
 }
 ```
 
-`effectiveSeverity` returns `"info"`, `"warning"`, `"error"`, or `null`. It returns `null` when the scorecard is disabled, the rule is `"off"`, or a `scorecard.exceptions` entry accepts the finding. Pass the optional `owner`, `instanceName`, `object` (`<Kind>/<name>`), and `container` fields so scoped `scorecard.exceptions` entries at those targets are included. Package `accept` entries and `meta.unsafe` grants are excluded from the return value. Passing a renamed rule name fails the build with `[K7580]` and gives the new name. Passing a rule that was split into multiple rules fails with `[K1272]` and lists the replacement rules.
+`effectiveSeverity` returns `"info"`, `"warning"`, `"error"`, or `null`. It returns `null` when the scorecard is disabled, the rule is `"off"`, or a `scorecard.exceptions` entry accepts the finding. Pass the optional `owner`, `instanceName`, `object` (`<Kind>/<name>`), and `container` fields so scoped `scorecard.exceptions` entries at those targets are included. Package `accept` entries are excluded from the return value. Passing a renamed rule name fails the build with `[K7580]` and gives the new name. Passing a rule that was split into multiple rules fails with `[K1272]` and lists the replacement rules.
 
 :::tip[Use it in a task]
 See [Override scorecard severity](/docs/how-to/policy-ci-and-compliance/override-scorecard-severity/), [Disable scorecard rules](/docs/how-to/policy-ci-and-compliance/disable-scorecard-rules/), and [Fail the build on scorecard findings](/docs/how-to/policy-ci-and-compliance/fail-the-build-on-scorecard-findings/).
@@ -418,20 +424,17 @@ See [Override scorecard severity](/docs/how-to/policy-ci-and-compliance/override
 
 Defined in `kix.rules.security` (`kix/lib/rules/security.nix`). Unless noted otherwise, `manifest` rules in this category apply to `Deployment`, `StatefulSet`, `DaemonSet`, `Job`, and `CronJob` resources.
 
-| Rule | Level | Declared severity | `meta.unsafe` exemption | What it checks |
-| --- | --- | --- | --- | --- |
-| `security.secretSourceAccepted` | `manifest` | `error` | none | When `cluster.secrets.accept` is non-null, checks every `Secret` and `scope.mkSecretRef` marker to ensure all non-`plain` keys come from an accepted source (`inline`, `sops`, `external`, `controller`, or `configuration`). |
-| `security.nonRoot` | `manifest` | `error` | `"run-as-root"` | Every regular and init container resolves to `runAsNonRoot = true`, or to `runAsNonRoot = null` with a non-zero `runAsUser` (container `securityContext` overrides pod `securityContext`). |
-| `security.noPrivileged` | `manifest` | `error` | `"privileged"` | No regular or init container sets `securityContext.privileged = true`. |
-| `security.readOnlyRootfs` | `manifest` | `warning` | none | Every regular and init container sets `securityContext.readOnlyRootFilesystem = true`. |
-| `security.noHostNetwork` | `manifest` | `error` | `"host-network"` | The pod spec does not enable `hostNetwork`, `hostPID`, or `hostIPC`. |
-| `security.noClusterAdmin` | `manifest` | `error` | `"cluster-admin"` | Checks `ClusterRoleBinding` and `ClusterRole` resources: no `ClusterRoleBinding` may bind `cluster-admin`, and no `ClusterRole` rule may set `"*"` on all three of `apiGroups`, `resources`, and `verbs`. |
-| `security.noLatestTag` | `manifest` | `warning` | none | Every regular and init container image has an explicit tag other than `:latest`. |
-| `security.noUnresolvedPlaceholder` | `manifest` | `warning` | none | No container image string contains `REPLACE_ME`, `REPLACEME`, `CHANGE_ME`, `CHANGEME`, `PLACEHOLDER`, `TODO`, `FIXME`, `XXX`, or an unexpanded `${...}`. |
-| `security.hasNetworkPolicy` | `namespace` | `warning` | none | Every namespace containing a `Deployment`, `StatefulSet`, or `DaemonSet` also contains at least one `NetworkPolicy` or enforcer policy kind (`out.netpol.policyKinds`). |
-| `security.noWidenedNetworkPolicy` | `cluster` | `warning` | none | Checks `NetworkPolicy` objects annotated with `kix.run/network-policy-widened`, which Kix sets when a standard `NetworkPolicy` allows broader traffic than intended (for example, CIDR rules matching in-cluster IPs or brief outbound traffic during pod startup on EKS). Reports one summary per reason code with the affected policy count: a warning when setting a `cluster.network` option narrows the rule, or `info` for a platform limit that no setting changes. Also records an `info` finding per affected policy. Run `kix check -v` to list `info` findings. Raising this rule to `error` in `scorecard.levels` fails the build only on reasons a `cluster.network` setting can fix. See [Standard NetworkPolicy](/docs/reference/cluster-configuration/#standard-networkpolicy). |
+| Rule | Level | Declared severity | What it checks |
+| --- | --- | --- | --- |
+| `security.secretSourceAccepted` | `manifest` | `error` | When `cluster.secrets.accept` is non-null, checks every `Secret` and `scope.mkSecretRef` marker to ensure all non-`plain` keys come from an accepted source (`inline`, `sops`, `external`, `controller`, or `configuration`). |
+| `security.nonRoot` | `manifest` | `error` | Every regular and init container resolves to `runAsNonRoot = true`, or to `runAsNonRoot = null` with a non-zero `runAsUser` (container `securityContext` overrides pod `securityContext`). |
+| `security.readOnlyRootfs` | `manifest` | `warning` | Every regular and init container sets `securityContext.readOnlyRootFilesystem = true`. |
+| `security.noLatestTag` | `manifest` | `warning` | Every regular and init container image has an explicit tag other than `:latest`. |
+| `security.noUnresolvedPlaceholder` | `manifest` | `warning` | No container image string contains `REPLACE_ME`, `REPLACEME`, `CHANGE_ME`, `CHANGEME`, `PLACEHOLDER`, `TODO`, `FIXME`, `XXX`, or an unexpanded `${...}`. |
+| `security.hasNetworkPolicy` | `namespace` | `warning` | Every namespace containing a `Deployment`, `StatefulSet`, or `DaemonSet` also contains at least one `NetworkPolicy` or enforcer policy kind (`out.netpol.policyKinds`). |
+| `security.noWidenedNetworkPolicy` | `cluster` | `warning` | Checks `NetworkPolicy` objects annotated with `kix.run/network-policy-widened`, which Kix sets when a standard `NetworkPolicy` allows broader traffic than intended (for example, CIDR rules matching in-cluster IPs or brief outbound traffic during pod startup on EKS). Reports one summary per reason code with the affected policy count: a warning when setting a `cluster.network` option narrows the rule, or `info` for a platform limit that no setting changes. Also records an `info` finding per affected policy. Run `kix check -v` to list `info` findings. Raising this rule to `error` in `scorecard.levels` fails the build only on reasons a `cluster.network` setting can fix. See [Standard NetworkPolicy](/docs/reference/cluster-configuration/#standard-networkpolicy). |
 
-When a package declares one of the four `meta.unsafe` grants above, findings from the corresponding security rule are [accepted](#accepted-findings) with `by = "grant"`, and [`architecture.noUnsafeGrants`](#built-in-architecture-rules) records an `info` finding for the grant.
+Privileged containers, the node's network, PID, and IPC namespaces, and bindings to `cluster-admin` are not scorecard rules. The check `podSecurity.approve` fails the build for them unless the cluster approves them (see [Pod security floor and approvals](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals)). `security.nonRoot` stays a scorecard rule. A cluster accepts it for an instance with a `scorecard.exceptions` entry (see [Cluster settings on accepted findings](#cluster-settings-on-accepted-findings)).
 
 ## Built-in reliability rules
 
@@ -467,7 +470,6 @@ Defined in `kix.rules.architecture` (`kix/lib/rules/architecture.nix`). These ru
 | `architecture.annotationOwnerIsDependency` | `package` | `warning` | Domain-prefixed keys in `metadata.annotations` must belong to a reserved domain (`kubernetes.io`, `k8s.io`, `kix.run`, `helm.sh`, `kubebuilder.io`), a domain in `scorecard.knownAnnotationDomains`, a domain in `annotationDomains` on a `kix.mkImport` instance in the cluster (no dependency required unless a managed package also declares it), or a domain declared in an in-cluster package's `meta.annotationDomains` that this package depends on (directly or transitively). |
 | `architecture.controllerRequiresCrds` | `package` | `warning` | When a package renders at least one `CustomResourceDefinition` and at least one `Deployment`, `StatefulSet`, or `DaemonSet`, at least one of those workloads must depend on one of the definitions (through `requires`, `extraDeps`, or string context). Listing the definitions in `root.requires` orders consumers after them, not the controller. |
 | `architecture.noUntrackedReferences` | `cluster` | `info` | Audits every [`kix.untrackedRef`](/docs/reference/composition-helpers/#facts-and-untrackedref) name that does not identify a creator via `{ kind; name; by; }` or a single-owner `{ name; by = "self"; }`. |
-| `architecture.noUnsafeGrants` | `package` | `info` | Lists every grant in a package's `meta.unsafe` (`"raw-pvc"`, `"host-network"`, `"privileged"`, `"run-as-root"`, `"cluster-admin"`). |
 | `architecture.distinctWorkloadSelectors` | `package` | `error` | Within a package instance, no `Deployment`, `StatefulSet`, `DaemonSet`, or `Job` `spec.selector` (`matchLabels` and `matchExpressions`) may match another workload's pod template labels. |
 | `architecture.consistentPortNames` | `package` | `warning` | A named container port must map to the same port number across all workloads in the same package instance. |
 | `architecture.distinctSameKindLabels` | `package` | `error` | When an instance renders multiple `Service` objects, no Service's `metadata.labels` may be equal to or a subset of another Service's `metadata.labels` (add a distinguishing label such as `app.kubernetes.io/component`). |
@@ -490,6 +492,7 @@ Every built-in finding Kix reports has a `<group>.<name>` identifier, listed in 
 | `package.<package>.*` | [Warnings declared by packages](#package-warnings) | `policy` |
 | `scorecard.unusedAcceptance` | [`accept` entries that match no finding](#unused-acceptances) | `policy` |
 | `validation.*` | Cross-resource [validation checks](/docs/reference/validation-checks/) | `guard` |
+| `podSecurity.approve` | Pods that use a control the floor (`cluster.podSecurity`) refuses and their instance's `approve` does not cover, and approvals no pod uses | `guard` |
 | `podSecurity.level` | Workloads that violate their namespace's Pod Security Standard | `guard` |
 
 Kix prints the finding name before each warning or failed check message. For example:
@@ -508,7 +511,7 @@ If `scorecard.levels` or `scorecard.exceptions` names an unknown or renamed rule
 - Format each name as `<group>.<name>`, using `lowerCamelCase` letters and digits joined by a single dot.
 - Format [package-declared warnings](#package-warnings) as `package.<package>.<name>`, where `<package>` is the package's `meta.name` (lowercase letters, digits, and hyphens) and `<name>` is `lowerCamelCase`, such as `package.spegel.multiNodeUnset`.
 - Describe what was checked or found, leaving out the severity (`warn`, `error`), message, or fix.
-- Scorecard rules and `validation.*` checks state the requirement: `hasLivenessProbe`, `noHostNetwork`, `serviceAccountExists`, `singleAutoscaler`, `validLabelSelector`, `uniqueResources`.
+- Scorecard rules and `validation.*` checks state the requirement: `hasLivenessProbe`, `noLatestTag`, `serviceAccountExists`, `singleAutoscaler`, `validLabelSelector`, `uniqueResources`.
 - `library.*` warnings state the condition Kix found: `noDnsInstance`, `availabilityCapped`. Names end in `Unverified` when Kix could not verify a cluster requirement, and in `Unset` when a cluster option is unset.
 - Give each distinct condition its own name. Two checks share a name only when you would always configure them together.
 - Each scorecard rule checks a single condition on a container or resource, so an `accept` entry or exception covers only that condition.

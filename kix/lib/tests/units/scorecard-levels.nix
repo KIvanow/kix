@@ -615,7 +615,7 @@ in
     && passes {
       exceptions = [
         (exception {
-          rule = "architecture.noUnsafeGrants";
+          rule = nonRoot;
           namespace = "a";
         } { accept = true; })
       ];
@@ -712,6 +712,21 @@ in
     ] (at "library.noDnsInstanse")
     && refuses [ "Fix any typo" ] { levels."nothing.likeAnyRule" = "error"; };
 
+  # The name of a removed rule is refused, and the fix says what reports
+  # the problem now.
+  scorecard-levels-removed-rule-says-what-replaced-it =
+    refuses [ "`security.noPrivileged` was removed [K5880]" "podSecurity.approve" ] {
+      levels."security.noPrivileged" = "error";
+    }
+    && refuses [ "`architecture.noUnsafeGrants` was removed [K5880]" ] {
+      exceptions = [
+        (exception {
+          rule = "architecture.noUnsafeGrants";
+          namespace = "a";
+        } { accept = true; })
+      ];
+    };
+
   # A rule's earlier name is refused in both options, and the fix gives the
   # names it has now. A name that several rules replaced is refused with the
   # id of that change. A pattern that matched only an earlier name is refused
@@ -753,11 +768,11 @@ in
     in
     (
       wrong == { }
-      && builtins.length (builtins.attrNames renames) >= 16
+      && builtins.length (builtins.attrNames renames) >= 15
       && builtins.elem "K7580" (ids {
         exceptions = [
           {
-            rule = "architecture.unsafe*";
+            rule = "architecture.fqdn*";
             namespace = "a";
             level = "error";
           }
@@ -790,17 +805,14 @@ in
     }));
 
   # `honorPackageAcceptances = false` returns a finding that a package's
-  # `accept` entry or `meta.unsafe` grant accepted to its level, and the
-  # entry is not reported as unused.
+  # `accept` entry accepted to its level, and the entry is not reported as
+  # unused.
   scorecard-levels-can-ignore-package-acceptances =
     let
       ignore = rule: { levels.${rule}.honorPackageAcceptances = false; };
       byPackage = web { accept = accepting; };
-      byGrant = web { meta.unsafe = [ "run-as-root" ]; };
       honored = reportOf byPackage { };
       returned = reportOf byPackage (ignore probes);
-      granted = reportOf byGrant { };
-      ungranted = reportOf byGrant (ignore nonRoot);
     in
     (
       ofRule probes honored.findings == [ ]
@@ -808,12 +820,8 @@ in
       && builtins.length (ofRule probes returned.findings) == 2
       && returned.accepted == [ ]
       && ofRule "scorecard.unusedAcceptance" returned.findings == [ ]
-      && ofRule nonRoot granted.findings == [ ]
-      && builtins.length (ofRule nonRoot granted.accepted) == 2
-      && builtins.length (ofRule nonRoot ungranted.findings) == 2
-      && ofRule nonRoot ungranted.accepted == [ ]
     )
-    || throw "honorPackageAcceptances: ${builtins.toJSON returned.summary} ${builtins.toJSON ungranted.summary}";
+    || throw "honorPackageAcceptances: ${builtins.toJSON returned.summary}";
 
   # An accepting entry of `scorecard.exceptions` marks the findings it
   # matches as accepted by the cluster, down to one container. One that
@@ -939,51 +947,6 @@ in
         second
       ])
     }";
-
-  # An entry of `scorecard.exceptions` that sets a level applies to a
-  # finding that a `meta.unsafe` grant covers, as it does to one a package
-  # accepts. A narrower accepting entry keeps the finding accepted.
-  scorecard-levels-exception-wins-over-a-grant =
-    let
-      granted = web { meta.unsafe = [ "run-as-root" ]; };
-      lowered = exception {
-        rule = "security.*";
-        namespace = "a";
-      } { level = "info"; };
-      kept = exception {
-        rule = nonRoot;
-        instance = "a/web";
-      } { accept = true; };
-      byGrant = reportOf granted { };
-      byEntry = reportOf granted { exceptions = [ lowered ]; };
-      byBoth = reportOf granted {
-        exceptions = [
-          lowered
-          kept
-        ];
-      };
-      raised = clusterOf granted {
-        exceptions = [
-          {
-            rule = nonRoot;
-            namespace = "a";
-            level = "error";
-          }
-        ];
-      };
-      by = report: lib.unique (map (f: f.accepted.by) (ofRule nonRoot report.accepted));
-    in
-    (
-      by byGrant == [ "grant" ]
-      && ofRule nonRoot byGrant.findings == [ ]
-      && by byEntry == [ ]
-      && levelsOf nonRoot byEntry == [ "info" ]
-      && by byBoth == [ "cluster" ]
-      && ofRule nonRoot byBoth.findings == [ ]
-      && lib.unique (map (f: f.severity) (ofRule nonRoot byBoth.accepted)) == [ "info" ]
-      && evalFails raised
-    )
-    || throw "grant against exception: ${builtins.toJSON byEntry.summary} ${builtins.toJSON byBoth.summary}";
 
   # A library warning takes the same settings as a rule. One that is off
   # leaves the build's warnings. One at `info` or accepted moves to the
@@ -1214,7 +1177,6 @@ in
   scorecard-levels-rewrite-keeps-the-result =
     let
       grace = "reliability.hasTerminationGracePeriod";
-      granted = web { meta.unsafe = [ "run-as-root" ]; };
 
       # What the old settings reported, as each rule's level, with who
       # accepted it in brackets.
@@ -1366,40 +1328,6 @@ in
             ];
       };
       expected = lib.mapAttrs (_: _: "warning") default;
-    }
-    # A byNamespace entry left a granted finding accepted. The entry of
-    # `scorecard.exceptions` does not, and a narrower acceptance does.
-    && differs {
-      package = granted;
-      old.ruleOverrides.byNamespace.a."security.*".severity = "info";
-      needles = [
-        "kept findings accepted when a package's `meta.unsafe` grant covered them"
-        "`${nonRoot}`"
-        "accept = true"
-      ];
-      printed = allInfo // {
-        "architecture.noUnsafeGrants" = "info";
-        ${probes} = "warning";
-        ${nonRoot} = "info";
-      };
-      advised =
-        new:
-        new
-        // {
-          exceptions = new.exceptions ++ [
-            {
-              rule = nonRoot;
-              instance = "a/web";
-              accept = true;
-              reason = why;
-            }
-          ];
-        };
-      expected = allInfo // {
-        "architecture.noUnsafeGrants" = "info";
-        ${probes} = "warning";
-        ${nonRoot} = "info (cluster)";
-      };
     }
     # Under one namespace, a pattern was first in attribute order and won
     # over an exact name. Now the exact name wins.

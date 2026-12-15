@@ -93,7 +93,7 @@
 # pod's tags.
 #
 # The node agents run as root with the host's /proc, cgroups, pod logs, and
-# /var/run mounted (`meta.unsafe`). /var/run holds the container runtime's
+# /var/run mounted (`scope.createdPods`). /var/run holds the container runtime's
 # socket, and access to it is equivalent to root on the node.
 #
 # Kubelet: the node agents read their own node's kubelet on TCP 10250 and
@@ -347,13 +347,6 @@ in
     scope = "cluster";
     # The node agents read Autodiscovery annotations on every pod.
     annotationDomains = [ "ad.datadoghq.com" ];
-    # The operator runs the node agents as root with hostPath volumes (the
-    # host's /proc, cgroups, pod logs, and /var/run with the container
-    # runtime's socket), which the baseline Pod Security level forbids.
-    podSecurity = "privileged";
-    # The node agents read the host's /proc, cgroups, root-owned pod log
-    # files (mode 0640), and the container runtime's socket.
-    unsafe = [ "run-as-root" ];
   };
 
   deps.datadogOperator.assertions = dep: [
@@ -813,6 +806,19 @@ in
               (fromAgents agentSelector agentPorts)
             ]
             ++ lib.optional (clusterAgentReplicas > 1) (fromAgents clusterAgentSelector peerPorts);
+          };
+
+          # The operator creates the node agents' DaemonSet from the
+          # DatadogAgent resource, so Kix never renders their pods.
+          nodeAgentPods = scope.createdPods {
+            runAsRoot = "the node agents read root-owned pod log files (mode 0640) and the host's /proc";
+            hostPath = {
+              "/proc" = "reads the host's process and network statistics";
+              "/sys/fs/cgroup" = "reads each container's resource use from its cgroup";
+              "/var/log/pods" = "collects pod logs";
+              "/var/run" =
+                "reads the container runtime's socket for container metadata, which equals root on the node";
+            };
           };
 
           root = {

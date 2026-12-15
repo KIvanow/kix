@@ -14,7 +14,7 @@
 
 let
   inherit (import ../core/error.nix { inherit lib; }) fail named;
-  podSecurity = import ./pod-security.nix { inherit lib; };
+  approvals = import ./approvals.nix { inherit lib; };
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   kixAnnotations = import ../core/annotations.nix;
   kixKeys = kixAnnotations.keys;
@@ -472,8 +472,32 @@ in
                 + "\n  root = self.main;";
             };
 
+        # Storage composes in the cluster definition: a claim is an instance
+        # of its own, whose package's root is the claim. Any other package
+        # takes a `storage` dependency instead of building a claim.
+        _rawClaimCheck =
+          let
+            plainPath = r: builtins.unsafeDiscardStringContext r.outPath;
+            claims = builtins.filter (
+              r: (r.kind or null) == "PersistentVolumeClaim" && plainPath r != plainPath rootRes
+            ) _partResourcesFromParts;
+          in
+          if claims == [ ] then
+            null
+          else
+            fail {
+              instance = "${namespaceName}/${instanceName}";
+              message = "[K5880] PersistentVolumeClaim '${
+                (builtins.head claims).name or "?"
+              }' is built directly by this package. Only a package whose root is the claim, such as `persistent-volume-claim`, builds one.";
+              fix =
+                "Declare a `storage` dependency and mount it with "
+                + "`kix.mount.pvc storage { mountPath = ...; }`, and add a "
+                + "`persistent-volume-claim` instance in the cluster definition.";
+            };
+
         allPartResources = builtins.seq _rootRendersCheck (
-          _partResourcesFromParts ++ _scopeInjectedResources
+          builtins.seq _rawClaimCheck (_partResourcesFromParts ++ _scopeInjectedResources)
         );
 
         localRegistry = builtins.foldl' (
@@ -716,7 +740,7 @@ in
             map (r: {
               kind = r.rawManifest.kind;
               name = r.rawManifest.metadata.name or null;
-              needs = podSecurity.needs r.rawManifest;
+              needs = approvals.needsOf r.rawManifest;
               reasons = r._needs or { };
             }) (builtins.filter (r: (r.rawManifest or { }) ? kind) shippedResources)
           );

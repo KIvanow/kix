@@ -155,8 +155,6 @@ in
       }
     ];
     annotationDomains = [ "tailscale.com" ];
-    podSecurity = "privileged";
-    unsafe = [ "privileged" ];
     availability = {
       max = "none";
       reason = "The Tailscale operator stores a single tailnet device identity in Secret `<instance>-state`, so multiple pods would share and overwrite the same tailnet node state.";
@@ -653,6 +651,12 @@ in
                   { to = "world"; }
                 ];
               };
+        };
+
+        # The operator creates the proxies' pods from tailscale.com
+        # resources, so Kix never renders them.
+        proxyPods = scope.createdPods {
+          privileged = "each proxy's init container enables IP forwarding on its node";
         };
 
         root = {

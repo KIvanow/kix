@@ -76,17 +76,29 @@ let
     ];
   };
 
-  clusterWith =
-    package:
+  # What `logAgentSpec` uses beyond the baseline floor.
+  logAgentApproval = {
+    hostPath = [ "/var/log" ];
+    capabilities = [ "DAC_READ_SEARCH" ];
+  };
+
+  clusterWithApproval =
+    approve: package:
     mkCluster [
       baseInstances
       {
-        namespaces.logging.podSecurity = "privileged";
-        instances.logging.agent.package = package;
+        instances.logging.agent = {
+          inherit package approve;
+        };
       }
     ];
 
-  builds = package: builtins.deepSeq (manifests (clusterWith package)) true;
+  clusterWith = clusterWithApproval logAgentApproval;
+
+  buildsWith =
+    approve: package: builtins.deepSeq (manifests (clusterWithApproval approve package)) true;
+
+  builds = buildsWith logAgentApproval;
 
   # A Helm chart that renders `logAgentSpec` as DaemonSet `chart-agent`.
   stubHelm = import ../../helm.nix {
@@ -313,7 +325,7 @@ in
       refused (configMap {
         needs.hostPath = "reads logs";
       })
-      && builds (configMap { })
+      && buildsWith { } (configMap { })
     )
     || throw "`needs` on a ConfigMap was accepted, or the ConfigMap failed without it";
 
@@ -343,7 +355,16 @@ in
             root = self.agent;
           };
       };
-      podNeeds = (clusterWith package).instances.logging.agent._podNeeds;
+      podNeeds =
+        (clusterWithApproval (
+          logAgentApproval
+          // {
+            createdPods = {
+              privileged = true;
+              capabilities = [ "NET_ADMIN" ];
+            };
+          }
+        ) package).instances.logging.agent._podNeeds;
       agent = builtins.head podNeeds.workloads;
     in
     (
@@ -402,7 +423,7 @@ in
       && refused (with' {
         privileged = "";
       })
-      && builds (with' {
+      && buildsWith (logAgentApproval // { createdPods.hostPath = [ "/var/log" ]; }) (with' {
         hostPath."/var/log" = "reads logs";
       })
       && builds (with' { })

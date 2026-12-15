@@ -107,6 +107,9 @@ let
     (entry "guard" "error" "podSecurity.level"
       "A workload meets its namespace's enforced Pod Security Standard"
     )
+    (entry "guard" "error" "podSecurity.approve"
+      "The cluster approves every control an instance's pods use beyond the floor, and every approval is used"
+    )
   ];
 in
 rec {
@@ -149,10 +152,28 @@ rec {
     "architecture.fqdnWithoutContext" = "architecture.noLiteralServiceFqdn";
     "architecture.clusterDomainLiteral" = "architecture.noClusterDomainLiteral";
     "architecture.annotationDomainOwnership" = "architecture.annotationOwnerIsDependency";
-    "architecture.unsafeGrants" = "architecture.noUnsafeGrants";
     "architecture.untrackedReferences" = "architecture.noUntrackedReferences";
     "architecture.externalMonitorTargets" = "architecture.noExternalMonitorTargets";
   };
+
+  # Map the name of a rule an earlier release removed to a sentence that
+  # says what reports it now.
+  removed =
+    let
+      byApproval =
+        name: control:
+        "`${name}` was removed [K5880]. The build now fails for ${control} unless the cluster sets `instances.<namespace>.<name>.approve`, and the check `podSecurity.approve` reports it.";
+    in
+    {
+      "security.noPrivileged" = byApproval "security.noPrivileged" "a privileged container";
+      "security.noHostNetwork" =
+        byApproval "security.noHostNetwork" "a pod on the node's network, PID, or IPC namespace";
+      "security.noClusterAdmin" = byApproval "security.noClusterAdmin" "a binding to cluster-admin";
+      "architecture.noUnsafeGrants" =
+        "`architecture.noUnsafeGrants` was removed [K5880] with `meta.unsafe`. A cluster approves what an instance's pods use in `instances.<namespace>.<name>.approve`.";
+      "architecture.unsafeGrants" =
+        "`architecture.unsafeGrants` was removed [K5880] with `meta.unsafe`. A cluster approves what an instance's pods use in `instances.<namespace>.<name>.approve`.";
+    };
 
   # Return the names that replaced `name`, or [ ] for a name that was never
   # renamed.
@@ -201,7 +222,9 @@ rec {
       near = nearest known name;
       targets = newNames name;
     in
-    if targets != [ ] && builtins.all (t: builtins.elem t known) targets then
+    if removed ? ${name} then
+      removed.${name}
+    else if targets != [ ] && builtins.all (t: builtins.elem t known) targets then
       renamedSentence name
     else if near != null then
       "Did you mean `${near}` instead of `${name}`?"

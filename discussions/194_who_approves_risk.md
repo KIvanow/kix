@@ -1,6 +1,6 @@
 # 194: Who approves a workload's risk
 
-**Status:** RFC/Draft
+**Status:** Accepted. Steps 1 to 4 implemented; section 8 records where step 3 differs from this text.
 **Related:** `115_pod_spec_hardening_pass.md`, `127_compiler_target_model.md`, `192_virtual_clusters.md`, `193_clusters_as_dependencies.md`
 
 ## 1. Problem
@@ -344,3 +344,40 @@ nothing uses.
 6. **Debug containers.** Kix never renders ephemeral containers; a person
    adds them with `kubectl debug`. The namespace label governs them, so Kix
    needs no approval path for them.
+
+## 8. Step 3 as built
+
+Step 3 follows sections 3.1 to 3.7 with these differences.
+
+- **An approval that the floor already allows is an error.** The error for an
+  approval no pod uses also covers an entry such as `runAsRoot` at
+  `baseline`, and says the floor allows it. Each approval then names a real
+  exception to the floor.
+- **The restricted floor checks only needs.** An unset `seccompProfile` or
+  `allowPrivilegeEscalation` is a hardening defect, not a need. The
+  namespace's `enforce` label catches it, through the existing level check.
+- **`clusterAdmin` is the only RBAC need.** Kix reads it from a
+  ClusterRoleBinding to `cluster-admin`, or from a ClusterRole that grants
+  every verb on every resource. The package gives its reason in
+  `needs.clusterAdmin` on the builder. The other RBAC risks in 7.5 are not
+  built.
+- **Raw claims are derived, not approved.** A package builds a
+  PersistentVolumeClaim only as its root object, which is what the
+  `persistent-volume-claim` package does. A claim elsewhere is an error.
+- **`security.nonRoot` stays a scorecard rule.** It lost its grant. A cluster
+  that raises it to `error` accepts it per instance in `scorecard.exceptions`.
+  `security.noPrivileged`, `security.noHostNetwork`,
+  `security.noClusterAdmin` and `architecture.noUnsafeGrants` were removed,
+  since the approval check covers what they reported.
+- **Labels come from approvals, not from built pods.** The `enforce` level of
+  a namespace is the most permissive level its active instances' approvals
+  need, so the label does not depend on the pods it then checks. An explicit
+  `namespaces.<ns>.podSecurity` stricter than an approval needs is an error.
+- **`namespaces.<ns>.podSecurity` stays** as the escape hatch for pods an
+  operator creates when its package does not yet declare `createdPods` (step
+  5).
+
+Not built in step 3, still open:
+
+- `warn` and `audit` labels at the floor (3.9.1).
+- Naming the `partsOverlays` entry that caused a need in the error (3.7).

@@ -50,6 +50,7 @@ let
       evaluateInstanceConfig
       buildEntriesOf
       discoverBuildDeps
+      callBuild
       ;
   };
   namespaceMod = import ./namespace.nix { inherit lib k8s; };
@@ -95,7 +96,13 @@ let
       roles
       ;
     inherit (namespaceMod) mkNamespace;
-    inherit (auto) computeAutoInstances possibleInstanceNames normalizeAvailablePackages;
+    inherit (auto)
+      computeAutoInstances
+      possibleInstanceNames
+      normalizeAvailablePackages
+      peekMetas
+      peekAvailableMetas
+      ;
     inherit (resolve)
       buildResolutionIndex
       callPackagePhase1

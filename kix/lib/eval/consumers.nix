@@ -32,6 +32,7 @@ let
   consumerLabel = kixAnnotations.keys.consumerLabel;
 
   inherit (import ../core/util.nix { inherit lib; }) plain groupOf;
+  packageLib = import ../core/package.nix { inherit lib; };
 
   # Hash the normalized JSON of an interface file so reformatted copies match
   # the file written by the platform build. Both Activation records store this
@@ -236,7 +237,7 @@ in
             message = "cluster '${name}' (platform): consumers.${consumer}.services lists '${key}', which is not an instance in cluster '${name}'.";
             fix = "Write the service as \"<namespace>/<instance>\" matching an instance in `instances.<namespace>.<instance>`, or remove '${key}' from consumers.${consumer}.services.";
           }
-        else if (instCfg.package._type or "") == "kix-import" then
+        else if packageLib.isImport instCfg.package then
           fail {
             message = "cluster '${name}' (platform): consumers.${consumer}.services lists '${key}', which is a kix.mkImport instance for an external service. Platform interfaces publish only services that cluster '${name}' manages.";
             fix = "Remove '${key}' from consumers.${consumer}.services in cluster '${name}', and declare `kix.mkImport` for '${key}' directly in consumer '${consumer}'s cluster definition.";

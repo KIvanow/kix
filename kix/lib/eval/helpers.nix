@@ -26,6 +26,74 @@ rec {
     "VolumeAttachment"
   ];
 
+  # Return the key `<namespace>/<instance>` that names an instance in
+  # indexes, in a resource's `_builtBy`, and in messages.
+  instKey = ns: inst: "${ns}/${inst}";
+
+  # Return the key of an evaluated instance, read from its `_meta`.
+  instKeyOf = inst: instKey (inst._meta.namespaceName or "?") (inst._meta.instanceName or "?");
+
+  # Return the namespace and instance name of a key `instKey` built, as
+  # `{ ns; inst; }`.
+  parseInstKey =
+    key:
+    let
+      parts = lib.splitString "/" key;
+    in
+    {
+      ns = builtins.elemAt parts 0;
+      inst = builtins.elemAt parts 1;
+    };
+
+  # Return a resource's store path without string context, for use as an
+  # attribute name.
+  pathKey = r: builtins.unsafeDiscardStringContext (toString r.outPath);
+
+  # Return `rs` with only the first resource of each store path. Keep every
+  # entry that has no store path.
+  dedupeByPath =
+    rs:
+    let
+      step =
+        acc: r:
+        let
+          key = if r ? outPath then pathKey r else null;
+        in
+        if key == null then
+          acc // { list = acc.list ++ [ r ]; }
+        else if acc.seen ? ${key} then
+          acc
+        else
+          {
+            seen = acc.seen // {
+              ${key} = true;
+            };
+            list = acc.list ++ [ r ];
+          };
+    in
+    (builtins.foldl' step {
+      seen = { };
+      list = [ ];
+    } rs).list;
+
+  # Return `roots` and every value `next` reaches from them, once per `key`,
+  # in breadth-first order.
+  closure =
+    { key, next }:
+    roots:
+    let
+      wrap = value: {
+        key = key value;
+        inherit value;
+      };
+    in
+    map (e: e.value) (
+      builtins.genericClosure {
+        startSet = map wrap roots;
+        operator = e: map wrap (next e.value);
+      }
+    );
+
   # Return `a // b`, or report the names both sets define through `fail`.
   # `error` takes those names as text and returns the record `fail` takes,
   # so the caller's `fail` names the instance and its package.

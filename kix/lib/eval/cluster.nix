@@ -222,21 +222,21 @@ in
 
       # Return the level a namespace gets when neither the cluster nor any of
       # its instances sets one. Kix enforces `baseline` on every namespace it
-      # deploys into or that the cluster declares. Kubernetes creates
-      # kube-system, kube-public, and kube-node-lease itself and runs its own
-      # pods there, which Kix cannot check, so those stay unlabelled.
+      # deploys a package into. Other software may run pods in a namespace
+      # that holds only imports, and Kubernetes or the platform runs its own
+      # pods in kube-system, kube-public, kube-node-lease, and
+      # `networkPolicy.platformNamespaces`. Kix cannot check those pods, so
+      # those namespaces stay unlabelled.
       podSecurityFloor = "baseline";
-      distributionNamespaces = [
+      unfloored = [
         "kube-system"
         "kube-public"
         "kube-node-lease"
-      ];
+      ]
+      ++ (cfg.networkPolicy.platformNamespaces or [ ]);
       floorOf =
         nsName:
-        if
-          !(builtins.elem nsName distributionNamespaces)
-          && (builtins.elem nsName deployedNsNames || cfg.namespaces ? ${nsName})
-        then
+        if builtins.elem nsName deployedNsNames && !(builtins.elem nsName unfloored) then
           podSecurityFloor
         else
           null;
@@ -1214,7 +1214,7 @@ in
             else if (cfg.namespaces.${ns}.podSecurity or null) != null then
               "set by namespaces.${ns}.podSecurity"
             else if instanceLevels ns == [ ] then
-              "the level Kix sets on a namespace when nothing asks for another [K5870]; set `namespaces.${ns}.podSecurity` or the package's meta.podSecurity to change it"
+              "Kix's default [K5870]; to allow these pods, set `namespaces.${ns}.podSecurity = \"privileged\"` in the cluster definition"
             else
               "the level its instances ask for in meta.podSecurity";
           ofInstance =

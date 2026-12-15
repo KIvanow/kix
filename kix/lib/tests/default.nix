@@ -3103,9 +3103,9 @@ let
 
     # A package that needs a Pod Security level gets it on its namespace;
     # a namespace pinned stricter than an instance needs is an eval error;
-    # a namespace nobody asks about gets baseline when Kix deploys into it
-    # or the cluster declares it, and no label when it holds only imports
-    # or is one Kubernetes creates itself.
+    # a namespace nobody asks about gets baseline when Kix deploys into it,
+    # and no label when it is declared but empty, holds only imports, or is
+    # a namespace Kubernetes or the platform runs its own pods in.
     t92-pod-security-level-from-package-meta =
       let
         privileged = mkCmPackage {
@@ -3121,6 +3121,8 @@ let
             namespaces.pinned.podSecurity = "restricted";
             instances.pinned.app.package = mkCmPackage { name = "pinned-cm"; };
             namespaces.empty = { };
+            networkPolicy.platformNamespaces = [ "platform" ];
+            instances.platform.agent.package = mkCmPackage { name = "platform-cm"; };
             instances.kube-system.sys.package = mkCmPackage { name = "sys-cm"; };
             instances.elsewhere.db.package = eval.mkImport { out = { }; };
           }
@@ -3140,13 +3142,14 @@ let
         label "virt" == "privileged"
         && label "plain" == "baseline"
         && label "pinned" == "restricted"
-        && label "empty" == "baseline"
+        && label "empty" == null
+        && label "platform" == null
         && label "kube-system" == null
         && label "elsewhere" == null
         && version == "v1.36"
         && conflict
       )
-      || throw "pod security: virt=${toString (label "virt")} plain=${toString (label "plain")} pinned=${toString (label "pinned")} empty=${toString (label "empty")} kube-system=${toString (label "kube-system")} elsewhere=${toString (label "elsewhere")} version=${toString version} conflict=${toString conflict}";
+      || throw "pod security: virt=${toString (label "virt")} plain=${toString (label "plain")} pinned=${toString (label "pinned")} empty=${toString (label "empty")} platform=${toString (label "platform")} kube-system=${toString (label "kube-system")} elsewhere=${toString (label "elsewhere")} version=${toString version} conflict=${toString conflict}";
 
     # Manifest rules see what the compiler derived, not only what the
     # package wrote: a probe rule that fires on PodDisruptionBudgets fires

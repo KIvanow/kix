@@ -104,14 +104,20 @@
 # reads. Etcd members reach each other as StatefulSet peers. A client in
 # the build that reads `out.endpoint` gets ingress to port 8443 from the
 # graph; a port-forward from the deploying machine is not subject to
-# network policy. Traffic across the boundary between host and tenant is
-# not written yet: tenant pods on the host run under the namespace's
-# default deny, so they cannot reach their own API server (8443) or their
-# CoreDNS (1053), and the control plane cannot call webhooks served by
-# tenant pods. A plain NetworkPolicy that selects tenant pods would make
-# them isolated, so the tenant's own NetworkPolicies would no longer be
-# the only rules that apply to them. The rules for this traffic are not
-# written yet.
+# network policy. vCluster creates the tenant pods on the host, so the
+# package writes their policies itself, selecting by the labels vCluster
+# sets on every copy (`vcluster.loft.sh/managed-by`,
+# `vcluster.loft.sh/namespace`), which a tenant cannot set:
+#   tenant pods -> the virtual cluster's CoreDNS, 1053 UDP and TCP
+#   tenant pods -> the API server, 8443 (the `kubernetes` Service inside)
+#   CoreDNS -> the node's resolver, port 53 (CoreDNS runs with
+#     `dnsPolicy: Default` and forwards to /etc/resolv.conf)
+#   API server -> tenant pods, every port, for admission webhooks served
+#     inside and the API server's proxy to pods and Services
+# Nothing lets tenant pods reach each other or the outside. Under the
+# namespace's default deny those pods are already isolated, so these rules
+# and the NetworkPolicies a tenant writes inside (which vCluster copies to
+# the host) add up.
 #
 # `out` (the cluster contract, `kix.contracts.experimental.cluster`):
 #   out.endpoint      "https://<instance>.<namespace>.svc.<domain>:443"
@@ -133,8 +139,10 @@
 # volume rules are not granted, so snapshots that include volumes fail.
 # The control plane has no CPU limit, as in the chart. A virtual cluster is
 # as available as its control plane: at `none`, a restart pauses every
-# repair inside it. Traffic between tenants and the host is
-# blocked under default deny (see network policy). A ClusterIP Service that
+# repair inside it. Under default deny, application traffic inside a virtual
+# cluster flows only where the tenant's own NetworkPolicies allow it, and
+# traffic between tenants and host workloads is not written (see network
+# policy). A ClusterIP Service that
 # Kix creates inside the virtual cluster settles on the second deploy:
 # vCluster ${release} recreates a Service created by server-side apply, and
 # its own field manager then co-owns the fields. `kix check` and a deploy
@@ -175,7 +183,15 @@ let
 
   apiPort = 8443;
   dnsPort = 1053;
-  dnsLabels."k8s-app" = "vcluster-kube-dns";
+  # The labels vCluster puts on every pod it copies to the host for this
+  # virtual cluster. A tenant cannot set them: vCluster overwrites its own
+  # `vcluster.loft.sh/*` labels on the copy.
+  tenantLabels."vcluster.loft.sh/managed-by" = name;
+  # The virtual cluster's CoreDNS, which runs in its `kube-system`.
+  dnsLabels = tenantLabels // {
+    "vcluster.loft.sh/namespace" = "kube-system";
+    "k8s-app" = "vcluster-kube-dns";
+  };
 
   # vCluster's CLI finds the control plane and etcd pods by these labels
   # (pkg/lifecycle/lifecycle.go, pkg/cli/certs/rotate_helm.go upstream).
@@ -200,8 +216,16 @@ let
   isOn = v: v == true || v == "true";
   namespacedName = lib.types.strMatching "[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-a-z0-9]*[a-z0-9])?";
   # Each workload selects on its own component, so the API Service selects
-  # no etcd member.
-  componentLabels = component: scope.selectorLabels // { "app.kubernetes.io/component" = component; };
+  # no etcd member. vCluster copies a tenant pod's labels to the host
+  # unchanged except `release` and its own `vcluster.loft.sh/*` labels, so
+  # `release` keeps a tenant pod out of these selectors and policies.
+  componentLabels =
+    component:
+    scope.selectorLabels
+    // {
+      "app.kubernetes.io/component" = component;
+      release = name;
+    };
   nonEmpty = v: (builtins.isList v || builtins.isAttrs v) && v != [ ] && v != { };
   at = cfg: path: lib.attrByPath path null cfg;
 
@@ -889,7 +913,7 @@ in
         }
       );
       default = [ ];
-      description = "Host Services to make reachable inside the virtual cluster (`networking.replicateServices.fromHost`). A list, so several definitions can add to it. Network policy for the traffic is not written yet.";
+      description = "Host Services to make reachable inside the virtual cluster (`networking.replicateServices.fromHost`). A list, so several definitions can add to it. The package writes no network policy for the traffic.";
     };
 
     resources = kix.options.resources {
@@ -1564,6 +1588,115 @@ in
             else
               null;
 
+          # vCluster creates the tenant pods on the host, so the graph
+          # derives no policy for them. These policies open the paths every
+          # virtual cluster needs: tenant pods to their CoreDNS and to their
+          # API server, CoreDNS to the node's resolver, and the API server to
+          # tenant pods, for admission webhooks and the API server's proxy.
+          # Traffic between tenant pods is left to the NetworkPolicies the
+          # tenant writes inside, which vCluster copies to the host.
+          plumbing =
+            let
+              netpol = scope.networkPolicyEnforcer.netpol;
+              cpSelector = componentLabels "control-plane";
+              ports = protocols: port: map (protocol: { inherit port protocol; }) protocols;
+              dnsPorts = ports [
+                "UDP"
+                "TCP"
+              ] dnsPort;
+              dnsPorts53 = ports [
+                "UDP"
+                "TCP"
+              ] 53;
+              apiPorts' = ports [ "TCP" ] apiPort;
+              policy =
+                args:
+                kix.operandPolicy (
+                  {
+                    inherit scope;
+                    operandOf = self.controlPlane;
+                  }
+                  // args
+                );
+            in
+            {
+              tenants = policy {
+                name = "${name}-tenants";
+                selector = tenantLabels;
+                egress = [
+                  (netpol.mkServiceEgressRule {
+                    selector = dnsLabels;
+                    namespace = ns;
+                    sourceNamespace = ns;
+                    ports = dnsPorts;
+                  })
+                  (netpol.mkServiceEgressRule {
+                    selector = cpSelector;
+                    namespace = ns;
+                    sourceNamespace = ns;
+                    ports = apiPorts';
+                  })
+                ];
+                ingress = [
+                  (netpol.mkCallerIngressRule {
+                    callerSelector = cpSelector;
+                    callerNamespace = ns;
+                    ports = [ ];
+                  })
+                ];
+              };
+              dns = policy {
+                name = "${name}-coredns";
+                selector = dnsLabels;
+                # vCluster runs CoreDNS with `dnsPolicy: Default` and
+                # `forward . /etc/resolv.conf`, so names outside the virtual
+                # cluster go to the node's resolver, not to the host's
+                # cluster DNS. The coredns package grants the same peers.
+                egress =
+                  (netpol.translateIntentRules {
+                    intents.upstream.egress = [
+                      {
+                        to = "world";
+                        entities = [
+                          "world"
+                          "host"
+                          "remote-node"
+                        ];
+                        ports = dnsPorts53;
+                      }
+                    ];
+                  }).egressRules;
+                ingress = [
+                  (netpol.mkCallerIngressRule {
+                    callerSelector = tenantLabels;
+                    callerNamespace = ns;
+                    ports = dnsPorts;
+                  })
+                ];
+              };
+              controlPlane = policy {
+                name = "${name}-control-plane-tenants";
+                # The control plane's pods have a template in the build.
+                operandOf = null;
+                selector = cpSelector;
+                egress = [
+                  (netpol.mkServiceEgressRule {
+                    selector = tenantLabels;
+                    namespace = ns;
+                    sourceNamespace = ns;
+                    ports = [ ];
+                  })
+                ];
+                ingress = [
+                  (netpol.mkCallerIngressRule {
+                    callerSelector = tenantLabels;
+                    callerNamespace = ns;
+                    ports = apiPorts';
+                  })
+                ];
+              };
+            };
+
           # vCluster writes this kubeconfig when the control plane starts.
           kubeconfig = scope.mkSecretRef {
             name = "vc-${name}";
@@ -1573,13 +1706,15 @@ in
 
           root = {
             resource = self.service;
-            requires = builtins.filter (r: r != null) [
-              self.controlPlane
-              self.headlessService
-              self.etcd
-              self.etcdService
-              self.kubeconfig
-            ];
+            requires =
+              builtins.filter (r: r != null) [
+                self.controlPlane
+                self.headlessService
+                self.etcd
+                self.etcdService
+                self.kubeconfig
+              ]
+              ++ builtins.filter (p: p != null) (builtins.attrValues self.plumbing);
             out =
               kix.contracts.experimental.cluster.check scope {
                 inherit endpoint;

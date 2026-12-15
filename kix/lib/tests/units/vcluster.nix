@@ -2,7 +2,9 @@
 # provides (kix/contracts/experimental/cluster.nix): the settings the
 # package owns in vCluster's config file, the three-replica control plane on
 # etcd at `zone`, the contract fields, the refusal of an overridden locked
-# setting, and two same-named instances in two namespaces.
+# setting, two same-named instances in two namespaces, the labels that keep
+# tenant pods out of the package's selectors, and the network policies for
+# the paths every virtual cluster needs.
 
 {
   lib,
@@ -13,6 +15,7 @@
   byName,
   evalFails,
   multiZone,
+  netpolOn,
   ...
 }:
 
@@ -140,7 +143,11 @@ in
           networkPolicySync = true;
           podSecurity = "restricted";
           dns = {
-            podLabels."k8s-app" = "vcluster-kube-dns";
+            podLabels = {
+              "vcluster.loft.sh/managed-by" = "env-a";
+              "vcluster.loft.sh/namespace" = "kube-system";
+              "k8s-app" = "vcluster-kube-dns";
+            };
             port = 1053;
           };
           apiServerPort = 8443;
@@ -265,4 +272,119 @@ in
         }
     )
     || throw "vcluster: node sync renders ${builtins.toJSON { inherit some all; }}";
+
+  # vCluster rewrites `release` on every pod it copies to the host, so a
+  # selector with `release` matches no tenant pod. The control plane, its
+  # Service, and etcd all select on it.
+  vcluster-selectors-carry-release =
+    let
+      ms = manifests zone;
+      deployment = byName "env-a" (ofKind "Deployment" ms);
+      etcd = byName "env-a-etcd" (ofKind "StatefulSet" ms);
+      service = byName "env-a" (ofKind "Service" ms);
+      sts = byName "env-a" (ofKind "StatefulSet" (manifests (vclusterCluster { })));
+    in
+    (
+      deployment.spec.selector.matchLabels.release or null == "env-a"
+      && etcd.spec.selector.matchLabels.release or null == "env-a"
+      && service.spec.selector.release or null == "env-a"
+      && sts.spec.selector.matchLabels.release or null == "env-a"
+      && deployment.spec.selector.matchLabels."app.kubernetes.io/component" == "control-plane"
+    )
+    || throw "vcluster: selectors are ${
+      builtins.toJSON {
+        deployment = deployment.spec.selector;
+        etcd = etcd.spec.selector;
+        service = service.spec.selector;
+      }
+    }";
+
+  # Under an enforcer, tenant pods reach their CoreDNS on 1053 and their API
+  # server on 8443, CoreDNS reaches the node's resolver, and the API server
+  # reaches tenant pods. No rule lets tenant pods reach each other. Each
+  # policy selects by labels vCluster sets. The control: without an
+  # enforcer there are no such policies.
+  vcluster-plumbing-policies =
+    let
+      policies = ofKind "CiliumNetworkPolicy" (
+        manifests (vclusterCluster {
+          extra = netpolOn;
+        })
+      );
+      get = n: byName n policies;
+      tenants = get "env-a-tenants";
+      dns = get "env-a-coredns";
+      cp = get "env-a-control-plane-tenants";
+      tenantLabels."vcluster.loft.sh/managed-by" = "env-a";
+      dnsLabels = tenantLabels // {
+        "vcluster.loft.sh/namespace" = "kube-system";
+        "k8s-app" = "vcluster-kube-dns";
+      };
+      cpLabels = cp.spec.endpointSelector.matchLabels;
+      dnsPorts = [
+        {
+          port = 1053;
+          protocol = "UDP";
+        }
+        {
+          port = 1053;
+          protocol = "TCP";
+        }
+      ];
+      apiPorts = [
+        {
+          port = 8443;
+          protocol = "TCP";
+        }
+      ];
+      rulesTo =
+        rules: selector: builtins.filter (r: (r.selector or r.callerSelector or null) == selector) rules;
+      without = ofKind "CiliumNetworkPolicy" (manifests (vclusterCluster { }));
+    in
+    (
+      tenants.spec.endpointSelector.matchLabels == tenantLabels
+      && map (r: r.ports) (rulesTo tenants.spec.egress dnsLabels) == [ dnsPorts ]
+      && map (r: r.ports) (rulesTo tenants.spec.egress cpLabels) == [ apiPorts ]
+      && builtins.length tenants.spec.egress == 2
+      && rulesTo tenants.spec.ingress tenantLabels == [ ]
+      && map (r: r.ports) (rulesTo tenants.spec.ingress cpLabels) == [ [ ] ]
+      && dns.spec.endpointSelector.matchLabels == dnsLabels
+      &&
+        map (r: {
+          inherit (r) stubRule to entities;
+          ports = map (p: p.port) r.ports;
+        }) dns.spec.egress == [
+          {
+            stubRule = "intent-egress";
+            to = "world";
+            entities = [
+              "world"
+              "host"
+              "remote-node"
+            ];
+            ports = [
+              53
+              53
+            ];
+          }
+        ]
+      && map (r: r.ports) (rulesTo dns.spec.ingress tenantLabels) == [ dnsPorts ]
+      && cpLabels."app.kubernetes.io/component" == "control-plane"
+      && cpLabels.release == "env-a"
+      && map (r: r.ports) (rulesTo cp.spec.ingress tenantLabels) == [ apiPorts ]
+      && map (r: r.ports) (rulesTo cp.spec.egress tenantLabels) == [ [ ] ]
+      && builtins.all (n: byName n without == null) [
+        "env-a-tenants"
+        "env-a-coredns"
+        "env-a-control-plane-tenants"
+      ]
+    )
+    || throw "vcluster: plumbing policies are ${
+      builtins.toJSON (
+        map (p: {
+          inherit (p.metadata) name;
+          inherit (p) spec;
+        }) policies
+      )
+    }";
 }

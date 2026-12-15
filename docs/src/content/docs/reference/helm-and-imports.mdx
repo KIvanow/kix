@@ -51,6 +51,7 @@ kix.helmChart {
 | `extraFlags` | list of strings | `[ ]` | Extra CLI arguments appended to `helm template`, one element per argument. Passing `--values` (`-f`), `--namespace` (`-n`), `--include-crds`, `--no-hooks`, or `--kube-version` fails the build (`[K5336]`) because Kix sets those flags itself. |
 | `extraEdges` | `list of { from = { kind; name; }; to = { kind; name; }; }` | `[ ]` | Extra dependency edges between chart resources (`from` depends on `to`), merged with Kix's inferred chart dependencies. |
 | `accept` | attrset of lists | `{ }` | Scorecard findings to accept on rendered chart resources, keyed by `"<Kind>/<name>"` (see [`accept`](#accept)). |
+| `needs` | attrset of reason sets | `{ }` | Why the chart's workloads use controls such as `hostPath` or `privileged`, keyed by `"<Kind>/<name>"` (see [`needs`](#needs)). |
 | `kinds` | attrset of `{ holdsData?, replaceOnChange? }` | `{ }` | Per-kind settings for custom resources in the chart, keyed by `"<Kind>"` or `"<group>/<Kind>"`: whether deleting a resource loses data (`holdsData`) and which fields trigger replacement when changed (`replaceOnChange`). See [`kinds`](#kinds). |
 | `preserveAnnotationPrefixes` | list of strings | `[ ]` | Annotation prefixes to keep on resources and pod templates when `strip.helmAnnotations` is `true`. |
 | `strip` | `{ helmAnnotations ? true; helmLabels ? true; defaultStrategy ? true; }` | `{ }` | Controls normalization of Helm metadata annotations (`helmAnnotations`), `app.kubernetes.io/managed-by` and `helm.sh/chart` labels (`helmLabels`), and default `RollingUpdate` strategy blocks (`defaultStrategy`). |
@@ -136,6 +137,7 @@ in
 | `networkDeps` | list of strings | `[ ]` | Additional context-carrying strings (such as nested `dep.out.byKind` outputs) attached to chart workloads for network-policy edge discovery. |
 | `deps` | list of dependency views | `[ ]` | Upstream Kix dependency views whose top-level context-carrying `out.*` strings are attached to chart workloads for network-policy edge discovery. |
 | `accept` | attrset of lists | `{ }` | Scorecard findings to accept on rendered chart resources, keyed by `"<Kind>/<name>"` (see [`accept`](#accept)). |
+| `needs` | attrset of reason sets | `{ }` | Why the chart's workloads use controls such as `hostPath` or `privileged`, keyed by `"<Kind>/<name>"` (see [`needs`](#needs)). |
 | `kinds` | attrset of `{ holdsData?, replaceOnChange? }` | `{ }` | Per-kind settings for custom resources in the chart, keyed by `"<Kind>"` or `"<group>/<Kind>"`: whether deleting a resource loses data (`holdsData`) and which fields trigger replacement when changed (`replaceOnChange`). See [`kinds`](#kinds). |
 
 Beyond `name`, `namespace`, `labels`, and `annotations`, `kix.helmChart`, `scope.helm.importChart`, and `scope.helm.importChartCrds` keep any other non-null `metadata` fields a chart renders, such as `finalizers`. Kix drops fields set by the Kubernetes API server (`uid`, `resourceVersion`, `generation`, `creationTimestamp`, `deletionTimestamp`, `deletionGracePeriodSeconds`, `managedFields`, and `selfLink`). Kix also drops `ownerReferences`: charts render offline without a cluster, so they cannot include a live owner's `uid`.
@@ -172,6 +174,24 @@ resources = scope.helm.importChart {
 - If a key names a resource that the chart does not render, Kix reports `scorecard.unusedAcceptance` (provided the package ships at least one resource from the chart).
 - If you replace a chart resource with `replaceResource`, put `accept` on the replacement's builder call instead. Leaving `accept` for that resource on `importChart` triggers `scorecard.unusedAcceptance`.
 - Keys do not include a namespace. If a chart renders two resources with the same kind and name in different namespaces, one `"<Kind>/<name>"` key applies to both.
+
+### `needs`
+
+Pass `needs` to `scope.helm.importChart` or `kix.helmChart` to give the reasons a chart's workloads use controls such as `hostPath` or `privileged`. Each attribute key identifies a rendered workload as `"<Kind>/<name>"`, and its value uses the same format as a workload builder's [`needs` argument](/docs/reference/resources-and-out/#needs):
+
+```nix
+resources = scope.helm.importChart {
+  inherit chart scope;
+  releaseName = "agent";
+  needs."DaemonSet/agent" = {
+    hostNetwork = "agent 2.4 reports the node's own address to the collector";
+    capabilities.NET_ADMIN = "agent 2.4 reads the node's connection-tracking table";
+  };
+};
+```
+
+- Evaluation fails if a key names an object the chart does not render. The reasons for each workload get the same checks as a builder's `needs`.
+- If you replace a chart workload with `replaceResource`, give `needs` on the replacement's builder call.
 
 ### `kinds`
 

@@ -518,6 +518,32 @@ or `kix.helmChart` (`docs/src/content/docs/reference/helm-and-imports.mdx`,
 "`accept`"). See `docs/src/content/docs/reference/resources-and-out.mdx`
 ("`accept`") for all fields and validation rules.
 
+### Giving reasons for node access
+
+Kix reads the controls a pod uses that give it access to the node, such as a
+hostPath volume, host networking, `privileged`, added capabilities, or running
+as root. The full list is in `docs/src/content/docs/reference/resources-and-out.mdx`
+("`needs`"). For each control the package's pods use, write the reason on the
+builder call that renders the pod, beside the spec:
+
+```nix
+agent = scope.mkDaemonSet {
+  name = "agent";
+  needs = {
+    hostPath = "reads pod logs under /var/log";
+    capabilities.DAC_READ_SEARCH = "reads log files the kubelet writes with mode 0640";
+  };
+  spec = { /* ... */ };
+};
+```
+
+State the upstream behavior that needs the control, as for `accept`. When an
+option renders the pod or the field, give the reason under the same condition
+(`lib.optionalAttrs`), because Kix refuses a reason for a control the pods do
+not use. For chart workloads, use `needs."<Kind>/<name>"` on `importChart`. For
+pods an operator creates at runtime, declare their controls with
+`scope.createdPods` in `build`.
+
 - **State the upstream fact and version in `reason`.** Cluster administrators
   see `reason` in `kix check -v`, and reviewers and future version upgrades
   verify it against upstream. `"exporter 0.9 serves /metrics only"` is

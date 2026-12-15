@@ -600,6 +600,11 @@ rec {
       # list is the `accept` argument of the builder that wraps the object.
       accept ? { },
 
+      # Why the chart's workloads use the controls Kix reads from their
+      # pods: `needs."<Kind>/<name>" = { hostPath = "<reason>"; }`. Each
+      # entry is the `needs` argument of the builder that wraps the object.
+      needs ? { },
+
       # What the package says about each custom kind the chart ships or
       # renders, as `scope.mkCRD` says it: `kinds.<Kind> = { holdsData;
       # replaceOnChange; }`. Each answer applies to the handle
@@ -714,6 +719,9 @@ rec {
             }
             // lib.optionalAttrs (acceptByObject ? "${kind}/${name}") {
               accept = acceptByObject."${kind}/${name}";
+            }
+            // lib.optionalAttrs (needs ? "${kind}/${name}") {
+              needs = needs."${kind}/${name}";
             }
             // lib.optionalAttrs (declarationOf resource != null) {
               _crd = declarationOf resource;
@@ -1009,6 +1017,25 @@ rec {
           }
       ) (builtins.filter (key: !(rawByKindName ? ${key})) (builtins.attrNames acceptByObject));
 
+      # Refuse a `needs` entry for an object the chart did not render. Its
+      # reasons would explain a risk nothing takes.
+      needsChecked =
+        let
+          absent = builtins.filter (key: !(rawByKindName ? ${key})) (builtins.attrNames needs);
+        in
+        if !(builtins.isAttrs needs) then
+          (scope.fail or fail) {
+            message = "importChart (${releaseName}): `needs` must be an attribute set keyed by `<Kind>/<name>`, got ${builtins.typeOf needs}. Kix stopped evaluation.";
+            fix = "Key each set of reasons by resource, such as `needs.\"DaemonSet/<name>\" = { hostPath = \"...\"; };`.";
+          }
+        else if absent != [ ] then
+          (scope.fail or fail) {
+            message = "importChart (${releaseName}): `needs.\"${builtins.head absent}\"` names an object the chart did not render, so Kix stopped evaluation.";
+            fix = "Remove the entry, or key it by the `<Kind>/<name>` of a workload the chart renders.";
+          }
+        else
+          true;
+
       indexByRawId = builtins.listToAttrs (
         lib.imap0 (i: raw: {
           name = helmDag.resourceId raw;
@@ -1026,6 +1053,7 @@ rec {
       # resource dependencies are acyclic.
       wrappedResources =
         assert kindsChecked;
+        assert needsChecked;
         map (
           raw:
           let
@@ -1404,6 +1432,9 @@ rec {
       # Scorecard findings accepted on the chart's objects, as `importChart`
       # takes them.
       accept ? { },
+      # Why the chart's workloads use the controls Kix reads from their pods,
+      # as `importChart` takes it.
+      needs ? { },
       # What the package says about each custom kind of the chart, as
       # `importChart` takes it.
       kinds ? { },
@@ -1456,6 +1487,7 @@ rec {
               patchResources
               extraEdges
               accept
+              needs
               kinds
               helmVersion
               ;

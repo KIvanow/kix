@@ -7,6 +7,7 @@ let
   kixKeys = kixAnnotations.keys;
   availabilityLib = import ../core/availability.nix { inherit lib; };
   workloadKinds = import ../core/workload-kinds.nix { inherit lib; };
+  podSecurity = import ../eval/pod-security.nix { inherit lib; };
   cloudIdentityLib = import ../vocab/cloud-identity.nix { inherit lib; };
   scorecard = import ../scorecard.nix { inherit lib; };
   inherit (k8s) clusterScoped;
@@ -183,6 +184,141 @@ in
             ruleDefaults = clusterCtx.config.scorecard.ruleDefaults or { };
           };
 
+      # Validate the shape of a builder call's `needs` and return it, or
+      # `{ }` when the call has none. Each key names a control from
+      # `podSecurity.controls` and holds the reason the workload needs it.
+      # `capabilities` may instead hold one reason per capability name.
+      checkNeeds =
+        builder: args:
+        let
+          subject = "${builder} for ${args.kind or "?"} '${args.name or "?"}'";
+          needs = args.needs;
+          refuse =
+            message: fix:
+            fail {
+              instance = builtBy;
+              inherit message fix;
+            };
+          isReason = v: builtins.isString v && v != "";
+          unknown = builtins.filter (k: !(builtins.elem k podSecurity.controls)) (builtins.attrNames needs);
+          badValues = builtins.filter (
+            k:
+            let
+              v = needs.${k};
+            in
+            !(
+              isReason v
+              || (k == "capabilities" && builtins.isAttrs v && builtins.all isReason (builtins.attrValues v))
+            )
+          ) (builtins.attrNames needs);
+        in
+        if !(args ? needs) then
+          { }
+        else if !(workloadKinds.isPodKind args) then
+          refuse "${subject} sets `needs`, but ${args.kind or "this kind"} creates no pods, so Kix rejected this resource." "Remove `needs`. Give reasons on the workload whose pods use the control."
+        else if !(builtins.isAttrs needs) then
+          refuse "${subject} sets `needs` to ${builtins.typeOf needs}, so Kix rejected this resource. `needs` must be an attribute set of reasons." "Set `needs = { <control> = \"<reason>\"; };`."
+        else if unknown != [ ] then
+          refuse "${subject} gives a reason for `${builtins.head unknown}`, which is not a control Kix reads from pods, so Kix rejected this resource. The controls are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Rename `needs.${builtins.head unknown}` to one of the controls, or remove it."
+        else if badValues != [ ] then
+          refuse "${subject} sets `needs.${builtins.head badValues}` to something other than a reason, so Kix rejected this resource." "Set `needs.${builtins.head badValues}` to a non-empty string that says why the workload needs it${
+            lib.optionalString (
+              builtins.head badValues == "capabilities"
+            ) ", or to `{ <CAPABILITY> = \"<reason>\"; }`"
+          }."
+        else
+          needs;
+
+      # Return the marker `scope.createdPods` puts in a package's build: the
+      # controls that pods the instance creates at runtime use, such as an
+      # operator's pods, with a reason for each. Kix cannot read these pods,
+      # so a control with values (a capability, a host path, a host port, a
+      # volume type) names each value.
+      createdPods =
+        reasons:
+        let
+          keyed = [
+            "capabilities"
+            "hostPath"
+            "hostPorts"
+            "volumeTypes"
+          ];
+          isReason = v: builtins.isString v && v != "";
+          refuse =
+            message: fix:
+            fail {
+              instance = builtBy;
+              message = "scope.createdPods ${message}, so Kix rejected it.";
+              inherit fix;
+            };
+          names = if builtins.isAttrs reasons then builtins.attrNames reasons else [ ];
+          unknown = builtins.filter (k: !(builtins.elem k podSecurity.controls)) names;
+          wrong = builtins.filter (
+            k:
+            let
+              v = reasons.${k};
+            in
+            if builtins.elem k keyed then
+              !(builtins.isAttrs v && v != { } && builtins.all isReason (builtins.attrValues v))
+            else
+              !(isReason v)
+          ) names;
+          example =
+            k:
+            if builtins.elem k keyed then
+              "`${k}.\"<${
+                if k == "hostPath" then
+                  "path"
+                else if k == "hostPorts" then
+                  "port"
+                else
+                  "value"
+              }>\" = \"<reason>\";`"
+            else
+              "`${k} = \"<reason>\";`";
+        in
+        if !(builtins.isAttrs reasons) then
+          refuse "takes an attribute set of reasons, not a ${builtins.typeOf reasons}" "Pass `{ <control> = \"<reason>\"; }`."
+        else if unknown != [ ] then
+          refuse "gives a reason for `${builtins.head unknown}`, which is not a control Kix reads from pods. The controls are: ${builtins.concatStringsSep ", " podSecurity.controls}" "Rename `${builtins.head unknown}` to one of the controls, or remove it."
+        else if wrong != [ ] then
+          refuse "gives `${builtins.head wrong}` in the wrong form" "Write ${example (builtins.head wrong)}"
+        else
+          {
+            _type = "kix-created-pods";
+            needs = reasons;
+          };
+
+      # Return null, or fail when `needs` gives a reason for a control that
+      # `manifest`'s pods do not use. A stale reason would explain a risk the
+      # workload no longer takes.
+      checkNeedsUsed =
+        builder: args: needs: manifest:
+        let
+          used = podSecurity.needs manifest;
+          controlsUsed = lib.unique (map (n: n.control) used);
+          capabilitiesUsed = lib.unique (
+            map (n: n.value) (builtins.filter (n: n.control == "capabilities") used)
+          );
+          unusedControls = builtins.filter (k: !(builtins.elem k controlsUsed)) (builtins.attrNames needs);
+          unusedCapabilities =
+            if builtins.isAttrs (needs.capabilities or null) then
+              builtins.filter (c: !(builtins.elem c capabilitiesUsed)) (builtins.attrNames needs.capabilities)
+            else
+              [ ];
+          stale = map (c: "`${c}`") unusedControls ++ map (c: "capability `${c}`") unusedCapabilities;
+        in
+        if stale == [ ] then
+          null
+        else
+          fail {
+            instance = builtBy;
+            message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' gives a reason for ${builtins.concatStringsSep ", " stale} in `needs`, but its pods do not use ${
+              if builtins.length stale == 1 then "it" else "them"
+            }, so Kix rejected this resource.";
+            fix = "Remove the reason from `needs`, or give it only when the pod uses the control, for example with `lib.optionalAttrs`.";
+          };
+
       # Seal `args` for `builder`, the builder the package called, such as
       # `scope.mkDeployment`.
       sealResource = builder: sealResourceWith { inherit builder; };
@@ -229,11 +365,13 @@ in
               };
           sealedArgs = withDerivedBy derivedBy (args // identityArgs);
           accepted = checkAccept builder args;
+          needs = checkNeeds builder args;
           resourceArgs =
             removeAttrs sealedArgs [
               "labels"
               "_cloudIdentity"
               "accept"
+              "needs"
             ]
             // {
               namespace = namespaceResource;
@@ -246,7 +384,7 @@ in
         builtins.seq (refuseOwnArguments builder placementFixes args) (
           builtins.seq (refuseDerivedBy builder args) (
             builtins.seq (checkNoHoldsData args) (
-              builtins.seq (builtins.deepSeq accepted (validators.checkResourceName { } args)) (
+              builtins.seq (builtins.deepSeq [ accepted needs ] (validators.checkResourceName { } args)) (
                 builtins.seq (validators.checkRawPvc args) (
                   builtins.seq loadBalancerWarnings (
                     builtins.seq metricsApiWarnings (
@@ -258,9 +396,19 @@ in
                           } resourceArgs;
                         in
                         res
+                        // lib.optionalAttrs (needs != { }) {
+                          # Check the reasons against the pods only when the
+                          # resource is emitted, as `withChecks` does, so
+                          # reading the manifest cannot recurse.
+                          outPath = builtins.seq (checkNeedsUsed builder args needs res.rawManifest) res.outPath;
+                        }
                         // {
                           packageLabels = labels;
                           _builtBy = builtBy;
+                          # The reasons the builder call gave in `needs`,
+                          # outside the manifest. `eval/instance.nix` joins
+                          # them to the controls read from the pods.
+                          _needs = needs;
                           # The checked `accept` entries of the builder call,
                           # outside the manifest. `eval/instance.nix` matches
                           # them against the object's scorecard findings.
@@ -331,6 +479,7 @@ in
         }@args:
         let
           accepted = checkAccept builder args;
+          needs = checkNeeds builder args;
           resourceArgs =
             removeAttrs (withDerivedBy derivedBy args) [
               "labels"
@@ -346,12 +495,14 @@ in
         builtins.seq (refuseOwnArguments builder clusterPlacementFixes args) (
           builtins.seq (refuseDerivedBy builder args) (
             builtins.seq (checkNoHoldsData args) (
-              builtins.seq (builtins.deepSeq accepted (validators.checkResourceName { id = "K5984"; } args)) (
-                k8s.mkResourceFor {
-                  inherit builder;
-                  instance = builtBy;
-                } resourceArgs
-              )
+              builtins.seq
+                (builtins.deepSeq [ accepted needs ] (validators.checkResourceName { id = "K5984"; } args))
+                (
+                  k8s.mkResourceFor {
+                    inherit builder;
+                    instance = builtBy;
+                  } resourceArgs
+                )
             )
           )
         )

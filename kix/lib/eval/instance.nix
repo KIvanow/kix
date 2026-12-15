@@ -14,6 +14,7 @@
 
 let
   inherit (import ../core/error.nix { inherit lib; }) fail named;
+  podSecurity = import ./pod-security.nix { inherit lib; };
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   kixAnnotations = import ../core/annotations.nix;
   kixKeys = kixAnnotations.keys;
@@ -707,6 +708,30 @@ in
           }
         ) (builtins.filter (r: (r.rawManifest or { }) ? kind) shippedResources);
 
+        # What the instance's pods need: for each workload it ships, the
+        # controls read from its pod template and the reasons its builder
+        # call gave, and the controls of pods it creates at runtime.
+        podNeeds = {
+          workloads = builtins.filter (w: w.needs != [ ]) (
+            map (r: {
+              kind = r.rawManifest.kind;
+              name = r.rawManifest.metadata.name or null;
+              needs = podSecurity.needs r.rawManifest;
+              reasons = r._needs or { };
+            }) (builtins.filter (r: (r.rawManifest or { }) ? kind) shippedResources)
+          );
+          createdPods = builtins.foldl' (acc: m: lib.recursiveUpdate acc m.needs) { } (
+            builtins.filter (v: v._type == "kix-created-pods") (
+              collectTypedAttrs {
+                excludeKeys = [
+                  "root"
+                  "meta"
+                ];
+              } parts
+            )
+          );
+        };
+
         # Entries of a chart's `accept` for objects the chart did not render.
         scorecardAbsentObjects = map (o: o // { findings = [ ]; }) (
           lib.unique (builtins.concatMap (r: r._acceptAbsent or [ ]) shippedResources)
@@ -993,6 +1018,7 @@ in
             _depLinks = directDepLinks;
             _hookResources = _scopeInjectedResources ++ processorResources;
             _scorecardFindings = scorecardFindings;
+            _podNeeds = podNeeds;
             inherit _dnsMissing;
             _diagnostics = {
               warnings = diagnostics.allWarnings;

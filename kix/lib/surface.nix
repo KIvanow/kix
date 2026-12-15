@@ -132,11 +132,11 @@ in
       names = builtins.filter (n: builtins.elem audience audiences.${n}) (builtins.attrNames audiences);
     in
     if unlisted != [ ] then
-      throw "kix/lib/surface.nix does not list ${lib.concatStringsSep ", " unlisted}, which the `kix` set for ${audience} defines. Add each name with the sets that offer it."
+      throw "The `kix` set for ${audience} defines ${lib.concatStringsSep ", " unlisted}, which kix/lib/surface.nix does not list. Add each name to `audiences` in kix/lib/surface.nix, or remove it from that `kix` set."
     else
       lib.genAttrs names (
         n:
         values.${n}
-          or (throw "kix/lib/surface.nix lists `${n}` for the ${audience} set, but its builder does not define it.")
+          or (throw "kix/lib/surface.nix lists `${n}` in `audiences` for ${audience}, but that `kix` set does not define it. Define it there, or remove this audience from its entry in kix/lib/surface.nix.")
       );
 }

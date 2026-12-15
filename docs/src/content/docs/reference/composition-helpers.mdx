@@ -14,7 +14,7 @@ Writing raw Kubernetes manifests often means repeating the same boilerplate in m
 
 ## Env helpers
 
-Kubernetes expects a container's `env` field to be a list of `{ name, value }` or `{ name, valueFrom }` objects. `kix.mkEnvVars` lets you write a concise attribute set while supporting secret and downward-API `valueFrom` references and conditional `null` entries.
+Kubernetes expects a container's `env` field to be a list of `{ name, value }` or `{ name, valueFrom }` objects. `kix.mkEnvVars` builds that list from an attribute set of strings, `valueFrom` references, and optional `null` entries.
 
 ### `kix.mkEnvVars`
 
@@ -22,12 +22,12 @@ Kubernetes expects a container's `env` field to be a list of `{ name, value }` o
 | --- | --- | --- |
 | `kix.mkEnvVars` | `attrs -> list` | Converts an attribute set `{ KEY = value; ... }` into a list of Kubernetes `env` entries, dropping any key whose value is `null`. Sorts entries by name, but places any entry that references another key in `attrs` with `$(VAR)` after `VAR` so Kubernetes expands it (`$$(VAR)` keeps literal `$(VAR)`). Circular or self-referencing `$(VAR)` values fail the build (`[K7105]`). |
 
-Each value in `attrs` passed to `kix.mkEnvVars` can be:
+Each value in `attrs` can be:
 - **A string**: becomes `{ name = KEY; value = "..."; }`.
 - **An attribute set containing `valueFrom`** (such as `self.secret.out.keyRef "password"`): becomes `{ name = KEY; valueFrom = value.valueFrom; }`. Any attribute set without `valueFrom` throws an evaluation error.
 - **`null`**: omitted from the returned list.
 
-To add entries written as Kubernetes objects, append a list to the result:
+To add raw Kubernetes `env` entries, append a list with `++`:
 
 ```nix
 env = kix.mkEnvVars {
@@ -43,7 +43,7 @@ env = kix.mkEnvVars {
 ];
 ```
 
-`kix.mkEnv` in a cluster definition stamps instance sets into environments (see [`kix.mkEnv`](/docs/reference/instances-and-composition/#kixmkenv)). Packages cannot call it.
+Packages cannot call `kix.mkEnv` (`[K0603]`). That function is available only in cluster definitions, where it creates instances for an environment (see [`kix.mkEnv`](/docs/reference/instances-and-composition/#kixmkenv)).
 
 When merging user-supplied environment variables from `kix.options.env` (`config.env`), use [`kix.mergeEnv`](/docs/reference/package-anatomy/#escape-hatches-and-guard-helpers) so operators cannot overwrite environment variables owned by typed package options.
 

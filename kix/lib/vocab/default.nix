@@ -32,8 +32,8 @@ let
   removed = {
     mkEnv = errors.fail {
       id = "K0603";
-      message = "`kix.mkEnv` is no longer available to packages, so Kix stopped the build. In a cluster definition, `kix.mkEnv` still stamps instance sets into environments.";
-      fix = "Replace `kix.mkEnv attrs list` with `kix.mkEnvVars attrs ++ list`.";
+      message = "`kix.mkEnv` was removed from packages, so Kix stopped the build. `kix.mkEnv` is now available only in cluster definitions, where it creates instances for an environment.";
+      fix = "To build a container's `env` list, replace `kix.mkEnv attrs list` with `kix.mkEnvVars attrs ++ list`.";
     };
   }
   // lib.genAttrs [ "envRefs" "envOrder" "gatewayPathType" ] (

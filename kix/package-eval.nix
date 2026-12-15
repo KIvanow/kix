@@ -163,6 +163,20 @@ let
     };
   };
 
+  # The two secrets every garage instance takes, in its namespace.
+  garageSecrets = {
+    garage-rpc = {
+      package = packages.secret;
+      aliases = [ "rpcSecret" ];
+      config.stringData.secret = "0000000000000000000000000000000000000000000000000000000000000000";
+    };
+    garage-admin = {
+      package = packages.secret;
+      aliases = [ "adminToken" ];
+      config.stringData.token = "eval-only";
+    };
+  };
+
   # A `valkeyPassword` secret for packages that connect to valkey.
   valkeyPassword = {
     package = packages.secret;
@@ -342,6 +356,20 @@ let
       instances.prometheus-operator.package = packages.prometheus-operator;
     };
     filebrowser.instances = { inherit storage; };
+    garage.instances = garageSecrets;
+    # Kix adds garage in a namespace of its own, since one instance serves
+    # the cluster, so its secrets go there.
+    garage-bucket = {
+      module = _: { instances.garage = garageSecrets; };
+      instances.access-key = {
+        package = packages.secret;
+        aliases = [ "accessKey" ];
+        config.stringData = {
+          accessKeyId = "GK0123456789abcdef01234567";
+          secretAccessKey = "eval-only-secret-access-key";
+        };
+      };
+    };
     # The administrator's login, and a Prometheus provider, so the
     # ServiceMonitor is built.
     grafana.instances = {

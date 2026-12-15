@@ -36,6 +36,7 @@ Every contract in `kix.contracts.*` defines the default dependency alias, the re
 | [`kix.contracts.gateway`](#gateway-api-kixcontractsgateway) | `"gateway"` | `envoy-gateway`, `traefik`, `kix.mkImport` | `kix.expose` |
 | [`kix.contracts.experimental.otlpEndpoint`](#opentelemetry-kixcontractsexperimentalotlpendpoint) | `"otlp"` | `tempo`, `otel-collector`, `kix.mkImport` | `otel-collector` |
 | [`kix.contracts.experimental.clickhouse`](#clickhouse-kixcontractsexperimentalclickhouse) | `"clickhouse"` | `clickhouse`, `clickhouse-cluster` | `clickhouse-database` |
+| [`kix.contracts.experimental.s3Bucket`](#s3-bucket-kixcontractsexperimentals3bucket) | `"s3Bucket"` | `garage-bucket`, `kix.mkImport` | none yet |
 | [`kix.contracts.secret`](#secret-kixcontractssecret) | `"secret"` | `secret`, `secret-ref`, `external-secret`, any Secret from `scope.mkSecret` or `scope.mkSecretRef` | every package that reads a secret value |
 
 ### Shared contract attributes and methods
@@ -45,7 +46,7 @@ Each stable contract is one file in `kix/contracts/stable/`, and the file name i
 | Attribute / method | Signature | Behavior |
 | --- | --- | --- |
 | `name` | `string` | The contract's name in error messages, such as `"Redis"`. |
-| `alias` | `string` | Default dependency argument name (`"database"`, `"redis"`, `"smtp"`, `"oidc"`, `"oidcProvider"`, `"gateway"`, `"otlp"`, `"clickhouse"`, or `"secret"`). |
+| `alias` | `string` | Default dependency argument name (`"database"`, `"redis"`, `"smtp"`, `"oidc"`, `"oidcProvider"`, `"gateway"`, `"otlp"`, `"clickhouse"`, `"s3Bucket"`, or `"secret"`). |
 | `fields` | `attrset` | Map of field names to `{ required; shape; test; }` definitions. A `credentials` field also lists its Secret key names in `fields.credentials.keys`. |
 | `check` | `scope -> out -> out` | Provider-side validator. Verifies that `root.out` defines **every** field in `fields` (both required and optional) with a valid shape and returns `out`, or fails through `scope.fail` listing the missing or invalid fields. |
 | `problems` | `out -> [ string ]` | Consumer-side problem finder. Checks that all `required = true` fields are present and valid, and validates the shape of any `required = false` fields that are present on `out`. |
@@ -55,7 +56,7 @@ Each stable contract is one file in `kix/contracts/stable/`, and the file name i
 | `helpers` | `attrset` | The contract's own functions and values for its consumers, such as `kix.contracts.redis.helpers.usesSentinel`. An empty attribute set when the contract has none. |
 | `options` | option attrset, a function that returns one, or `null` | The option set a consumer package adds to its own `options`, such as `kix.contracts.smtp.options`. `null` when the contract has none. |
 
-A stable contract breaks only in a minor release. An experimental contract is a file in `kix/contracts/experimental/` and is read as `kix.contracts.experimental.<name>`. It may break in any release, including a patch release. A stable package reads only stable contracts, and an experimental package may read both. `oidcProvider`, `otlpEndpoint`, and `clickhouse` are experimental. The other contracts on this page are stable. See [Stable and experimental packages](/docs/reference/instances-and-composition/#stable-and-experimental-packages) for the two levels.
+A stable contract breaks only in a minor release. An experimental contract is a file in `kix/contracts/experimental/` and is read as `kix.contracts.experimental.<name>`. It may break in any release, including a patch release. A stable package reads only stable contracts, and an experimental package may read both. `oidcProvider`, `otlpEndpoint`, `clickhouse`, and `s3Bucket` are experimental. The other contracts on this page are stable. See [Stable and experimental packages](/docs/reference/instances-and-composition/#stable-and-experimental-packages) for the two levels.
 
 In a provider package, pass `root.out` through `check` so Kix validates every required and optional field:
 
@@ -309,6 +310,22 @@ When the external identity provider has a single issuer URL, declare a `kix.mkIm
 | `otlpGrpcUrl` | Yes | `str` (`https?://host:port`) | OTLP/gRPC base URL with no path (port `4317` by convention). |
 | `otlpHttpUrl` | Yes | `str` (`https?://host:port`) | OTLP/HTTP base URL with no path (port `4318` by convention; HTTP exporters append `/v1/<signal>`). |
 | `tls` | No (required on provider `check`) | `bool` or `null` | Whether the receivers serve TLS, or `null` when the provider cannot determine it. |
+
+---
+
+## S3 bucket (`kix.contracts.experimental.s3Bucket`)
+
+`kix.contracts.experimental.s3Bucket` (`kix/contracts/experimental/s3Bucket.nix`) defines the contract for an S3-compatible bucket and access key, taken as the `s3Bucket` dependency. `garage-bucket` provides it in-cluster. To connect an external bucket, declare a `kix.mkImport` in the consumer's namespace with `scope = "namespace"` and `credentials = ref.<namespace>.<secret>`.
+
+### `s3Bucket` fields
+
+| Field | Required | Type / shape | Description |
+| --- | --- | --- | --- |
+| `url` | Yes | `str` (`https?://host[:port]`) | S3 endpoint base URL with no path (such as `"https://s3.example.com"`). |
+| `bucket` | Yes | `str` | Bucket name. |
+| `region` | Yes | `str` | S3 signing region (such as `"us-east-1"`, or `"garage"` on `garage-bucket`). |
+| `credentials` | Yes | secret (`accessKeyId`, `secretAccessKey`) | Secret or secret instance in the consumer's namespace exposing `out.keyRef "accessKeyId"` and `out.keyRef "secretAccessKey"`. |
+| `pathStyle` | No (required on provider `check`) | `bool` | `true` when clients must put the bucket name in the URL path (`<url>/<bucket>`) instead of the hostname (`<bucket>.<host>`). |
 
 ---
 

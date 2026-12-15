@@ -1,7 +1,7 @@
 # 195: An admission policy backend for approvals
 
 **Status:** Parked (2026-12-15). Comes back when a cluster needs a rule a namespace label cannot express.
-**Related:** `../194_who_approves_risk.md` §3.9, `../193_clusters_as_dependencies.md`
+**Related:** `../archive/194_who_approves_risk.md` §3.9, `../193_clusters_as_dependencies.md`
 
 ## What it is
 

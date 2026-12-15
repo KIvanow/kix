@@ -1,7 +1,7 @@
 # 194: Who approves a workload's risk
 
-**Status:** Accepted. Steps 1 to 6 implemented (§6). Consumer approvals (§3.8) moved to doc 193, and the admission policy backend (§3.9) to `interesting_thoughts/195_admission_policy_backend.md`. Section 8 records where step 3 differs from this text.
-**Related:** `115_pod_spec_hardening_pass.md`, `127_compiler_target_model.md`, `192_virtual_clusters.md`, `193_clusters_as_dependencies.md`
+**Status:** Implemented (2026-12-15; kix#584, #586, #587, #588, #591, and the vcluster pull request that archived this doc). What was left open is in `ROADMAP.md` § Open design questions, "Workload risk approvals, what doc 194 left open".
+**Related:** `../115_pod_spec_hardening_pass.md`, `../127_compiler_target_model.md`, `../192_virtual_clusters.md`, `../193_clusters_as_dependencies.md`
 
 ## 1. Problem
 

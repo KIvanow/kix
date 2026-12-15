@@ -171,9 +171,12 @@
 # start probe allows the chart's 30 minutes, and the
 # Deployment's progress deadline follows it, but `kix deploy` gives up
 # after `--timeout` (3 minutes by default) without progress, so a slower
-# first start needs a longer `--timeout`. Tenant pods run under the
-# namespace's Pod Security level `baseline` on the host as well as under
-# vCluster's own check, and the package offers no `privileged` level.
+# first start needs a longer `--timeout`. Tenant pods run under the host
+# namespace's Pod Security level as well as under vCluster's own check of
+# `podSecurity`. At `privileged`, tenants run privileged pods on the host's
+# nodes. The package declares that with `scope.createdPods`, so the cluster
+# must approve it in `approve.createdPods.privileged`, and that approval
+# sets the host namespace's level to `privileged`.
 #
 # Under default deny, application traffic inside a virtual cluster flows
 # only where the NetworkPolicies written inside allow it.
@@ -908,11 +911,12 @@ in
 
     podSecurity = lib.mkOption {
       type = lib.types.enum [
+        "privileged"
         "baseline"
         "restricted"
       ];
       default = "baseline";
-      description = "Pod Security Standards level enforced across every namespace in the virtual cluster (`policies.podSecurityStandard`) and checked before vCluster creates pods on the host. `\"privileged\"` is not available because pods run directly on host nodes.";
+      description = "Pod Security Standards level enforced across every namespace in the virtual cluster (`policies.podSecurityStandard`) and checked before vCluster creates pods on the host. Because virtual-cluster pods run directly on host nodes, `\"privileged\"` lets workloads inside the virtual cluster run privileged pods such as node agents. Setting `\"privileged\"` requires `instances.<namespace>.<name>.approve.createdPods.privileged = true`, which sets the host namespace's Pod Security level (`pod-security.kubernetes.io/enforce`) to `\"privileged\"`.";
     };
 
     store = lib.mkOption {
@@ -1800,9 +1804,17 @@ in
           # vCluster creates the tenants' pods in the instance's namespace,
           # where the host enforces its own Pod Security level on them.
           tenantPods = scope.createdPods {
-            needs = lib.optionalAttrs (config.podSecurity == "baseline") {
-              runAsRoot = "vCluster syncs tenant pods into this host namespace, and config.podSecurity = \"baseline\" allows root pods while \"restricted\" requires non-root pods.";
-            };
+            needs =
+              {
+                privileged = {
+                  privileged = "vCluster syncs pods from the virtual cluster into this host namespace, and config.podSecurity = \"privileged\" allows privileged pods on host nodes.";
+                };
+                baseline = {
+                  runAsRoot = "vCluster syncs tenant pods into this host namespace, and config.podSecurity = \"baseline\" allows root pods while \"restricted\" requires non-root pods.";
+                };
+                restricted = { };
+              }
+              .${config.podSecurity};
           };
 
           root = {

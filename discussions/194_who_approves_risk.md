@@ -316,24 +316,31 @@ nothing uses.
 8. The admission policy backend, starting with hostPath prefixes, host network
    without privileged, and single capabilities.
 
-## 7. Open questions
+## 7. Decisions on the earlier open questions
 
-1. **vcluster states one decision three times.** `config.podSecurity =
-   "privileged"`, `approve.createdPods.privileged = true`, and doc 193's
-   consumer grant all say the same thing. The grant is the narrowest
-   (workload, nodes, ports), so it could be the only line written, with the
-   other two derived from it. That makes a host-side grant drive a package
-   option, which crosses layers. The alternative accepts two lines for this
-   case.
-2. **Helm-imported workloads** have no `scope.mk*` call to carry `needs`
-   reasons. Doc 115 has the same gap for `importChart`.
-3. **`approve` without `package`.** Check that `instances.<ns>.<name>` accepts
-   a block with no `package` for automatically added instances
-   (`kix/lib/modules.nix:90`); if not, that is the one schema change.
-4. **RBAC.** Which RBAC reaches count as risks, and are they read from the
-   rendered roles in the same way: binding `cluster-admin`, the `escalate`,
-   `bind` and `impersonate` verbs, reading Secrets cluster-wide,
-   `nodes/proxy`, creating pods in a namespace that allows privileged pods?
-   Raw volumes (`raw-pvc`) likewise.
-5. **Ephemeral containers.** `pod-security.nix` skips them; admission checks
-   them. Does `kubectl debug` need an approval path?
+1. **The floor is `baseline` by default** (§3.5). Most images run as root, so
+   a `restricted` default would put an approval on most instances and invite
+   copying them unread. A cluster can set `restricted`.
+2. **vcluster.** Doc 193 already has a consumer grant generate the vCluster
+   settings (193 §7, step 2). With a grant, the grant is the only line: it
+   yields the instance's `approve.createdPods` and its `podSecurity`.
+   Without one, the cluster writes `config.podSecurity = "privileged"` and
+   `approve.createdPods.privileged = true`, one line for what it does and
+   one for consent, as for every other package.
+3. **Helm-imported workloads** take reasons as `needs."<Kind>/<name>"` on
+   `importChart`, the form `accept."<Kind>/<name>"` already has
+   (`kix/lib/helm.nix:598-601`).
+4. **`approve` for automatically added instances.** An instance's `package`
+   has no default today (`kix/lib/modules.nix:89`), so a block holding only
+   `approve` fails. `package` becomes optional where auto-instantiation
+   supplies it, and stays required everywhere else.
+5. **RBAC risks** are the privilege-escalation risks in the Kubernetes "RBAC
+   good practices" page, read from the rendered roles: reading Secrets,
+   creating workloads, creating PersistentVolumes, `nodes/proxy`, the
+   `escalate`, `bind` and `impersonate` verbs, approving certificate signing
+   requests, requesting ServiceAccount tokens, and changing admission webhook
+   configurations. Packages give reasons only. A raw volume stays a need read
+   from rendered claims.
+6. **Debug containers.** Kix never renders ephemeral containers; a person
+   adds them with `kubectl debug`. The namespace label governs them, so Kix
+   needs no approval path for them.

@@ -1026,12 +1026,12 @@ rec {
         if !(builtins.isAttrs needs) then
           (scope.fail or fail) {
             message = "importChart (${releaseName}): `needs` must be an attribute set keyed by `<Kind>/<name>`, got ${builtins.typeOf needs}. Kix stopped the build.";
-            fix = "Set `needs` to an attribute set keyed by workload, such as `needs.\"DaemonSet/<name>\" = { hostPath = \"<reason>\"; };`.";
+            fix = "Set `needs` to an attribute set keyed by `<Kind>/<name>`, such as `needs.\"DaemonSet/<name>\" = { hostPath = \"<reason>\"; };`.";
           }
         else if absent != [ ] then
           (scope.fail or fail) {
-            message = "importChart (${releaseName}): `needs.\"${builtins.head absent}\"` does not match any rendered chart resource, so Kix stopped the build.";
-            fix = "Check the `<Kind>/<name>` key against the chart's workloads, or remove the entry (guard it with `lib.optionalAttrs` when chart values disable the workload).";
+            message = "importChart (${releaseName}): `needs.\"${builtins.head absent}\"` does not match any resource rendered by the chart, so Kix stopped the build.";
+            fix = "Match the `<Kind>/<name>` key to a workload the chart renders, or remove the entry. If chart values disable the workload, guard the entry with `lib.optionalAttrs`.";
           }
         else
           true;
@@ -1316,8 +1316,8 @@ rec {
               fail "importChart: replaceResource: no resource ${key} in chart ${releaseName}"
             else if needs ? ${key} then
               (scope.fail or fail) {
-                message = "importChart (${releaseName}): `needs.\"${key}\"` gives reasons for a workload that `replaceResource` replaces, so Kix stopped the build.";
-                fix = "Move the reasons to the `needs` argument of the replacement's builder call.";
+                message = "importChart (${releaseName}): `needs.\"${key}\"` is set on `importChart`, and `replaceResource` replaces `${key}`. Kix stopped the build because `importChart` entries do not apply to a replacement resource.";
+                fix = "Remove `needs.\"${key}\"` from `importChart` and pass `needs` on the replacement resource's builder call.";
               }
             else
               mkResourceCollection (replacements // { ${key} = newResource; });

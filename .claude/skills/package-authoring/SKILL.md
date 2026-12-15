@@ -590,16 +590,23 @@ agent = scope.mkDaemonSet {
 ```
 
 - State the upstream behavior and literal pinned version in each reason,
-  following the same standard as `accept`.
+  following the same standard as `accept` (never interpolate `release`).
+- Settings with values (`capabilities`, `hostPath`, `hostPorts`,
+  `seLinuxOptions`, `sysctls`, and `volumeTypes`) accept either one reason
+  string or a non-empty attribute set mapping each value to its reason.
 - Guard conditional entries with `lib.optionalAttrs` on the same option
-  condition that enables the pod or field. Kix fails the build if `needs` names
-  a setting or capability the pod template does not use.
+  condition that enables the setting. Kix fails the build if `needs` names a
+  setting or value the pod spec does not use.
 - For Helm chart workloads, pass `needs."<Kind>/<name>"` to
-  `scope.helm.importChart` or `kix.helmChart` (if you replace a chart workload
-  with `replaceResource`, put `needs` on the replacement's builder call).
-- For pods an operator or controller creates at runtime, declare their settings
-  and reasons with `scope.createdPods` in `build` (mapping each item to a
-  reason for `capabilities`, `hostPath`, `hostPorts`, and `volumeTypes`).
+  `scope.helm.importChart` or `kix.helmChart`, guarded with `lib.optionalAttrs`
+  when chart values can disable the workload. If you replace a chart workload
+  with `replaceResource`, remove its key from `importChart` and set `needs` on
+  the replacement's builder call.
+- When an operator or controller creates pods at runtime, assign
+  `scope.createdPods { ... }` to a named attribute in `build`. Because Kix
+  cannot inspect runtime pods, `capabilities`, `hostPath`, `hostPorts`,
+  `seLinuxOptions`, `sysctls`, and `volumeTypes` must map each value to a reason
+  string.
 - See `docs/src/content/docs/reference/resources-and-out.mdx` ("`needs`" and
   "`scope.createdPods`") for all supported keys and validation rules.
 

@@ -1,0 +1,1536 @@
+# vcluster: a vCluster virtual cluster (open-source tier) running on the
+# host cluster, one instance per virtual cluster.
+#
+# The package renders what the vCluster chart renders for the settings it
+# enables: the control plane (a StatefulSet on embedded SQLite, or a
+# Deployment on an etcd StatefulSet the package deploys), its Services, its
+# config Secret `vc-config-<instance>`, two ServiceAccounts, and the Role
+# and ClusterRole the enabled sync features need. vCluster reads its whole
+# configuration from that Secret and parses it strictly, with no defaults
+# of its own, so the package writes upstream's `config/values.yaml` at the
+# pinned release (defaults.json) with its own settings and `settings` merged
+# over it. Each virtual cluster runs its own CoreDNS, which vCluster
+# deploys inside it, so on the host it is a pod like any tenant pod.
+#
+# Dependencies:
+#   storageClasses (optional)  storageClassName of the control plane's
+#                              volumes when `storage.storageClassName` is
+#                              unset; absent means the cluster default
+#
+# Minimal instance (one virtual cluster per environment on a shared host,
+# evaluated in clusters/test-vcluster.nix):
+#
+#   instances.vc-env-a.env-a.package = packages.experimental.vcluster;
+#
+# Image: the open-source build `ghcr.io/loft-sh/vcluster-oss`. The package
+# types none of the licensed options and refuses none of them. A licensed
+# feature set through `settings` makes the control plane exit at start,
+# which is what the open-source image does without a licence.
+#
+# Tenant objects on the host: vCluster copies each tenant's pods, Services,
+# claims, NetworkPolicies, and the ConfigMaps and Secrets a pod uses into
+# the instance's namespace, named `<object>-x-<namespace>-x-<instance>`. The
+# package sets `experimental.syncSettings.setOwner = false`, so those
+# copies have no owner. With upstream's default (`true`) the vCluster
+# Service owns them, and deleting or replacing that Service makes the
+# garbage collector delete every tenant pod and claim within seconds.
+#
+# Removing an instance: the control plane's data lives in the claim
+# `data-<instance>-0` (SQLite at `none`) or `data-<instance>-etcd-<n>`
+# (etcd above `none`). Kix counts a StatefulSet with claim templates as
+# holding data and marks it so in a plan and in `kix gc`. Both StatefulSets
+# keep their claims when they are deleted
+# (`persistentVolumeClaimRetentionPolicy.whenDeleted = Retain`). Deleting
+# the instance leaves the tenants' copied objects on the host, running and
+# with their data, because nothing owns them. Losing the control plane's
+# claims while those objects remain is the dangerous case: a fresh install
+# under the same name finds them by their labels and deletes them, claims
+# included, within seconds. To delete a virtual cluster on purpose, delete
+# its namespace, or delete the objects that carry
+# `vcluster.loft.sh/managed-by=<instance>`,
+# `vcluster.loft.sh/belongs-to=<instance>`, `vcluster-name=<instance>`, and
+# `release=<instance>`.
+#
+# Availability: `none` runs one control-plane replica on embedded SQLite.
+# `pod`, `node`, and `zone` run three control-plane replicas on three etcd
+# replicas the package deploys. Every replica serves the API, and the
+# syncer elects a leader through a Lease in the host namespace. The API
+# server lists the three etcd members in `--etcd-servers`, so a hung member
+# does not hold every request on one Service address. Kix derives the
+# spread and the disruption budgets of both workloads. vCluster has no
+# migration from SQLite to a deployed etcd, so moving a live instance
+# between `none` and a higher level starts it on an empty store, and the
+# empty control plane deletes the tenants' objects on the host. A plan of
+# that change shows the store's StatefulSet replaced, and `kix deploy`
+# stops unless `--accept-migrations` is passed. Do not pass it for a live
+# virtual cluster.
+#
+# Settings the package owns, each locked in `settings`:
+#   experimental.syncSettings.setOwner = false   (see above)
+#   telemetry.enabled = false
+#   sync.toHost.networkPolicies.enabled = true   NetworkPolicies a tenant
+#     writes reach the host and the host's enforcer
+#   sync.toHost.pods.useSecretsForSATokens = true   tenant ServiceAccount
+#     tokens go into host Secrets instead of annotations on host pods, which
+#     anyone who can read pods could read
+#     (pkg/controllers/resources/pods/translate/translator.go upstream)
+#   policies.podSecurityStandard, sync.fromHost.storageClasses,
+#     sync.fromHost.nodes, networking.replicateServices.fromHost   from the
+#     typed options
+#   exportKubeConfig.server   the in-cluster endpoint, so the kubeconfig in
+#     `vc-<instance>` works from inside the host cluster. The package also
+#     adds the Service's full name to `controlPlane.proxy.extraSANs`, since
+#     vCluster's serving certificate names only `<instance>.<namespace>`.
+#   controlPlane.statefulSet, controlPlane.backingStore,
+#     controlPlane.service, controlPlane.proxy.port,
+#     controlPlane.advanced.serviceAccount and workloadServiceAccount,
+#     rbac   what the package renders itself
+#   sync.toHost.namespaces, privateNodes   other topologies, with other RBAC
+#
+# The config Secret is configuration: it holds no credential the package
+# writes. vCluster also annotates it with the store it last started on, and
+# refuses to start on another store type (config/config.go,
+# ValidateStoreChanges, upstream).
+#
+# Network policy: the control plane gets egress to the host API server and
+# to DNS from its RBAC, and to etcd from the addresses its API server
+# reads. Etcd members reach each other as StatefulSet peers. A client in
+# the build that reads `out.endpoint` gets ingress to port 8443 from the
+# graph; a port-forward from the deploying machine is not subject to
+# network policy. Traffic across the boundary between host and tenant is
+# not written yet: tenant pods on the host run under the namespace's
+# default deny, so they cannot reach their own API server (8443) or their
+# CoreDNS (1053), and the control plane cannot call webhooks served by
+# tenant pods. Doc 192 §5 explains why a plain NetworkPolicy that selects
+# tenant pods would isolate them; the rules for this traffic come with
+# consumer grants.
+#
+# `out` (the cluster contract, `kix.contracts.experimental.cluster`):
+#   out.endpoint      "https://<instance>.<namespace>.svc.<domain>:443"
+#   out.credentials   the Secret `vc-<instance>` that vCluster writes, key
+#                     `config`: a kubeconfig for an administrator of the
+#                     virtual cluster, with its CA, pointing at `endpoint`
+#   out.facts         { storageClassSync; networkPolicySync; podSecurity;
+#                     dns = { podLabels; port; }; apiServerPort; }
+#   out.version       the vCluster version `image.tag` names
+#
+# Escape hatches: `settings`, merged over vCluster's configuration file,
+# with the locked paths above. Each sync feature `settings` turns on gets
+# the RBAC rule the chart's role templates give it. `settings` that only
+# the chart reads, and features whose RBAC the package does not derive,
+# are refused with the reason.
+#
+# Limits: open-source tier only; generic custom resource sync, embedded
+# etcd, and an external database need a licence. The `vcluster snapshot`
+# volume rules are not granted, so snapshots that include volumes fail.
+# The control plane has no CPU limit, as in the chart. A virtual cluster is
+# as available as its control plane: at `none`, a restart pauses every
+# repair inside it (doc 192 §8.1). Traffic between tenants and the host is
+# blocked under default deny (see network policy). `kix check` and a deploy
+# were run on kind with Cilium; managed clouds are untested.
+#
+# Moving to another release: set `release` and the digests of `image`,
+# `kubernetesImage`, `etcd.image`, and `coredns.image`, replace
+# defaults.json with upstream's config/values.yaml at the tag
+# (`yq -o json config/values.yaml`), compare the chart's role templates
+# with `roleRules` and `clusterRoleRules`, and compare the chart's
+# statefulset.yaml and etcd-statefulset.yaml with the workloads here.
+# vCluster upgrades one minor release at a time.
+
+{
+  scope,
+  lib,
+  kix,
+  availability,
+}:
+
+let
+  release = "0.38.0";
+
+  name = scope.instanceName;
+  ns = scope.namespaceName;
+
+  upstreamDefaults = builtins.fromJSON (builtins.readFile ./defaults.json);
+
+  replicas = kix.availability.pick availability {
+    none = 1;
+    pod = 3;
+    node = 3;
+    zone = 3;
+  };
+  # A deployed etcd from `pod` up. Three members survive the loss of one.
+  ha = replicas > 1;
+
+  apiPort = 8443;
+  dnsPort = 1053;
+  dnsLabels."k8s-app" = "vcluster-kube-dns";
+
+  # vCluster's CLI finds the control plane and etcd pods by these labels
+  # (pkg/lifecycle/lifecycle.go, pkg/cli/certs/rotate_helm.go upstream).
+  upstreamLabels = component: {
+    app = component;
+    release = name;
+  };
+
+  # The uid and group of upstream's rootless test (e2e/vcluster-rootless.yaml).
+  rootless = {
+    runAsNonRoot = true;
+    runAsUser = 12345;
+    runAsGroup = 12345;
+  };
+  containerSecurity = rootless // {
+    allowPrivilegeEscalation = false;
+    capabilities.drop = [ "ALL" ];
+    readOnlyRootFilesystem = true;
+    seccompProfile.type = "RuntimeDefault";
+  };
+
+  isOn = v: v == true || v == "true";
+  # Each workload selects on its own component, so the API Service selects
+  # no etcd member.
+  componentLabels = component: scope.selectorLabels // { "app.kubernetes.io/component" = component; };
+  nonEmpty = v: (builtins.isList v || builtins.isAttrs v) && v != [ ] && v != { };
+  at = cfg: path: lib.attrByPath path null cfg;
+
+  # Paths the package writes, or renders objects for, itself.
+  locked = [
+    [
+      "experimental"
+      "syncSettings"
+      "setOwner"
+    ]
+    [
+      "telemetry"
+      "enabled"
+    ]
+    [
+      "sync"
+      "toHost"
+      "networkPolicies"
+      "enabled"
+    ]
+    [
+      "sync"
+      "toHost"
+      "pods"
+      "useSecretsForSATokens"
+    ]
+    [
+      "sync"
+      "toHost"
+      "namespaces"
+    ]
+    [
+      "sync"
+      "fromHost"
+      "storageClasses"
+      "enabled"
+    ]
+    [
+      "sync"
+      "fromHost"
+      "nodes"
+      "enabled"
+    ]
+    [
+      "sync"
+      "fromHost"
+      "nodes"
+      "selector"
+    ]
+    [
+      "policies"
+      "podSecurityStandard"
+    ]
+    [
+      "networking"
+      "replicateServices"
+      "fromHost"
+    ]
+    [
+      "exportKubeConfig"
+      "server"
+    ]
+    [
+      "controlPlane"
+      "statefulSet"
+    ]
+    [
+      "controlPlane"
+      "backingStore"
+    ]
+    [
+      "controlPlane"
+      "service"
+    ]
+    [
+      "controlPlane"
+      "proxy"
+      "port"
+    ]
+    [
+      "controlPlane"
+      "coredns"
+      "deployment"
+      "image"
+    ]
+    [
+      "controlPlane"
+      "advanced"
+      "serviceAccount"
+    ]
+    [
+      "controlPlane"
+      "advanced"
+      "workloadServiceAccount"
+    ]
+    [ "privateNodes" ]
+    [ "rbac" ]
+  ]
+  ++ lib.optional ha [
+    "controlPlane"
+    "distro"
+    "k8s"
+    "apiServer"
+    "extraArgs"
+  ];
+
+  # Settings only the chart reads, or features whose RBAC this package does
+  # not derive. Each is off in defaults.json.
+  refused = [
+    {
+      path = [
+        "policies"
+        "resourceQuota"
+        "enabled"
+      ];
+      reason = "the chart renders the ResourceQuota, and this package does not";
+    }
+    {
+      path = [
+        "policies"
+        "limitRange"
+        "enabled"
+      ];
+      reason = "the chart renders the LimitRange, and this package does not";
+    }
+    {
+      path = [
+        "policies"
+        "networkPolicy"
+        "enabled"
+      ];
+      reason = "the chart renders these NetworkPolicies, and this package does not; Kix writes the host's network policy";
+    }
+    {
+      path = [
+        "controlPlane"
+        "ingress"
+        "enabled"
+      ];
+      reason = "the chart renders the Ingress, and this package does not";
+    }
+    {
+      path = [
+        "controlPlane"
+        "tlsRoute"
+        "enabled"
+      ];
+      reason = "the chart renders the TLSRoute, and this package does not";
+    }
+    {
+      path = [
+        "controlPlane"
+        "serviceMonitor"
+        "enabled"
+      ];
+      reason = "the chart renders the ServiceMonitor, and this package does not";
+    }
+    {
+      path = [
+        "controlPlane"
+        "advanced"
+        "podDisruptionBudget"
+        "enabled"
+      ];
+      reason = "Kix derives the disruption budget from the availability level";
+    }
+    {
+      path = [
+        "sync"
+        "toHost"
+        "customResources"
+      ];
+      list = true;
+      reason = "this package derives no RBAC for custom resources";
+    }
+    {
+      path = [
+        "sync"
+        "fromHost"
+        "customResources"
+      ];
+      list = true;
+      reason = "this package derives no RBAC for custom resources";
+    }
+    {
+      path = [
+        "sync"
+        "fromHost"
+        "configMaps"
+        "enabled"
+      ];
+      reason = "this package derives no RBAC for ConfigMaps in other namespaces";
+    }
+    {
+      path = [
+        "sync"
+        "fromHost"
+        "secrets"
+        "enabled"
+      ];
+      reason = "this package derives no RBAC for Secrets in other namespaces";
+    }
+    {
+      path = [ "plugins" ];
+      list = true;
+      reason = "this package derives no RBAC for plugins";
+    }
+    {
+      path = [
+        "experimental"
+        "nodeMonitors"
+      ];
+      list = true;
+      reason = "this package derives no RBAC for ServiceMonitors";
+    }
+  ]
+  ++
+    map
+      (integration: {
+        path = [
+          "integrations"
+          integration
+          "enabled"
+        ];
+        reason = "this package derives no RBAC for the ${integration} integration";
+      })
+      [
+        "certManager"
+        "externalSecrets"
+        "istio"
+        "kubeVirt"
+        "metricsServer"
+      ];
+
+  # One RBAC rule per chart rule, for the features `cfg` turns on
+  # (chart/templates/role.yaml and clusterrole.yaml upstream).
+  rbacRules =
+    {
+      cfg,
+      k8sVersion,
+    }:
+    let
+      inherit (scope.rbac)
+        allow
+        core
+        group
+        sub
+        ;
+      rw = [
+        "create"
+        "delete"
+        "patch"
+        "update"
+        "get"
+        "list"
+        "watch"
+      ];
+      read = [
+        "get"
+        "list"
+        "watch"
+      ];
+      patchUpdate = [
+        "patch"
+        "update"
+      ];
+      apps = group "apps" [
+        "statefulsets"
+        "replicasets"
+        "deployments"
+      ];
+      events = group "events.k8s.io" [ "events" ];
+      discovery = group "discovery.k8s.io" [ "endpointslices" ];
+      leases = group "coordination.k8s.io" [ "leases" ];
+      networking = group "networking.k8s.io" [
+        "networkpolicies"
+        "ingresses"
+        "ingressclasses"
+      ];
+      gateway = group "gateway.networking.k8s.io" [
+        "gateways"
+        "httproutes"
+        "tlsroutes"
+        "backendtlspolicies"
+        "referencegrants"
+        "gatewayclasses"
+      ];
+      policy = group "policy" [ "poddisruptionbudgets" ];
+      snapshots = group "snapshot.storage.k8s.io" [
+        "volumesnapshots"
+        "volumesnapshotcontents"
+        "volumesnapshotclasses"
+      ];
+      resource = group "resource.k8s.io" [
+        "resourceclaims"
+        "resourceclaimtemplates"
+        "deviceclasses"
+      ];
+      storage = group "storage.k8s.io" [
+        "storageclasses"
+        "csinodes"
+        "csidrivers"
+        "csistoragecapacities"
+      ];
+      scheduling = group "scheduling.k8s.io" [ "priorityclasses" ];
+      nodeClass = group "node.k8s.io" [ "runtimeclasses" ];
+      apiextensions = group "apiextensions.k8s.io" [ "customresourcedefinitions" ];
+
+      on = path: isOn (at cfg path);
+      toHost =
+        feature:
+        on [
+          "sync"
+          "toHost"
+          feature
+          "enabled"
+        ];
+      fromHost =
+        feature:
+        on [
+          "sync"
+          "fromHost"
+          feature
+          "enabled"
+        ];
+      gatewayApi =
+        feature:
+        on [
+          "sync"
+          "toHost"
+          "gatewayApi"
+          feature
+          "enabled"
+        ];
+      gatewayAll = on [
+        "sync"
+        "toHost"
+        "gatewayApi"
+        "enabled"
+      ];
+      routes =
+        gatewayAll || gatewayApi "httpRoutes" || gatewayApi "tlsRoutes" || gatewayApi "backendTLSPolicies";
+      nodes = fromHost "nodes";
+      proxyKubelets =
+        on [
+          "networking"
+          "advanced"
+          "proxyKubelets"
+          "byIP"
+        ]
+        || on [
+          "networking"
+          "advanced"
+          "proxyKubelets"
+          "byHostname"
+        ];
+      scheduler =
+        on [
+          "controlPlane"
+          "distro"
+          "k8s"
+          "scheduler"
+          "enabled"
+        ]
+        || on [
+          "controlPlane"
+          "advanced"
+          "virtualScheduler"
+          "enabled"
+        ]
+        || on [
+          "sync"
+          "toHost"
+          "pods"
+          "hybridScheduling"
+          "enabled"
+        ];
+      resizable = k8sVersion == null || kix.versionAtLeast k8sVersion "1.35";
+      when = c: rules: if c then rules else [ ];
+    in
+    {
+      role = [
+        (allow rw [
+          core.configmaps
+          core.secrets
+          core.services
+          core.pods
+          (sub "attach" core.pods)
+          (sub "portforward" core.pods)
+          (sub "exec" core.pods)
+          core.persistentvolumeclaims
+        ])
+        (allow patchUpdate [
+          (sub "status" core.pods)
+          (sub "ephemeralcontainers" core.pods)
+        ])
+        (when resizable (allow patchUpdate (sub "resize" core.pods)))
+        (allow [
+          "get"
+          "list"
+          "watch"
+          "patch"
+          "update"
+        ] (builtins.attrValues (removeAttrs apps [ "__functor" ])))
+        (allow read [
+          core.endpoints
+          (sub "log" core.pods)
+        ])
+        (allow [
+          "create"
+          "get"
+          "list"
+          "watch"
+        ] core.events)
+        (allow [
+          "create"
+          "get"
+          "list"
+          "watch"
+        ] events.events)
+        (when (toHost "endpoints") (
+          allow [
+            "create"
+            "delete"
+            "patch"
+            "update"
+          ] core.endpoints
+        ))
+        (when (toHost "endpointSlices") (allow rw discovery.endpointslices))
+        # The syncer always takes its Lease, whatever the replica count.
+        (allow rw leases.leases)
+        (when (toHost "ingresses") (allow rw networking.ingresses))
+        (when (gatewayAll || gatewayApi "gateways") (allow rw gateway.gateways))
+        (when (gatewayAll || gatewayApi "httpRoutes") (allow rw gateway.httproutes))
+        (when (gatewayApi "tlsRoutes") (allow rw gateway.tlsroutes))
+        (when (gatewayApi "backendTLSPolicies") (allow rw gateway.backendtlspolicies))
+        (when (isOn (
+          at cfg [
+            "sync"
+            "toHost"
+            "gatewayApi"
+            "referenceGrants"
+            "enabled"
+          ]
+        )) (allow rw gateway.referencegrants))
+        (when (
+          routes
+          && !isOn (
+            at cfg [
+              "sync"
+              "toHost"
+              "gatewayApi"
+              "referenceGrants"
+              "enabled"
+            ]
+          )
+        ) (allow read gateway.referencegrants))
+        (when (toHost "networkPolicies") (allow rw networking.networkpolicies))
+        (when (toHost "volumeSnapshots") (allow rw snapshots.volumesnapshots))
+        (when (toHost "resourceClaims") (allow rw resource.resourceclaims))
+        (when (toHost "resourceClaims") (allow patchUpdate (sub "status" resource.resourceclaims)))
+        (when (toHost "resourceClaimTemplates") (allow rw resource.resourceclaimtemplates))
+        (when (toHost "serviceAccounts") (allow rw core.serviceaccounts))
+        (when (toHost "podDisruptionBudgets") (allow rw policy.poddisruptionbudgets))
+      ];
+      cluster = [
+        (when nodes (
+          allow
+            [ "get" "watch" "list" ]
+            [
+              core.pods
+              core.nodes
+              (sub "status" core.nodes)
+            ]
+        ))
+        (when (nodes && proxyKubelets) (
+          allow
+            [ "get" ]
+            [
+              (sub "metrics" core.nodes)
+              (sub "stats" core.nodes)
+              (sub "proxy" core.nodes)
+            ]
+        ))
+        (when
+          (
+            nodes
+            && on [
+              "sync"
+              "fromHost"
+              "nodes"
+              "syncBackChanges"
+            ]
+          )
+          (
+            allow patchUpdate [
+              core.nodes
+              (sub "status" core.nodes)
+            ]
+          )
+        )
+        (when scheduler (
+          allow read [
+            storage.storageclasses
+            storage.csinodes
+            storage.csidrivers
+            storage.csistoragecapacities
+          ]
+        ))
+        (when (fromHost "storageClasses") (allow read storage.storageclasses))
+        (when (fromHost "csiNodes") (allow read storage.csinodes))
+        (when (fromHost "csiDrivers") (allow read storage.csidrivers))
+        (when (fromHost "csiStorageCapacities") (allow read storage.csistoragecapacities))
+        (when (toHost "persistentVolumes") (allow rw core.persistentvolumes))
+        (when (fromHost "ingressClasses") (allow read networking.ingressclasses))
+        (when (fromHost "gatewayClasses" || fromHost "gateways" || gatewayAll) (
+          allow read gateway.gatewayclasses
+        ))
+        (when (fromHost "gateways") (allow read gateway.gateways))
+        (when (fromHost "runtimeClasses") (allow read nodeClass.runtimeclasses))
+        (when (toHost "storageClasses") (allow rw storage.storageclasses))
+        (when (toHost "priorityClasses" || fromHost "priorityClasses") (
+          allow rw scheduling.priorityclasses
+        ))
+        (when (toHost "resourceClaims" || toHost "resourceClaimTemplates" || fromHost "deviceClasses") (
+          allow read resource.deviceclasses
+        ))
+        (when (fromHost "volumeSnapshotClasses") (allow read snapshots.volumesnapshotclasses))
+        (when (toHost "volumeSnapshotContents") (allow rw snapshots.volumesnapshotcontents))
+        (when
+          (nonEmpty (
+            at cfg [
+              "networking"
+              "replicateServices"
+              "fromHost"
+            ]
+          ))
+          (
+            allow read [
+              core.services
+              core.endpoints
+            ]
+          )
+        )
+        (when (
+          fromHost "gateways" || fromHost "gatewayClasses" || gatewayAll || routes || gatewayApi "gateways"
+        ) (allow read apiextensions.customresourcedefinitions))
+      ];
+    };
+in
+{
+  meta = {
+    version = release;
+    description = "vCluster: a virtual Kubernetes cluster whose control plane runs in a namespace of the host";
+    owner = "platform";
+    lifecycle = "stateful";
+    defaultAliases = [ "cluster" ];
+  };
+
+  options = {
+    image = kix.options.image {
+      repository = "ghcr.io/loft-sh/vcluster-oss";
+      tag = release;
+      digest = "sha256:d8214360f7c1c62eabce0f15ca39d5a701b95bfb82b4a4bc0e9233f591e7f3d4";
+      description = "The vCluster control-plane image (open-source build).";
+    };
+
+    kubernetesImage = kix.options.image {
+      repository = "ghcr.io/loft-sh/kubernetes";
+      tag = "v1.36.6";
+      digest = "sha256:967b956bd407adcacc5e6323bb20346c58e190d8a292cc63dea7cef60b5e9cbc";
+      description = "The Kubernetes binaries the control plane runs (kube-apiserver and kube-controller-manager). Its tag is the virtual cluster's Kubernetes version. vCluster ${release} ships v1.36.6.";
+    };
+
+    coredns.image = kix.options.image {
+      repository = "docker.io/coredns/coredns";
+      tag = "1.14.2";
+      digest = "sha256:e7e6440cfd1e919280958f5b5a6ab2b184d385bba774c12ad2a9e1e4183f90d9";
+      description = "The CoreDNS image vCluster deploys inside the virtual cluster (pkg/constants/coredns.go upstream gives 1.14.2 for Kubernetes 1.36).";
+    };
+
+    podSecurity = lib.mkOption {
+      type = lib.types.enum [
+        "privileged"
+        "baseline"
+        "restricted"
+      ];
+      default = "baseline";
+      description = "The Pod Security level vCluster enforces on every namespace of the virtual cluster (`policies.podSecurityStandard`). vCluster also checks each pod against it before it creates the pod on the host. At `privileged`, a tenant with cluster-admin can run a privileged pod on a host node.";
+    };
+
+    storage = {
+      size = lib.mkOption {
+        type = kix.types.quantity;
+        default = "5Gi";
+        description = "Volume per control-plane store: the SQLite volume at availability `none`, each etcd member's volume above it.";
+      };
+      storageClassName = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "StorageClass of the store's volumes. Null takes it from the storageClasses dependency, or with none the cluster default.";
+      };
+    };
+
+    syncStorageClasses = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Show the host's StorageClasses inside the virtual cluster (`sync.fromHost.storageClasses.enabled`), so the inner definition can name one. Claims bind to the host's default class either way.";
+    };
+
+    syncNodes = {
+      enabled = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Show real host nodes inside the virtual cluster (`sync.fromHost.nodes.enabled`), with their labels and taints, so a tenant DaemonSet can choose nodes with a nodeSelector. Off, the virtual cluster shows only the nodes where its pods run, with fake addresses.";
+      };
+      selector = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        default = { };
+        example = {
+          "topology.kubernetes.io/zone" = "a";
+        };
+        description = "Labels of the nodes to show. Empty shows every node. A selector also pins every pod of the virtual cluster, CoreDNS included, to those nodes (pkg/config/config.go upstream sets EnforceNodeSelector), so pods that cannot run there stay Pending.";
+      };
+    };
+
+    replicateServices.fromHost = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            from = lib.mkOption {
+              type = lib.types.str;
+              example = "storage/object-store";
+              description = "The host Service, as `<namespace>/<name>`.";
+            };
+            to = lib.mkOption {
+              type = lib.types.str;
+              example = "default/object-store";
+              description = "The Service vCluster creates inside the virtual cluster, as `<namespace>/<name>`.";
+            };
+          };
+        }
+      );
+      default = [ ];
+      description = "Host Services to make reachable inside the virtual cluster (`networking.replicateServices.fromHost`). A list, so several definitions can add to it. Network policy for the traffic is not written yet.";
+    };
+
+    resources = kix.options.resources {
+      # The chart's values for the control-plane container. The chart sets
+      # no CPU limit.
+      requests = {
+        cpu = "200m";
+        memory = "256Mi";
+        ephemeral-storage = "1Gi";
+      };
+      limits = {
+        memory = "4Gi";
+        ephemeral-storage = "10Gi";
+      };
+    };
+
+    etcd = {
+      image = kix.options.image {
+        repository = "registry.k8s.io/etcd";
+        tag = "3.6.16-0";
+        digest = "sha256:b29d816b546a1966fe7034a33b34e231fa98c47ce4d2883f70b0555020b22132";
+        description = "The etcd image of the store above availability `none` (the chart's default for vCluster ${release}).";
+      };
+      resources = kix.options.resources {
+        # The chart's requests. The chart sets no limits; this memory limit
+        # is several times etcd's use at idle.
+        requests = {
+          cpu = "20m";
+          memory = "150Mi";
+        };
+        limits.memory = "1Gi";
+      };
+    };
+
+    settings = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      default = { };
+      example = {
+        sync.toHost.ingresses.enabled = true;
+      };
+      description = "Merged over vCluster's configuration file (`vcluster.yaml`). The header of the package lists the paths the package sets and refuses.";
+    };
+  };
+
+  build = [
+    (
+      {
+        self,
+        config,
+        clusterConfig,
+        storageClasses ? null,
+        ...
+      }:
+      let
+        storageClassName =
+          if config.storage.storageClassName != null then
+            config.storage.storageClassName
+          else if storageClasses != null then
+            storageClasses.out.storageClassName or null
+          else
+            null;
+
+        endpoint = "https://${self.service.out.fqdn}:443";
+
+        etcdMembers = map (i: "${name}-etcd-${toString i}") (lib.range 0 (replicas - 1));
+        # One URL per member, through the headless Service, so the API
+        # server's etcd client fails over from a hung member. vCluster's etcd
+        # certificate covers `*.<instance>-etcd-headless.<namespace>.svc.<domain>`
+        # (pkg/certs/ensure.go upstream).
+        etcdServers = lib.concatMapStringsSep "," (
+          m: "https://${m}.${self.etcdHeadless.out.fqdn}:2379"
+        ) etcdMembers;
+
+        owned = {
+          experimental.syncSettings.setOwner = false;
+          telemetry.enabled = false;
+          sync = {
+            toHost = {
+              networkPolicies.enabled = true;
+              pods.useSecretsForSATokens = true;
+            };
+            fromHost = {
+              storageClasses.enabled = if config.syncStorageClasses then "true" else "false";
+              nodes = {
+                inherit (config.syncNodes) enabled;
+                selector = {
+                  all = config.syncNodes.selector == { };
+                  labels = config.syncNodes.selector;
+                };
+              };
+            };
+          };
+          policies.podSecurityStandard = config.podSecurity;
+          networking.replicateServices.fromHost = config.replicateServices.fromHost;
+          exportKubeConfig.server = endpoint;
+          controlPlane = {
+            statefulSet.highAvailability.replicas = replicas;
+            coredns.deployment.image = kix.image.ref config.coredns.image;
+          }
+          // lib.optionalAttrs ha {
+            backingStore.etcd.deploy = {
+              enabled = true;
+              statefulSet.highAvailability.replicas = replicas;
+            };
+            distro.k8s.apiServer.extraArgs = [ "--etcd-servers=${etcdServers}" ];
+          };
+        };
+
+        guarded = kix.mergeGuarded {
+          inherit scope locked;
+          option = "settings";
+        } (lib.recursiveUpdate upstreamDefaults owned) config.settings;
+        # vCluster's serving certificate names `<instance>.<namespace>` and
+        # not the Service's full name, which `endpoint` uses.
+        sanPath = [
+          "controlPlane"
+          "proxy"
+          "extraSANs"
+        ];
+        merged =
+          lib.setAttrByPath sanPath (lib.unique ((at guarded sanPath) ++ [ self.service.out.fqdn ]))
+          |> lib.recursiveUpdate guarded;
+
+        refusals = builtins.filter (
+          r: if r.list or false then nonEmpty (at merged r.path) else isOn (at merged r.path)
+        ) refused;
+
+        rules = rbacRules {
+          cfg = merged;
+          inherit (clusterConfig) k8sVersion;
+        };
+        roleRules = scope.rbac.grant rules.role;
+        clusterRoleRules = scope.rbac.grant rules.cluster;
+
+        subjects = [
+          {
+            kind = "ServiceAccount";
+            name = self.serviceAccount.out.name;
+            namespace = ns;
+          }
+        ];
+
+        controlPlaneLabels = upstreamLabels "vcluster";
+        etcdLabels = upstreamLabels "vcluster-etcd";
+
+        apiPorts = [
+          {
+            name = "https";
+            port = 443;
+            targetPort = apiPort;
+            protocol = "TCP";
+          }
+          # The virtual nodes' kubelet endpoint is this Service, and the
+          # control plane answers kubelet requests on its own port.
+          {
+            name = "kubelet";
+            port = 10250;
+            targetPort = apiPort;
+            protocol = "TCP";
+          }
+        ];
+
+        httpsProbe = path: {
+          httpGet = {
+            inherit path;
+            port = apiPort;
+            scheme = "HTTPS";
+          };
+        };
+
+        fieldEnv = name: path: {
+          inherit name;
+          valueFrom.fieldRef.fieldPath = path;
+        };
+
+        # The chart's control-plane pod, for a StatefulSet at `none` and a
+        # Deployment above it.
+        controlPlaneSpec = {
+          inherit replicas;
+          selector.matchLabels = componentLabels "control-plane";
+          template = {
+            metadata = {
+              labels = controlPlaneLabels;
+              annotations."checksum/config" = self.config.out.contentHash;
+            };
+            spec = {
+              serviceAccount = self.serviceAccount;
+              # The chart's value.
+              terminationGracePeriodSeconds = 15;
+              # The control plane reads only the variables set below.
+              enableServiceLinks = false;
+              securityContext = {
+                fsGroup = rootless.runAsGroup;
+                seccompProfile.type = "RuntimeDefault";
+              };
+              initContainers = [
+                {
+                  name = "kubernetes";
+                  image = kix.image.ref config.kubernetesImage;
+                  imagePullPolicy = config.kubernetesImage.pullPolicy;
+                  command = [ "cp" ];
+                  args = [
+                    "-r"
+                    "/kubernetes/."
+                    "/binaries/"
+                  ];
+                  # The chart's values.
+                  resources = {
+                    requests = {
+                      cpu = "40m";
+                      memory = "64Mi";
+                    };
+                    limits = {
+                      cpu = "100m";
+                      memory = "256Mi";
+                    };
+                  };
+                  securityContext = containerSecurity;
+                }
+              ];
+              containers = [
+                {
+                  name = "syncer";
+                  image = kix.image.ref config.image;
+                  imagePullPolicy = config.image.pullPolicy;
+                  env = [
+                    {
+                      name = "VCLUSTER_NAME";
+                      value = name;
+                    }
+                    {
+                      name = "LOFT_LOG_ENCODING";
+                      value = "console";
+                    }
+                    (fieldEnv "POD_NAME" "metadata.name")
+                    (fieldEnv "POD_IP" "status.podIP")
+                    (fieldEnv "NODE_NAME" "spec.nodeName")
+                    (fieldEnv "NODE_IP" "status.hostIP")
+                  ];
+                  ports = [ (kix.port "https" apiPort) ];
+                  # The chart's probes. The start probe allows 30 minutes.
+                  startupProbe = httpsProbe "/readyz" // {
+                    periodSeconds = 6;
+                    timeoutSeconds = 3;
+                    failureThreshold = 300;
+                  };
+                  livenessProbe = httpsProbe "/healthz" // {
+                    periodSeconds = 2;
+                    timeoutSeconds = 3;
+                    failureThreshold = 60;
+                  };
+                  readinessProbe = httpsProbe "/readyz" // {
+                    periodSeconds = 2;
+                    timeoutSeconds = 3;
+                    failureThreshold = 60;
+                  };
+                  inherit (config) resources;
+                  securityContext = containerSecurity;
+                  volumeMounts = lib.optional (!ha) {
+                    name = "data";
+                    mountPath = "/data";
+                  };
+                }
+              ];
+            };
+          };
+        };
+
+        controlPlaneMounts =
+          kix.withMountsOn
+            [
+              "kubernetes"
+              "syncer"
+            ]
+            [
+              (kix.mount.emptyDir {
+                name = "binaries";
+                mountPath = "/binaries";
+              })
+            ];
+        syncerMounts = kix.withMountsOn "syncer" (
+          [
+            (kix.mount.secret self.config {
+              name = "vcluster-config";
+              mountPath = "/var/lib/vcluster";
+              readOnly = true;
+            })
+            (kix.mount.emptyDir {
+              name = "certs";
+              mountPath = "/pki";
+            })
+            (kix.mount.emptyDir {
+              name = "helm-cache";
+              mountPath = "/.cache/helm";
+            })
+            (kix.mount.emptyDir {
+              name = "tmp";
+              mountPath = "/tmp";
+            })
+          ]
+          # Above `none` the store is etcd, and /data holds only scratch.
+          ++ lib.optional ha (
+            kix.mount.emptyDir {
+              name = "data";
+              mountPath = "/data";
+            }
+          )
+        );
+
+        volumeClaim = {
+          metadata.name = "data";
+          spec = {
+            accessModes = [ "ReadWriteOnce" ];
+            resources.requests.storage = config.storage.size;
+          }
+          // lib.optionalAttrs (storageClassName != null) { inherit storageClassName; };
+        };
+
+        etcdPeerUrl = m: "https://${m}.${self.etcdHeadless.out.fqdn}:2380";
+      in
+      if refusals != [ ] then
+        scope.fail (
+          map (r: {
+            option = "settings.${lib.concatStringsSep "." r.path}";
+            message = "settings turns on ${lib.concatStringsSep "." r.path}, and ${r.reason}.";
+            fix = "Remove ${lib.concatStringsSep "." r.path} from settings.";
+          }) refusals
+        )
+      else
+        {
+          serviceAccount = scope.mkResource {
+            apiVersion = "v1";
+            kind = "ServiceAccount";
+            name = "vc-${name}";
+          };
+
+          # Tenant pods on the host run as this account, with no token of
+          # their own: vCluster mounts the tenant's virtual tokens instead.
+          workloadServiceAccount = scope.mkResource {
+            apiVersion = "v1";
+            kind = "ServiceAccount";
+            name = "vc-workload-${name}";
+            extra.automountServiceAccountToken = false;
+          };
+
+          role = scope.rbac.mkRoleSet scope {
+            inherit subjects;
+            roles."vc-${name}" = roleRules;
+          };
+
+          # Cluster-scoped, so the name carries the namespace, as the chart's
+          # does.
+          clusterRole =
+            if clusterRoleRules == [ ] then
+              { }
+            else
+              scope.rbac.mkClusterRoleSet scope {
+                inherit subjects;
+                roles."vc-${name}-v-${ns}" = clusterRoleRules;
+              };
+
+          config = scope.mkSecret {
+            name = "vc-config-${name}";
+            meta.classification = "configuration";
+            stringData."config.yaml" = builtins.toJSON merged;
+          };
+
+          # The syncer looks up its own Service at start and exits without
+          # it, so the Service selects with `rawSelector` and does not wait
+          # for the control plane.
+          service = scope.mkResource {
+            apiVersion = "v1";
+            kind = "Service";
+            inherit name;
+            labels = {
+              "app.kubernetes.io/component" = "api";
+              "vcluster.loft.sh/service" = "true";
+            };
+            spec = {
+              type = "ClusterIP";
+              selector = self.controlPlane.rawSelector;
+              ports = apiPorts;
+            };
+            accept = [
+              {
+                rule = "architecture.serviceSelectorFromWorkload";
+                reason = "vCluster 0.38.0 reads this Service when the control plane starts and exits without it, so the Service cannot wait for the control plane.";
+              }
+            ];
+          };
+
+          headlessService =
+            if ha then
+              null
+            else
+              scope.mkResource {
+                apiVersion = "v1";
+                kind = "Service";
+                name = "${name}-headless";
+                labels."app.kubernetes.io/component" = "api-headless";
+                spec = {
+                  clusterIP = "None";
+                  publishNotReadyAddresses = true;
+                  selector = self.controlPlane.rawSelector;
+                  ports = [ (builtins.head apiPorts) ];
+                };
+                accept = [
+                  {
+                    rule = "architecture.serviceSelectorFromWorkload";
+                    reason = "The vCluster 0.38.0 control-plane StatefulSet names this Service, so a selector from the StatefulSet would recurse.";
+                  }
+                ];
+              };
+
+          controlPlane =
+            (
+              if ha then
+                {
+                  inherit name;
+                  # The chart's strategy for a stateless control plane.
+                  spec = controlPlaneSpec // {
+                    strategy = {
+                      type = "RollingUpdate";
+                      rollingUpdate = {
+                        maxSurge = 1;
+                        maxUnavailable = 1;
+                      };
+                    };
+                  };
+                }
+              else
+                {
+                  inherit name;
+                  spec = controlPlaneSpec // {
+                    headlessService = self.headlessService;
+                    podManagementPolicy = "Parallel";
+                    persistentVolumeClaimRetentionPolicy.whenDeleted = "Retain";
+                    volumeClaimTemplates = [ volumeClaim ];
+                  };
+                }
+            )
+            // {
+              requires = [
+                self.service
+                self.workloadServiceAccount
+              ]
+              ++ builtins.attrValues self.role
+              ++ builtins.attrValues self.clusterRole;
+              accept = [
+                {
+                  rule = "reliability.hasCpuLimit";
+                  container = "syncer";
+                  reason = "The vCluster 0.38.0 chart sets no CPU limit on the control plane (chart/values.yaml, controlPlane.statefulSet.resources).";
+                }
+              ];
+            }
+            |> controlPlaneMounts
+            |> syncerMounts
+            |> (if ha then scope.mkDeployment else scope.mkStatefulSet);
+
+          etcdServiceAccount =
+            if ha then
+              scope.mkResource {
+                apiVersion = "v1";
+                kind = "ServiceAccount";
+                name = "${name}-etcd";
+                extra.automountServiceAccountToken = false;
+              }
+            else
+              null;
+
+          # Members find each other through this Service before they are
+          # ready. vCluster's certificates name it, so its name is fixed.
+          etcdHeadless =
+            if ha then
+              scope.mkResource {
+                apiVersion = "v1";
+                kind = "Service";
+                name = "${name}-etcd-headless";
+                labels."app.kubernetes.io/component" = "etcd-headless";
+                spec = {
+                  clusterIP = "None";
+                  publishNotReadyAddresses = true;
+                  selector = self.etcd.rawSelector;
+                  ports = [
+                    {
+                      name = "etcd";
+                      port = 2379;
+                      targetPort = 2379;
+                      protocol = "TCP";
+                    }
+                    {
+                      name = "peer";
+                      port = 2380;
+                      targetPort = 2380;
+                      protocol = "TCP";
+                    }
+                  ];
+                };
+                accept = [
+                  {
+                    rule = "architecture.serviceSelectorFromWorkload";
+                    reason = "The vCluster 0.38.0 etcd StatefulSet names this Service, so a selector from the StatefulSet would recurse.";
+                  }
+                ];
+              }
+            else
+              null;
+
+          # The syncer's own etcd client dials `<instance>-etcd:2379`
+          # (pkg/etcd/client.go upstream).
+          etcdService =
+            if ha then
+              self.etcd
+              |> kix.service.fromWorkload {
+                name = "${name}-etcd";
+                labels."app.kubernetes.io/component" = "etcd";
+                ports = [
+                  {
+                    name = "etcd";
+                    port = 2379;
+                    targetPort = 2379;
+                    protocol = "TCP";
+                  }
+                ];
+              }
+              |> scope.mkResource
+            else
+              null;
+
+          # The chart's etcd. Its certificates are in the Secret
+          # `<instance>-certs`, which the control plane writes when it starts,
+          # so the members start after the control plane and the control
+          # plane does not wait for them.
+          etcd =
+            if ha then
+              scope.mkStatefulSet {
+                name = "${name}-etcd";
+                spec = {
+                  headlessService = self.etcdHeadless;
+                  inherit replicas;
+                  # Members must start together to form the initial cluster.
+                  podManagementPolicy = "Parallel";
+                  persistentVolumeClaimRetentionPolicy.whenDeleted = "Retain";
+                  selector.matchLabels = componentLabels "etcd";
+                  template = {
+                    metadata.labels = etcdLabels;
+                    spec = {
+                      serviceAccount = self.etcdServiceAccount;
+                      automountServiceAccountToken = false;
+                      enableServiceLinks = false;
+                      terminationGracePeriodSeconds = 10;
+                      securityContext = {
+                        fsGroup = rootless.runAsGroup;
+                        seccompProfile.type = "RuntimeDefault";
+                      };
+                      containers = [
+                        {
+                          name = "etcd";
+                          image = kix.image.ref config.etcd.image;
+                          imagePullPolicy = config.etcd.image.pullPolicy;
+                          command = [
+                            "etcd"
+                            "--cert-file=/run/config/pki/etcd-server.crt"
+                            "--client-cert-auth=true"
+                            "--data-dir=/var/lib/etcd"
+                            "--advertise-client-urls=https://$(NAME).${self.etcdHeadless.out.fqdn}:2379"
+                            "--initial-advertise-peer-urls=https://$(NAME).${self.etcdHeadless.out.fqdn}:2380"
+                            "--initial-cluster=${lib.concatMapStringsSep "," (m: "${m}=${etcdPeerUrl m}") etcdMembers}"
+                            "--initial-cluster-token=${name}"
+                            "--initial-cluster-state=new"
+                            "--listen-client-urls=https://0.0.0.0:2379"
+                            "--listen-metrics-urls=http://0.0.0.0:2381"
+                            "--listen-peer-urls=https://0.0.0.0:2380"
+                            "--key-file=/run/config/pki/etcd-server.key"
+                            "--name=$(NAME)"
+                            "--peer-cert-file=/run/config/pki/etcd-peer.crt"
+                            "--peer-client-cert-auth=true"
+                            "--peer-key-file=/run/config/pki/etcd-peer.key"
+                            "--peer-trusted-ca-file=/run/config/pki/etcd-ca.crt"
+                            "--snapshot-count=10000"
+                            "--trusted-ca-file=/run/config/pki/etcd-ca.crt"
+                          ];
+                          env = [ (fieldEnv "NAME" "metadata.name") ];
+                          ports = [
+                            (kix.port "etcd" 2379)
+                            (kix.port "peer" 2380)
+                            (kix.port "metrics" 2381)
+                          ];
+                          # The chart's probes, and a readiness probe the chart
+                          # lacks, so a member that stops answering leaves the
+                          # Service.
+                          startupProbe = {
+                            httpGet = {
+                              path = "/readyz";
+                              port = 2381;
+                            };
+                            initialDelaySeconds = 10;
+                            periodSeconds = 10;
+                            timeoutSeconds = 15;
+                            failureThreshold = 24;
+                          };
+                          livenessProbe = {
+                            httpGet = {
+                              path = "/livez";
+                              port = 2381;
+                            };
+                            periodSeconds = 10;
+                            timeoutSeconds = 15;
+                            failureThreshold = 8;
+                          };
+                          readinessProbe = {
+                            httpGet = {
+                              path = "/readyz";
+                              port = 2381;
+                            };
+                            periodSeconds = 5;
+                            timeoutSeconds = 5;
+                            failureThreshold = 3;
+                          };
+                          resources = config.etcd.resources;
+                          securityContext = containerSecurity;
+                          volumeMounts = [
+                            {
+                              name = "data";
+                              mountPath = "/var/lib/etcd";
+                            }
+                            {
+                              name = "certs";
+                              mountPath = "/run/config/pki";
+                              readOnly = true;
+                            }
+                          ];
+                        }
+                      ];
+                      volumes = [
+                        {
+                          name = "certs";
+                          # The deploy waits for the Secret to exist before it
+                          # applies the members.
+                          secret.secretName = kix.untrackedRef {
+                            name = "${name}-certs";
+                            kind = "Secret";
+                          };
+                        }
+                      ];
+                    };
+                  };
+                  volumeClaimTemplates = [ volumeClaim ];
+                };
+                accept = [
+                  {
+                    rule = "reliability.hasCpuLimit";
+                    container = "etcd";
+                    reason = "The vCluster 0.38.0 chart sets no CPU limit on etcd (chart/values.yaml, controlPlane.backingStore.etcd.deploy.statefulSet.resources).";
+                  }
+                ];
+              }
+            else
+              null;
+
+          # vCluster writes this kubeconfig when the control plane starts.
+          kubeconfig = scope.mkSecretRef {
+            name = "vc-${name}";
+            keys = [ "config" ];
+            requires = [ self.controlPlane ];
+          };
+
+          root = {
+            resource = self.service;
+            requires = builtins.filter (r: r != null) [
+              self.controlPlane
+              self.headlessService
+              self.etcd
+              self.etcdService
+              self.kubeconfig
+            ];
+            out =
+              kix.contracts.experimental.cluster.check scope {
+                inherit endpoint;
+                credentials = self.kubeconfig;
+                facts = {
+                  storageClassSync = config.syncStorageClasses;
+                  networkPolicySync = true;
+                  inherit (config) podSecurity;
+                  dns = {
+                    podLabels = dnsLabels;
+                    port = dnsPort;
+                  };
+                  apiServerPort = apiPort;
+                };
+              }
+              // {
+                version = kix.image.version config.image;
+              };
+          };
+        }
+    )
+  ];
+}

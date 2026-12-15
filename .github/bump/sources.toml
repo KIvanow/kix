@@ -341,3 +341,10 @@ repo = "https://github.com/backube/volsync"
 [zfs-localpv]
 packages = ["experimental.zfs-localpv"]
 repo = "https://github.com/openebs/zfs-localpv"
+
+[vcluster]
+packages = ["experimental.vcluster"]
+repo = "https://github.com/loft-sh/vcluster"
+# vCluster supports upgrades one minor release at a time, and each release
+# changes the defaults the package vendors in defaults.json.
+through = "minor"

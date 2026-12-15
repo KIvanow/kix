@@ -1,0 +1,211 @@
+# Tests for kix/packages/experimental/vcluster and the cluster contract it
+# provides (kix/contracts/experimental/cluster.nix): the settings the
+# package owns in vCluster's config file, the three-replica control plane on
+# etcd at `zone`, the contract fields, the refusal of an overridden locked
+# setting, and two same-named instances in two namespaces.
+
+{
+  lib,
+  kixlib,
+  mkCluster,
+  manifests,
+  ofKind,
+  byName,
+  evalFails,
+  multiZone,
+  ...
+}:
+
+let
+  vclusterPackage = import ../../../packages/experimental/vcluster;
+
+  vclusterCluster =
+    {
+      config ? { },
+      extra ? { },
+    }:
+    mkCluster [
+      (lib.recursiveUpdate {
+        cluster.availability.default = "none";
+        instances.vc-env-a.env-a = {
+          package = vclusterPackage;
+          inherit config;
+        };
+      } extra)
+    ];
+
+  zone = vclusterCluster {
+    extra = lib.recursiveUpdate multiZone { cluster.availability.default = "zone"; };
+  };
+
+  configOf =
+    cluster:
+    builtins.fromJSON
+      (byName "vc-config-env-a" (ofKind "Secret" (manifests cluster))).stringData."config.yaml";
+
+  outOf = cluster: cluster.instances.vc-env-a.env-a.raw.root.out;
+
+  plain = builtins.unsafeDiscardStringContext;
+in
+{
+  # The settings the package owns reach the config file, over upstream's
+  # defaults, which are still there.
+  vcluster-config-locks-owned-settings =
+    let
+      c = configOf (vclusterCluster { });
+    in
+    (
+      c.experimental.syncSettings.setOwner == false
+      && c.telemetry.enabled == false
+      && c.sync.toHost.networkPolicies.enabled == true
+      && c.sync.toHost.pods.useSecretsForSATokens == true
+      && c.policies.podSecurityStandard == "baseline"
+      && c.sync.fromHost.storageClasses.enabled == "true"
+      && c.sync.fromHost.nodes.enabled == false
+      && c.exportKubeConfig.server == "https://env-a.vc-env-a.svc.cluster.local:443"
+      && c.controlPlane.proxy.extraSANs == [ "env-a.vc-env-a.svc.cluster.local" ]
+      && c.controlPlane.statefulSet.highAvailability.replicas == 1
+      && c.controlPlane.backingStore.etcd.deploy.enabled == false
+      # An upstream default the package does not touch.
+      && c.controlPlane.proxy.port == 8443
+    )
+    || throw "vcluster: config.yaml gives ${builtins.toJSON c}";
+
+  # At `none`, one control-plane replica in a StatefulSet that keeps its
+  # SQLite claim on delete, and no etcd.
+  vcluster-none-is-one-statefulset =
+    let
+      ms = manifests (vclusterCluster { });
+      sts = byName "env-a" (ofKind "StatefulSet" ms);
+    in
+    (
+      sts.spec.replicas == 1
+      && sts.spec.persistentVolumeClaimRetentionPolicy.whenDeleted == "Retain"
+      && map (t: t.metadata.name) sts.spec.volumeClaimTemplates == [ "data" ]
+      && byName "env-a-etcd" (ofKind "StatefulSet" ms) == null
+      && ofKind "Deployment" ms == [ ]
+    )
+    || throw "vcluster: at none the StatefulSet is ${builtins.toJSON sts.spec}";
+
+  # At `zone`, three control-plane replicas in a Deployment, three etcd
+  # members, and an API server that lists the three members one by one. The
+  # availability plugin gives both workloads a disruption budget.
+  vcluster-zone-is-three-on-etcd =
+    let
+      ms = manifests zone;
+      c = configOf zone;
+      deployment = byName "env-a" (ofKind "Deployment" ms);
+      etcd = byName "env-a-etcd" (ofKind "StatefulSet" ms);
+      headless = "env-a-etcd-headless.vc-env-a.svc.cluster.local";
+      servers = map (i: "https://env-a-etcd-${toString i}.${headless}:2379") [
+        0
+        1
+        2
+      ];
+      pdbs = ofKind "PodDisruptionBudget" ms;
+      budgetFor =
+        workload: builtins.any (p: p.spec.selector.matchLabels == workload.spec.selector.matchLabels) pdbs;
+    in
+    (
+      deployment.spec.replicas == 3
+      && etcd.spec.replicas == 3
+      && ofKind "StatefulSet" ms == [ etcd ]
+      && c.controlPlane.statefulSet.highAvailability.replicas == 3
+      && c.controlPlane.backingStore.etcd.deploy.enabled
+      &&
+        c.controlPlane.distro.k8s.apiServer.extraArgs == [
+          "--etcd-servers=${lib.concatStringsSep "," servers}"
+        ]
+      && budgetFor deployment
+      && budgetFor etcd
+    )
+    || throw "vcluster: at zone the config is ${builtins.toJSON c.controlPlane}";
+
+  # The contract fields: the endpoint, the kubeconfig Secret vCluster
+  # writes, and the facts the inner flavor reads.
+  vcluster-out-passes-cluster-contract =
+    let
+      out = outOf (vclusterCluster {
+        config.podSecurity = "restricted";
+      });
+    in
+    (
+      out.endpoint == "https://env-a.vc-env-a.svc.cluster.local:443"
+      && plain out.credentials.out.name == "vc-env-a"
+      && out.credentials.out.keys == [ "config" ]
+      &&
+        out.facts == {
+          storageClassSync = true;
+          networkPolicySync = true;
+          podSecurity = "restricted";
+          dns = {
+            podLabels."k8s-app" = "vcluster-kube-dns";
+            port = 1053;
+          };
+          apiServerPort = 8443;
+        }
+      && out.version == "0.38.0"
+      && kixlib.contracts.experimental.cluster.problems out == [ ]
+    )
+    || throw "vcluster: out gives ${builtins.toJSON (removeAttrs out [ "credentials" ])}";
+
+  # The contract refuses an `out` without the kubeconfig and with a plain
+  # http endpoint.
+  vcluster-cluster-contract-refuses-bad-out =
+    let
+      problems = kixlib.contracts.experimental.cluster.problems {
+        endpoint = "http://example:80";
+        facts = { };
+      };
+    in
+    (
+      builtins.length problems == 3
+      && builtins.any (lib.hasPrefix "credentials is missing") problems
+      && builtins.any (lib.hasPrefix "endpoint is not") problems
+      && builtins.any (lib.hasPrefix "facts is not") problems
+    )
+    || throw "vcluster: the contract gives ${builtins.toJSON problems}";
+
+  # Overriding a locked setting fails; the same cluster with an unlocked
+  # setting builds and carries it.
+  vcluster-settings-refuses-locked-key =
+    let
+      unlocked = vclusterCluster {
+        config.settings.sync.toHost.ingresses.enabled = true;
+      };
+      role = byName "vc-env-a" (ofKind "Role" (manifests unlocked));
+    in
+    (
+      evalFails (vclusterCluster {
+        config.settings.experimental.syncSettings.setOwner = true;
+      })
+      && (configOf unlocked).sync.toHost.ingresses.enabled
+      && builtins.any (r: builtins.elem "ingresses" r.resources) role.rules
+    )
+    || throw "vcluster: the locked setOwner was accepted, or ingresses sync got no rule";
+
+  # A setting only the chart reads fails; the control above builds.
+  vcluster-settings-refuses-chart-only-key = evalFails (vclusterCluster {
+    config.settings.policies.resourceQuota.enabled = true;
+  });
+
+  # Two instances named alike in two namespaces build, and their
+  # cluster-scoped roles have different names.
+  vcluster-two-namespaces =
+    let
+      ms = manifests (vclusterCluster {
+        config.syncNodes.enabled = true;
+        extra.instances.vc-env-b.env-a = {
+          package = vclusterPackage;
+          config.syncNodes.enabled = true;
+        };
+      });
+      names = map (m: m.metadata.name) (ofKind "ClusterRole" ms);
+    in
+    (
+      builtins.elem "vc-env-a-v-vc-env-a" names
+      && builtins.elem "vc-env-a-v-vc-env-b" names
+      && builtins.length (ofKind "StatefulSet" ms) == 2
+    )
+    || throw "vcluster: two namespaces give ClusterRoles ${builtins.toJSON names}";
+}

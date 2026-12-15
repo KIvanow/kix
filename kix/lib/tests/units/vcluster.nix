@@ -549,11 +549,19 @@ in
       config.store = "sqlite";
     }));
 
-  # The package offers no `privileged` level, and labels the namespace for
-  # the host's Pod Security admission at `baseline`.
+  # The host namespace enforces `baseline` by default. A privileged virtual
+  # cluster builds only with the cluster's approval, which sets the host
+  # namespace to `privileged` and the virtual cluster's own level to match.
   vcluster-pod-security =
     let
-      ns = byName "vc-env-a" (ofKind "Namespace" (manifests (vclusterCluster { })));
+      enforce =
+        cluster:
+        (byName "vc-env-a" (ofKind "Namespace" (manifests cluster)))
+        .metadata.labels."pod-security.kubernetes.io/enforce" or null;
+      privileged = vclusterCluster {
+        config.podSecurity = "privileged";
+        extra.instances.vc-env-a.env-a.approve.createdPods.privileged = true;
+      };
     in
     (
       evalFails (vclusterCluster {
@@ -562,7 +570,14 @@ in
       && !(evalFails (vclusterCluster {
         config.podSecurity = "restricted";
       }))
-      && ns.metadata.labels."pod-security.kubernetes.io/enforce" or null == "baseline"
+      && enforce (vclusterCluster { }) == "baseline"
+      && enforce privileged == "privileged"
+      && (configOf privileged).policies.podSecurityStandard == "privileged"
+      && (outOf privileged).facts.podSecurity == "privileged"
+      # The approval is unused, and refused, when the tenants are not privileged.
+      && evalFails (vclusterCluster {
+        extra.instances.vc-env-a.env-a.approve.createdPods.privileged = true;
+      })
     )
-    || throw "vcluster: the namespace labels are ${builtins.toJSON ns.metadata.labels}";
+    || throw "vcluster: privileged tenants built wrongly";
 }

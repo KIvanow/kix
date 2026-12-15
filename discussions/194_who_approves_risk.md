@@ -1,6 +1,6 @@
 # 194: Who approves a workload's risk
 
-**Status:** Accepted. Steps 1 to 5 implemented; step 6 remains (§6). Consumer approvals (§3.8) moved to doc 193, and the admission policy backend (§3.9) to `interesting_thoughts/195_admission_policy_backend.md`. Section 8 records where step 3 differs from this text.
+**Status:** Accepted. Steps 1 to 6 implemented (§6). Consumer approvals (§3.8) moved to doc 193, and the admission policy backend (§3.9) to `interesting_thoughts/195_admission_policy_backend.md`. Section 8 records where step 3 differs from this text.
 **Related:** `115_pod_spec_hardening_pass.md`, `127_compiler_target_model.md`, `192_virtual_clusters.md`, `193_clusters_as_dependencies.md`
 
 ## 1. Problem
@@ -342,7 +342,9 @@ nothing uses.
    audit lists StackGres, ClickHouse, RabbitMQ, CDI, Velero, and KubeVirt
    launchers as unverified). It comes back when a deploy shows one does.
 6. vcluster offers privileged tenants through `approve.createdPods` (§7.2,
-   the form without a grant). The 17 holders moved in step 3.
+   the form without a grant). The 17 holders moved in step 3. Built
+   2026-12-15: `config.podSecurity = "privileged"` declares the tenants'
+   `privileged` need, and the approval sets the host namespace's level.
 
 Steps 5 and 6 finish this doc; it is archived when they ship. Two steps left
 it on 2026-12-15 so that neither is built ahead of a need:

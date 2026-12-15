@@ -208,18 +208,16 @@ rec {
       ++ (if instanceAliases != null then instanceAliases else packageMeta.defaultAliases or [ ])
     );
 
-  peekPackageAliases =
+  # Return the aliases auto-instantiation gives an `availablePackages`
+  # entry, whose package's metadata is `packageMeta`.
+  availableEntryAliases =
     {
       availEntry,
-      kixlib,
+      packageMeta,
       context ? "availablePackages entry",
     }:
     let
       explicitAliases = availEntry.aliases or [ ];
-      packageMeta = peekPackageMeta {
-        package = availEntry.package;
-        inherit kixlib;
-      };
       # Validate `meta.roles` here because `availablePackages` entries bypass
       # `buildRolesIndex` until instantiated.
       catalogRoles = map (roles.assertKnownRole "meta.roles of ${context}") (packageMeta.roles or [ ]);

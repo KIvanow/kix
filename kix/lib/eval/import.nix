@@ -8,6 +8,7 @@
   evaluateInstanceConfig,
   buildEntriesOf,
   discoverBuildDeps,
+  callBuild,
 }:
 
 let
@@ -203,7 +204,7 @@ rec {
           };
         };
 
-      instance = "${namespaceName}/${instanceName}";
+      instance = helpers.instKey namespaceName instanceName;
 
       # Every name the package scope offers. The import scope implements
       # some of them and refuses the rest with an error that names the
@@ -265,7 +266,7 @@ rec {
       checkEntry =
         nsName: instName: entry:
         let
-          instance = "${nsName}/${instName}";
+          instance = helpers.instKey nsName instName;
         in
         if builtins.isAttrs entry && (entry._type or "") == "kix-ref" then
           let
@@ -303,9 +304,9 @@ rec {
         in
         if entries == [ ] then
           null
-        else if (instCfg.package._type or "") != "kix-import" then
+        else if !(packageLib.isImport instCfg.package) then
           fail {
-            instance = "${nsName}/${instName}";
+            instance = helpers.instKey nsName instName;
             message = "extraDeps is set, and this instance is not a kix.mkImport. Instance-level extraDeps orders only kix.mkImport instances.";
             fix = "Remove instances.${nsName}.${instName}.extraDeps, and set `requires` or `extraDeps` on the `scope.mk*` resource builder call in the package instead.";
           }
@@ -340,7 +341,7 @@ rec {
 
       # Report an error about this import, naming it in the record's
       # `instance` field.
-      failHere = failFor { instance = "${namespaceName}/${instanceName}"; };
+      failHere = failFor { instance = helpers.instKey namespaceName instanceName; };
 
       derived =
         if importDef.from != null then
@@ -400,22 +401,15 @@ rec {
             # overlays do not apply to imports.
             buildDepProxies = lib.mapAttrs (name: _: mkDepProxy name) (discoverBuildDeps raw.build);
             callBuildFn =
-              self: fn:
-              let
-                args = builtins.functionArgs fn;
-              in
-              fn (
-                {
-                  inherit self clusterConfig;
-                  config = evaluatedConfig;
-                }
-                // lib.optionalAttrs (args ? scope) { scope = importScope; }
-                // lib.optionalAttrs (args ? lib) { inherit lib; }
-                // lib.optionalAttrs (args ? kix) { kix = kixlib; }
-                // lib.optionalAttrs (args ? deps) { deps = { }; }
-                // lib.optionalAttrs (args ? availability) { availability = "none"; }
-                // lib.intersectAttrs args buildDepProxies
-              );
+              self:
+              callBuild {
+                inherit self clusterConfig lib;
+                config = evaluatedConfig;
+                scope = importScope;
+                kix = kixlib;
+                deps = { };
+                availability = "none";
+              } buildDepProxies;
             parts = lib.fix (
               self:
               builtins.foldl' (

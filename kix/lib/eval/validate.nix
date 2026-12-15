@@ -44,11 +44,7 @@ let
 
   # The network policy kinds `kix.run/operand-of` may not name, as
   # "<group>/<Kind>". A policy does not create pods.
-  policyKindIds = [
-    "networking.k8s.io/NetworkPolicy"
-    "cilium.io/CiliumNetworkPolicy"
-    "cilium.io/CiliumClusterwideNetworkPolicy"
-  ];
+  policyKindIds = (import ../core/resource.nix { inherit lib; }).networkPolicyKindIds;
 in
 rec {
   # Return a failure of `crossResourceFailures` as one text, for tests.
@@ -120,19 +116,10 @@ rec {
         if e.hash == null then
           { }
         else
-          builtins.listToAttrs (
-            map
-              (item: {
-                name = item.key;
-                value = true;
-              })
-              (
-                builtins.genericClosure {
-                  startSet = map (h: { key = h; }) depHashesByHash.${e.hash};
-                  operator = item: map (h: { key = h; }) (depHashesByHash.${item.key} or [ ]);
-                }
-              )
-          );
+          lib.genAttrs (helpers.closure {
+            key = h: h;
+            next = h: depHashesByHash.${h} or [ ];
+          } depHashesByHash.${e.hash}) (_: true);
 
       resourceId =
         r:

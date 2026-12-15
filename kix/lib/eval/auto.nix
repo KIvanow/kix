@@ -11,6 +11,7 @@ let
   inherit (import ../core/error.nix { inherit lib; }) fail;
   inherit (import ../core/util.nix { inherit lib; }) instanceLabel;
   packageLib = import ../core/package.nix { inherit lib; };
+  inherit (import ./helpers.nix { inherit lib; }) instKey parseInstKey;
 in
 
 rec {
@@ -35,6 +36,21 @@ rec {
           aliases = value.aliases or [ ];
         }
     ) (lib.filterAttrs (_: isPackageEntry) raw);
+
+  # Return the metadata of `package`, read without evaluating an instance.
+  peekMeta =
+    package:
+    meta.peekPackageMeta {
+      inherit package kixlib;
+    };
+
+  # Return the package metadata of each instance in `instances`, as
+  # `{ <ns>.<inst> = meta; }`.
+  peekMetas = lib.mapAttrs (_: lib.mapAttrs (_: instCfg: peekMeta instCfg.package));
+
+  # Return the package metadata of each entry of a normalized
+  # `availablePackages`.
+  peekAvailableMetas = lib.mapAttrs (_: entry: peekMeta entry.package);
 
   getDepsWhere =
     pred: pkg:
@@ -99,6 +115,10 @@ rec {
       explicitInstances,
       availablePackages,
       autoNamespace,
+      # The package metadata of `explicitInstances` and of the
+      # `availablePackages` entries, which the cluster reads once and passes in.
+      peekedMetas ? peekMetas explicitInstances,
+      availableMetas ? peekAvailableMetas (normalizeAvailablePackages availablePackages),
     }:
     let
       normalizedAvail = normalizeAvailablePackages availablePackages;
@@ -107,9 +127,9 @@ rec {
         name:
         lib.unique (
           [ name ]
-          ++ meta.peekPackageAliases {
+          ++ meta.availableEntryAliases {
             availEntry = normalizedAvail.${name};
-            inherit kixlib;
+            packageMeta = availableMetas.${name};
             context = "availablePackages.${name}";
           }
         );
@@ -130,10 +150,7 @@ rec {
         name: key:
         let
           entry = normalizedAvail.${name};
-          packageMeta = meta.peekPackageMeta {
-            package = entry.package;
-            inherit kixlib;
-          };
+          packageMeta = availableMetas.${name};
         in
         lib.optional (key == name) "package name"
         ++ lib.optional (builtins.elem key entry.aliases) "availablePackages.${name}.aliases"
@@ -154,16 +171,13 @@ rec {
           instName:
           let
             instCfg = mandatory.${ns}.${instName};
-            packageMeta = meta.peekPackageMeta {
-              package = instCfg.package;
-              inherit kixlib;
-            };
+            packageMeta = peekedMetas.${ns}.${instName};
             aliases = meta.effectiveAliases {
               instanceAliases = instCfg.aliases or null;
               inherit packageMeta;
             };
           in
-          map (key: { ${key} = "${ns}/${instName}"; }) (lib.unique ([ instName ] ++ aliases))
+          map (key: { ${key} = instKey ns instName; }) (lib.unique ([ instName ] ++ aliases))
         ) (builtins.attrNames (mandatory.${ns} or { }))
       ) (builtins.attrNames mandatory);
 
@@ -181,10 +195,7 @@ rec {
           instName:
           let
             instCfg = optional.${ns}.${instName};
-            packageMeta = meta.peekPackageMeta {
-              package = instCfg.package;
-              inherit kixlib;
-            };
+            packageMeta = peekedMetas.${ns}.${instName};
             aliases = meta.effectiveAliases {
               instanceAliases = instCfg.aliases or null;
               inherit packageMeta;
@@ -194,7 +205,7 @@ rec {
           map (key: {
             ${key} = {
               inherit ns instName;
-              isImport = (instCfg.package._type or "") == "kix-import";
+              isImport = packageLib.isImport instCfg.package;
               scope = meta.scopeOf {
                 inherit packageMeta;
                 context = "instances.${ns}.${instName}";
@@ -214,10 +225,7 @@ rec {
         name:
         let
           context = "availablePackages.${name}";
-          packageMeta = meta.peekPackageMeta {
-            package = normalizedAvail.${name}.package;
-            inherit kixlib;
-          };
+          packageMeta = availableMetas.${name};
           clusterConflicts = builtins.filter (lib.hasPrefix "cluster:") (meta.conflictKeys packageMeta);
           quoted = xs: builtins.concatStringsSep ", " (map builtins.toJSON xs);
         in
@@ -250,7 +258,7 @@ rec {
       demandsOf =
         instCfg: ns: instName:
         let
-          requester = "${ns}/${instName}";
+          requester = instKey ns instName;
           # resolveArg treats a null entry as not wired.
           wired = lib.filterAttrs (_: v: v != null) (instCfg.deps or { });
           required = builtins.filter (d: !(answeredByOther requester d)) (getRequiredDeps instCfg.package);
@@ -303,7 +311,7 @@ rec {
           fail {
             message = "${item.requester}: dependency '${item.depName}' matches ${toString (builtins.length tier)} optional instances${
               lib.optionalString (sameNs != [ ]) " in namespace '${item.requesterNs}'"
-            }: ${builtins.concatStringsSep ", " (map (o: "${o.ns}/${o.instName}") tier)}.";
+            }: ${builtins.concatStringsSep ", " (map (o: instKey o.ns o.instName) tier)}.";
             fix =
               "Wire the one ${item.requester} should use in instances.${
                 builtins.replaceStrings [ "/" ] [ "." ] item.requester
@@ -441,7 +449,7 @@ rec {
           let
             opt = activatedBy item;
           in
-          lib.optional (opt != null) (lib.nameValuePair "${opt.ns}/${opt.instName}" true)
+          lib.optional (opt != null) (lib.nameValuePair (instKey opt.ns opt.instName) true)
         ) closure
       );
 
@@ -480,7 +488,7 @@ rec {
       # auto-instantiated instance (meta.nix conflictsWith,
       # hooks.findRoleProvider, and sharedClusterObjectAssertions).
       requestersOf = builtins.mapAttrs (_: ps: lib.unique (map (p: p.requester) ps)) (
-        builtins.groupBy (p: "${p.ns}/${p.instName}") autoInstanceList
+        builtins.groupBy (p: instKey p.ns p.instName) autoInstanceList
       );
 
       autoInstances = builtins.foldl' (
@@ -498,7 +506,7 @@ rec {
               else
                 {
                   ${item.instName} = item.instCfg // {
-                    _autoInstantiatedFor = requestersOf."${item.ns}/${item.instName}";
+                    _autoInstantiatedFor = requestersOf.${instKey item.ns item.instName};
                   };
                 }
             );
@@ -508,8 +516,8 @@ rec {
       labelRequester =
         r:
         let
-          parts = lib.splitString "/" r;
-          declared = (explicitInstances.${builtins.head parts} or { }) ? ${builtins.elemAt parts 1};
+          inherit (parseInstKey r) ns inst;
+          declared = (explicitInstances.${ns} or { }) ? ${inst};
         in
         if declared then r else instanceLabel r (requestersOf.${r} or null);
 
@@ -531,9 +539,9 @@ rec {
       # `name`.
       catalogAliases =
         name:
-        meta.peekPackageAliases {
+        meta.availableEntryAliases {
           availEntry = normalizedAvail.${name};
-          inherit kixlib;
+          packageMeta = availableMetas.${name};
           context = "availablePackages.${name}";
         };
 

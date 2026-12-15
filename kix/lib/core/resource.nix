@@ -73,18 +73,14 @@ rec {
   # gets no dependency on the resource.
   # Return whether `apiVersion` and `kind` name a network policy kind.
   isNetworkPolicy =
-    { apiVersion, kind }:
-    let
-      group = builtins.head (lib.splitString "/" apiVersion);
-    in
-    (group == "networking.k8s.io" && kind == "NetworkPolicy")
-    || (
-      group == "cilium.io"
-      && builtins.elem kind [
-        "CiliumNetworkPolicy"
-        "CiliumClusterwideNetworkPolicy"
-      ]
-    );
+    { apiVersion, kind }: builtins.elem "${util.groupOf apiVersion}/${kind}" networkPolicyKindIds;
+
+  # List the network policy kinds Kix knows, as "<group>/<Kind>".
+  networkPolicyKindIds = [
+    "networking.k8s.io/NetworkPolicy"
+    "cilium.io/CiliumNetworkPolicy"
+    "cilium.io/CiliumClusterwideNetworkPolicy"
+  ];
 
   inherit (util) discardContextDeep;
 

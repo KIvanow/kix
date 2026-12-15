@@ -10,6 +10,8 @@
   roles,
   mkNamespace,
   computeAutoInstances,
+  peekMetas,
+  peekAvailableMetas,
   possibleInstanceNames,
   normalizeAvailablePackages,
   buildResolutionIndex,
@@ -37,10 +39,22 @@ let
     warning
     named
     ;
-  inherit (import ../core/util.nix { inherit lib; }) plain namespaceOf instanceLabel;
+  inherit (import ../core/util.nix { inherit lib; })
+    plain
+    namespaceOf
+    instanceLabel
+    groupOf
+    ;
   versions = import ../core/version.nix { inherit lib; };
   kubernetes = import ../core/kubernetes.nix;
   packageLib = import ../core/package.nix { inherit lib; };
+  inherit (helpers)
+    instKey
+    instKeyOf
+    parseInstKey
+    pathKey
+    dedupeByPath
+    ;
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   dnsPeersLib = import ../core/dns-peers.nix { inherit lib; };
   kixKeys = (import ../core/annotations.nix).keys;
@@ -141,23 +155,32 @@ in
         optional = false;
       };
 
+      # Read each package's metadata once. `peekedMetas` below reuses these
+      # for the instances the cluster declares and the ones Kix adds from
+      # `availablePackages`.
+      declaredMetas = peekMetas declaredInstances;
+      availableMetas = peekAvailableMetas normalizedAvail;
+      normalizedAvail = normalizeAvailablePackages cfg.availablePackages;
+
       autoResult = computeAutoInstances {
         explicitInstances = declaredInstances;
         availablePackages = cfg.availablePackages;
         autoNamespace = cfg.autoNamespace;
+        peekedMetas = declaredMetas;
+        inherit availableMetas;
       };
 
       mergedInstances = builtins.foldl' (
         acc: b:
         if !((autoResult.autoInstances.${b.ns} or { }) ? ${b.instName}) then
           fail {
-            instance = "${b.ns}/${b.instName}";
+            instance = instKey b.ns b.instName;
             message = "`instances.${b.ns}.${b.instName}.package` is not set, and Kix did not add '${b.instName}' in namespace '${b.ns}' from `availablePackages`. Kix stopped evaluation.";
             fix = "Set `instances.${b.ns}.${b.instName}.package`, or remove this block. If you meant to set `approve` for an automatic instance, check its namespace and name.";
           }
         else if b.extra != { } then
           fail {
-            instance = "${b.ns}/${b.instName}";
+            instance = instKey b.ns b.instName;
             message = "`instances.${b.ns}.${b.instName}` sets ${
               lib.concatMapStringsSep ", " (k: "`${k}`") (builtins.attrNames b.extra)
             } without `package`. An instance block without `package` can set only `approve`. Kix stopped evaluation.";
@@ -212,9 +235,9 @@ in
           builtins.foldl' (
             _: key:
             let
-              parts = lib.splitString "/" key;
-              nsName = builtins.elemAt parts 0;
-              instName = builtins.elemAt parts 1;
+              parsed = parseInstKey key;
+              nsName = parsed.ns;
+              instName = parsed.inst;
               instCfg = mergedInstances.${nsName}.${instName} or null;
               where = if pins.file == null then "the pins attrset" else instancePinsLib.relativeFile pins.file;
             in
@@ -228,7 +251,7 @@ in
                 }.";
                 fix = "A pin file with instance pins belongs to one cluster. Give each cluster that applies instance pins its own file.";
               }
-            else if (instCfg.package._type or "") == "kix-import" then
+            else if packageLib.isImport instCfg.package then
               fail "kix.pins: ${where} pins instance '${key}', which is an import. An import renders no workloads, so it has no image to pin."
             else
               null
@@ -238,7 +261,7 @@ in
       instancePinsOf =
         nsName: instName:
         let
-          key = "${nsName}/${instName}";
+          key = instKey nsName instName;
         in
         if pins != null && pins.instances ? ${key} then
           {
@@ -310,7 +333,7 @@ in
           && approvals.rank declared > approvals.rank mostPermissive.level
         then
           fail {
-            instance = "${nsName}/${mostPermissive.instName}";
+            instance = instKey nsName mostPermissive.instName;
             clusterOption = "namespaces.${nsName}.podSecurity";
             message = "`instances.${nsName}.${mostPermissive.instName}.approve` requires Pod Security level \"${mostPermissive.level}\", but namespace '${nsName}' allows at most \"${declared}\". Kubernetes would reject this instance's pods, so Kix stopped evaluation.";
             fix = "Remove `namespaces.${nsName}.podSecurity`, set it to `\"${mostPermissive.level}\"`, or move '${mostPermissive.instName}' to a namespace that allows `\"${mostPermissive.level}\"`.";
@@ -339,16 +362,14 @@ in
         }) allNsNames
       );
 
-      # Cache package metadata once per instance for the resolution indexes
-      # and instanceInfo.
+      # The package metadata of every instance, for the resolution indexes
+      # and instanceInfo. A declared instance wins over one Kix adds, as in
+      # `mergedInstances`, and an added instance is named after its
+      # `availablePackages` entry.
       peekedMetas = lib.mapAttrs (
-        _nsName: nsInsts:
+        nsName: nsInsts:
         lib.mapAttrs (
-          _instName: instCfg:
-          meta.peekPackageMeta {
-            package = instCfg.package;
-            inherit kixlib;
-          }
+          instName: _: declaredMetas.${nsName}.${instName} or availableMetas.${instName}
         ) nsInsts
       ) mergedInstances;
 
@@ -381,14 +402,14 @@ in
                 inherit packageMeta;
               };
               defaultAliases = packageMeta.defaultAliases or [ ];
-              isImport = (instCfg.package._type or "") == "kix-import";
+              isImport = packageLib.isImport instCfg.package;
               scope = meta.scopeOf {
                 inherit packageMeta;
-                context = "${nsName}/${instName}";
+                context = instKey nsName instName;
               };
               servesCluster = meta.servesCluster {
                 inherit packageMeta;
-                context = "${nsName}/${instName}";
+                context = instKey nsName instName;
               };
               autoInstantiatedFor = instCfg._autoInstantiatedFor or null;
               # A dependency demand created this instance from
@@ -397,7 +418,7 @@ in
               # namespace.
               demanded =
                 (instCfg._autoInstantiatedFor or null) != null
-                || ((instCfg.optional or false) && autoResult.activatedOptionals ? "${nsName}/${instName}");
+                || ((instCfg.optional or false) && autoResult.activatedOptionals ? ${instKey nsName instName});
             };
           }
         ) nsInsts
@@ -480,7 +501,7 @@ in
             meta = peekedMetas.${lookup.ns}.${lookup.inst};
             out = roles.checkOutContract {
               inherit role;
-              providerLabel = "${lookup.ns}/${lookup.inst}";
+              providerLabel = instKey lookup.ns lookup.inst;
               out = clusterInstances.${lookup.ns}.${lookup.inst}.out or null;
             };
           }
@@ -567,7 +588,7 @@ in
         nsName: nsInsts:
         lib.mapAttrs (
           instName: instCfg:
-          if (instCfg.package._type or "") == "kix-import" then
+          if packageLib.isImport instCfg.package then
             {
               discoveredDeps = { };
               depsEnrichment = { };
@@ -592,7 +613,7 @@ in
                     declaredDeps = discoveredDeps;
                     inherit resolutionIndex depsEnrichment;
                     namespace = nsName;
-                    requester = "${nsName}/${instName}";
+                    requester = instKey nsName instName;
                     addedFor = instCfg._autoInstantiatedFor or [ ];
                     requesterName = instName;
                     explicitOverrides = instCfg.deps or { };
@@ -636,7 +657,7 @@ in
           nsName: nsInsts:
           lib.mapAttrs (
             instName: instCfg:
-            if (instCfg.package._type or "") == "kix-import" then
+            if packageLib.isImport instCfg.package then
               {
                 config = { };
                 options = { };
@@ -689,6 +710,7 @@ in
               instancePins = instancePinsOf nsName instName;
               inherit workloadInterceptors instanceProcessors clusterCtx;
               inherit annotationDomainIndex factBehaviorOverrides scorecardRules;
+              peekedPackageMeta = peekedMetas.${nsName}.${instName};
               isInstanceActive = isActive;
             }
           ) nsInsts
@@ -701,7 +723,7 @@ in
           instCfg = mergedInstances.${nsName}.${instName};
           isOptional = instCfg.optional or false;
         in
-        !isOptional || autoResult.activatedOptionals ? "${nsName}/${instName}";
+        !isOptional || autoResult.activatedOptionals ? ${instKey nsName instName};
 
       allInstancesList = builtins.concatMap (
         nsName:
@@ -718,10 +740,6 @@ in
         ++ (if inst ? _packageInstance then [ inst._packageInstance ] else [ ])
         ++ (inst._hookResources or [ ]);
 
-      # Return the `<namespace>/<instance>` key of an instance, the form a
-      # resource's `_builtBy` uses.
-      instanceKey = inst: "${inst._meta.namespaceName or "?"}/${inst._meta.instanceName or "?"}";
-
       # Instance keys that hold each store path, sorted, keyed by path.
       holdersOf = builtins.mapAttrs (_: keys: builtins.sort builtins.lessThan (lib.unique keys)) (
         builtins.zipAttrsWith (_: keys: keys) (
@@ -730,7 +748,7 @@ in
             builtins.listToAttrs (
               map (r: {
                 name = outPathKey r;
-                value = instanceKey inst;
+                value = instKeyOf inst;
               }) (collectResources inst)
             )
           ) allInstancesList
@@ -753,7 +771,7 @@ in
             builder = r._builtBy or null;
             owner = if builder != null && builtins.elem builder holders then builder else builtins.head holders;
           in
-          holders == [ ] || owner == instanceKey inst
+          holders == [ ] || owner == instKeyOf inst
         ) (collectResources inst);
 
       # Namespaces that hold at least one active instance Kix deploys. An
@@ -766,8 +784,7 @@ in
         nsName:
         builtins.any (
           instName:
-          isActive nsName instName
-          && (mergedInstances.${nsName}.${instName}.package._type or "") != "kix-import"
+          isActive nsName instName && !(packageLib.isImport mergedInstances.${nsName}.${instName}.package)
         ) (builtins.attrNames (mergedInstances.${nsName} or { }))
       ) realNsNames;
 
@@ -938,7 +955,7 @@ in
               nsName = inst._meta.namespaceName;
               instName = inst._meta.instanceName;
             in
-            if (mergedInstances.${nsName}.${instName}.package._type or "") == "kix-import" then
+            if packageLib.isImport mergedInstances.${nsName}.${instName}.package then
               [ ]
             else
               instancePinsLib.imageSources {
@@ -981,7 +998,7 @@ in
       # `collectResources` can encounter aliases of the same resource. Collapse
       # equal store paths before checking identity collisions and writing the
       # manifest list.
-      allResources = dedupeByOutPath (resourcesBeforeRecord ++ [ activation ]);
+      allResources = dedupeByPath (resourcesBeforeRecord ++ [ activation ]);
 
       # Collect every resource except the Activation record, which references
       # the package index built from these resources.
@@ -1005,31 +1022,6 @@ in
       rawManifestList = map (
         r: builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.toJSON r.rawManifest))
       ) allResources;
-
-      dedupeByOutPath =
-        rs:
-        let
-          step =
-            acc: r:
-            let
-              key = if r ? outPath then builtins.unsafeDiscardStringContext (toString r.outPath) else null;
-            in
-            if key == null then
-              acc // { list = acc.list ++ [ r ]; }
-            else if acc.seen ? ${key} then
-              acc
-            else
-              {
-                seen = acc.seen // {
-                  ${key} = true;
-                };
-                list = acc.list ++ [ r ];
-              };
-        in
-        (builtins.foldl' step {
-          seen = { };
-          list = [ ];
-        } rs).list;
 
       activeClusterInstances = lib.mapAttrs (
         nsName: nsInsts: lib.filterAttrs (instName: _: isActive nsName instName) nsInsts
@@ -1110,7 +1102,7 @@ in
           lib.mapAttrsToList (
             nsName: metas:
             lib.mapAttrsToList (instName: meta: {
-              instance = "${nsName}/${instName}";
+              instance = instKey nsName instName;
               inherit meta;
             }) metas
           ) peekedMetas
@@ -1129,9 +1121,9 @@ in
         ownerOf =
           instance:
           let
-            parts = lib.splitString "/" instance;
+            inherit (parseInstKey instance) ns inst;
           in
-          (peekedMetas.${builtins.elemAt parts 0}.${builtins.elemAt parts 1} or { }).owner or null;
+          (peekedMetas.${ns}.${inst} or { }).owner or null;
       };
 
       # Report a `k8sVersion` outside the versions this Kix release supports.
@@ -1198,8 +1190,8 @@ in
         };
         packages = builtins.listToAttrs (
           map (inst: {
-            name = builtins.unsafeDiscardStringContext (toString inst._packageInstance.outPath);
-            value = map (r: toString r.outPath) (dedupeByOutPath (ownedResources inst));
+            name = pathKey inst._packageInstance;
+            value = map (r: toString r.outPath) (dedupeByPath (ownedResources inst));
           }) allInstancesList
         );
       }
@@ -1237,8 +1229,7 @@ in
             }
           );
 
-      outPathKey =
-        r: if r ? outPath then builtins.unsafeDiscardStringContext (toString r.outPath) else "";
+      outPathKey = r: if r ? outPath then pathKey r else "";
 
       # Check each active instance's pods against the cluster's floor and the
       # instance's `approve`, wherever its pods run. Then check each pod of an
@@ -1256,7 +1247,7 @@ in
               "set by namespaces.${ns}.podSecurity"
             else if approvedLevels ns != [ ] then
               "relaxed from cluster.podSecurity by `approve` on ${
-                lib.concatMapStringsSep ", " (n: "${ns}/${n.instName}") (approvedLevels ns)
+                lib.concatMapStringsSep ", " (n: instKey ns n.instName) (approvedLevels ns)
               }"
             else
               "set by cluster.podSecurity";
@@ -1265,7 +1256,7 @@ in
             let
               nsName = inst._meta.namespaceName or "?";
               instName = inst._meta.instanceName or "?";
-              owner = "${nsName}/${instName}";
+              owner = instKey nsName instName;
               instCfg = mergedInstances.${nsName}.${instName};
               approve = instCfg.approve or { };
               pkgMeta = peekedMetas.${nsName}.${instName};
@@ -1374,7 +1365,7 @@ in
           # `scope.forNamespace`, and they count against that namespace.
           sealedByNamespace = builtins.groupBy (r: plain (r.rawManifest.metadata.namespace or "")) (
             builtins.filter (r: r ? rawManifest) (
-              dedupeByOutPath (builtins.concatMap collectResources allInstancesList)
+              dedupeByPath (builtins.concatMap collectResources allInstancesList)
             )
           );
           ofNamespace =
@@ -1478,16 +1469,14 @@ in
           ofInstance =
             inst:
             let
-              owner = "${inst._meta.namespaceName or "?"}/${inst._meta.instanceName or "?"}";
+              owner = instKeyOf inst;
               undeclared = builtins.filter (
                 r:
                 r ? rawManifest
                 && (r.declaredHoldsData or null) == null
                 && k8s.facts.isForeignGroup (plain r.apiVersion)
               ) (helpers.instancePartResources inst);
-              byKind = builtins.groupBy (
-                r: "${builtins.head (lib.splitString "/" (plain r.apiVersion))}/${plain r.kind}"
-              ) undeclared;
+              byKind = builtins.groupBy (r: "${groupOf (plain r.apiVersion)}/${plain r.kind}") undeclared;
             in
             lib.mapAttrsToList (
               groupKind: rs:
@@ -1520,7 +1509,7 @@ in
         builtins.concatMap ofInstance (builtins.filter isStateful allInstancesList);
 
       # Reject cluster-scoped objects rendered with the same API group, kind,
-      # and name by multiple active instances. `dedupeByOutPath` collapses
+      # and name by multiple active instances. `dedupeByPath` collapses
       # identical copies, so the cross-resource duplicate check sees only
       # differing ones, and this check also catches the identical ones.
       sharedClusterObjectAssertions =
@@ -1529,7 +1518,7 @@ in
             inst:
             map
               (r: {
-                owner = "${inst._meta.namespaceName or "?"}/${inst._meta.instanceName or "?"}";
+                owner = instKeyOf inst;
                 m = r.rawManifest;
               })
               (
@@ -1541,8 +1530,7 @@ in
           identity =
             m:
             let
-              parts = lib.splitString "/" (plain (m.apiVersion or ""));
-              group = if builtins.length parts > 1 then builtins.head parts else "";
+              group = groupOf (plain (m.apiVersion or ""));
             in
             "${plain (m.kind or "?")} ${plain (m.metadata.name or "?")}${
               lib.optionalString (group != "") " (${group})"
@@ -1558,9 +1546,9 @@ in
             requestersOf =
               o:
               let
-                parts = lib.splitString "/" o;
+                inherit (parseInstKey o) ns inst;
               in
-              mergedInstances.${builtins.head parts}.${builtins.elemAt parts 1}._autoInstantiatedFor or null;
+              mergedInstances.${ns}.${inst}._autoInstantiatedFor or null;
             label = o: instanceLabel o (requestersOf o);
             anyAuto = builtins.any (o: requestersOf o != null) os;
           in
@@ -1585,7 +1573,7 @@ in
           inst:
           map (r: {
             name = outPathKey r;
-            value = instanceKey inst;
+            value = instKeyOf inst;
           }) (ownedResources inst)
         ) allInstancesList
       );
@@ -1707,7 +1695,7 @@ in
             # An optional instance that no demand activated is false and
             # deploys nothing.
             active = isActive nsName instName;
-            isImport = (instCfg.package._type or "") == "kix-import";
+            isImport = packageLib.isImport instCfg.package;
           }
         ) nsInsts
       ) mergedInstances;
@@ -1718,21 +1706,14 @@ in
           # An inline package given directly lists as "inline". One given as
           # `{ package = ...; }` lists by its `meta`.
           inline = packageLib.isInline cfg.availablePackages.${name};
-          pkgMeta =
-            if inline then
-              { }
-            else
-              meta.peekPackageMeta {
-                inherit (entry) package;
-                inherit kixlib;
-              };
+          pkgMeta = if inline then { } else availableMetas.${name};
         in
         {
           version = if inline then "inline" else pkgMeta.version or null;
           owner = pkgMeta.owner or null;
           package = packageLib.idOf entry.package;
         }
-      ) (normalizeAvailablePackages cfg.availablePackages);
+      ) normalizedAvail;
 
       info = {
         instances = instanceInfo;

@@ -19,7 +19,14 @@ let
   kixAnnotations = import ../core/annotations.nix;
   kixKeys = kixAnnotations.keys;
   inherit (k8s) mkPackageInstance;
-  inherit (helpers) collectTypedAttrs knownFolders;
+  inherit (helpers)
+    collectTypedAttrs
+    knownFolders
+    instKey
+    pathKey
+    dedupeByPath
+    closure
+    ;
   inherit (scope) mkScopeWithEmit;
   inherit (view) mkPackageView;
   inherit (resolve)
@@ -30,6 +37,7 @@ let
     buildEntriesOf
     discoverBuildDeps
     resolveDeclaredDeps
+    callBuild
     ;
   inherit (import_) evaluateImportInstance;
   availabilityLib = import ../core/availability.nix { inherit lib; };
@@ -66,19 +74,20 @@ in
       # Report whether namespace/instance renders. Read by import instances
       # whose extraDeps may name another instance.
       isInstanceActive,
+      # The package's metadata, read without evaluating the instance. The
+      # cluster reads it once for every instance and passes it in.
+      peekedPackageMeta ? meta.peekPackageMeta {
+        package = instCfg.package;
+        inherit kixlib;
+      },
     }@args:
 
-    if (instCfg.package._type or "") == "kix-import" then
+    if packageLib.isImport instCfg.package then
       evaluateImportInstance args
 
     else
       let
-        peekedPackageMeta = meta.peekPackageMeta {
-          package = instCfg.package;
-          inherit kixlib;
-        };
-
-        where = "${namespaceName}/${instanceName}";
+        where = instKey namespaceName instanceName;
 
         # Resolve the instance override or cluster default against the package
         # ceiling and substrate capabilities. Pass the result to the package,
@@ -115,7 +124,7 @@ in
             };
         };
 
-        requester = "${namespaceName}/${instanceName}";
+        requester = instKey namespaceName instanceName;
         addedFor = instCfg._autoInstantiatedFor or [ ];
 
         _dnsResolution = resolveArg {
@@ -332,22 +341,15 @@ in
         rawBuildEntries = buildEntriesOf raw.build;
 
         callBuildFn =
-          self: fn:
-          let
-            args = builtins.functionArgs fn;
-            base = {
-              inherit self clusterConfig;
-              config = evaluatedConfig;
-            };
-            extra =
-              lib.optionalAttrs (args ? scope) { scope = scope'; }
-              // lib.optionalAttrs (args ? lib) { inherit lib; }
-              // lib.optionalAttrs (args ? kix) { kix = packageKix; }
-              // lib.optionalAttrs (args ? deps) { deps = resolvedDeps; }
-              // lib.optionalAttrs (args ? availability) { availability = availability.level; };
-            depArgs = lib.intersectAttrs args resolvedDeps;
-          in
-          fn (base // extra // depArgs);
+          self:
+          callBuild {
+            inherit self clusterConfig lib;
+            config = evaluatedConfig;
+            scope = scope';
+            kix = packageKix;
+            deps = resolvedDeps;
+            availability = availability.level;
+          } resolvedDeps;
 
         parts = lib.fix (
           self:
@@ -373,7 +375,7 @@ in
 
         rawRoot =
           parts.root or (fail {
-            instance = "${namespaceName}/${instanceName}";
+            instance = instKey namespaceName instanceName;
             message = "package build returned no 'root' attribute. Every package must set 'root' to the primary resource that other instances depend on.";
             fix = "Add `root = self.<part>;` to the attribute set returned by `build` in the package.";
           });
@@ -385,7 +387,7 @@ in
             rawRoot
           else
             fail {
-              instance = "${namespaceName}/${instanceName}";
+              instance = instKey namespaceName instanceName;
               message = "package 'root' must be a resource (from scope.mk*) or `{ resource, requires?, postHooks?, out? }`.";
               fix = "Set `root = self.<part>;` or `root = { resource = self.<part>; requires = [ ... ]; };` in the package's `build`.";
             };
@@ -405,9 +407,7 @@ in
               "VMRule"
             ];
             monitorParts = builtins.filter (
-              r:
-              builtins.elem (r.kind or null) monitorKinds
-              && !(builtins.elem (builtins.unsafeDiscardStringContext r.outPath) declaredPaths)
+              r: builtins.elem (r.kind or null) monitorKinds && !(builtins.elem (pathKey r) declaredPaths)
             ) _partResourcesFromParts;
           in
           declared ++ monitorParts;
@@ -460,14 +460,13 @@ in
         # assigned to a named part to be included in the manifest set.
         _rootRendersCheck =
           let
-            plainPath = r: builtins.unsafeDiscardStringContext r.outPath;
-            partPaths = map plainPath _partResourcesFromParts;
+            partPaths = map pathKey _partResourcesFromParts;
           in
-          if builtins.elem (plainPath rootRes) partPaths then
+          if builtins.elem (pathKey rootRes) partPaths then
             null
           else
             fail {
-              instance = "${namespaceName}/${instanceName}";
+              instance = instKey namespaceName instanceName;
               message = "package 'root' points to ${rootRes.kind or "a resource"} '${rootRes.name or "?"}', which is not one of this package's named parts (for example, it was built inline on 'root' or taken from a dependency). Kix renders only named parts of the package, so a resource built inline on 'root' would be left out of the build.";
               fix =
                 "Define the resource as a named part of this package and point 'root' to it:"
@@ -480,16 +479,15 @@ in
         # takes a `storage` dependency instead of building a claim.
         _rawClaimCheck =
           let
-            plainPath = r: builtins.unsafeDiscardStringContext r.outPath;
             claims = builtins.filter (
-              r: (r.kind or null) == "PersistentVolumeClaim" && plainPath r != plainPath rootRes
+              r: (r.kind or null) == "PersistentVolumeClaim" && pathKey r != pathKey rootRes
             ) _partResourcesFromParts;
           in
           if claims == [ ] then
             null
           else
             fail {
-              instance = "${namespaceName}/${instanceName}";
+              instance = instKey namespaceName instanceName;
               message = "[K5880] PersistentVolumeClaim '${
                 (builtins.head claims).name or "?"
               }' is built directly by this package, so Kix stopped evaluation. Only a dedicated claim package (whose `root` resource is the PersistentVolumeClaim, such as `packages.persistent-volume-claim`) can build one.";
@@ -507,7 +505,7 @@ in
           acc: r:
           acc
           // {
-            ${builtins.unsafeDiscardStringContext r.outPath} = {
+            ${pathKey r} = {
               resource = r;
             };
           }
@@ -531,64 +529,30 @@ in
         forwardRoots = [ rootRes ] ++ packageRequires ++ postHooks;
 
         # Return `roots` and every resource they reach through `getForwardDeps`.
-        closureOf =
-          roots:
-          let
-            go =
-              {
-                seen,
-                result,
-                queue,
-              }:
-              if queue == [ ] then
-                result
-              else
-                let
-                  head = builtins.head queue;
-                  rest = builtins.tail queue;
-                  headPath = builtins.unsafeDiscardStringContext head.outPath;
-                in
-                if builtins.hasAttr headPath seen then
-                  go {
-                    inherit seen result;
-                    queue = rest;
-                  }
-                else
-                  go {
-                    seen = seen // {
-                      ${headPath} = true;
-                    };
-                    result = result ++ [ head ];
-                    queue = rest ++ (getForwardDeps head);
-                  };
-          in
-          go {
-            seen = { };
-            result = [ ];
-            queue = roots;
-          };
+        closureOf = closure {
+          key = pathKey;
+          next = getForwardDeps;
+        };
 
         forwardClosure = closureOf forwardRoots;
 
         forwardPaths = builtins.listToAttrs (
           map (r: {
-            name = builtins.unsafeDiscardStringContext r.outPath;
+            name = pathKey r;
             value = true;
           }) forwardClosure
         );
 
         inverseDeps =
           let
-            nonForward = builtins.filter (
-              r: !(builtins.hasAttr (builtins.unsafeDiscardStringContext r.outPath) forwardPaths)
-            ) allPartResources;
+            nonForward = builtins.filter (r: !(builtins.hasAttr (pathKey r) forwardPaths)) allPartResources;
 
             referencesForward =
               r:
               let
                 ctx = builtins.getContext (builtins.toJSON r.rawManifest);
                 ctxPaths = builtins.attrNames ctx;
-                requiresPaths = map (dep: builtins.unsafeDiscardStringContext dep.outPath) (
+                requiresPaths = map (dep: pathKey dep) (
                   builtins.filter (dep: builtins.isAttrs dep && (dep._type or "") == "k8s-resource") (
                     r.requires or [ ]
                   )
@@ -598,41 +562,7 @@ in
           in
           builtins.filter referencesForward nonForward;
 
-        uniqueInverseDeps =
-          let
-            go =
-              {
-                seen,
-                result,
-                queue,
-              }:
-              if queue == [ ] then
-                result
-              else
-                let
-                  head = builtins.head queue;
-                  rest = builtins.tail queue;
-                  headPath = builtins.unsafeDiscardStringContext head.outPath;
-                in
-                if builtins.hasAttr headPath seen then
-                  go {
-                    inherit seen result;
-                    queue = rest;
-                  }
-                else
-                  go {
-                    seen = seen // {
-                      ${headPath} = true;
-                    };
-                    result = result ++ [ head ];
-                    queue = rest;
-                  };
-          in
-          go {
-            seen = { };
-            result = [ ];
-            queue = inverseDeps;
-          };
+        uniqueInverseDeps = dedupeByPath inverseDeps;
 
         processorCtx = {
           inherit (scopeParts) emitFor;
@@ -646,7 +576,7 @@ in
           cluster = clusterCtx;
           # Check only the forward closure because processor output is added to
           # inverseDeps and would cause infinite recursion.
-          forwardReachable = r: builtins.hasAttr (builtins.unsafeDiscardStringContext r.outPath) forwardPaths;
+          forwardReachable = r: builtins.hasAttr (pathKey r) forwardPaths;
         };
         processorResults = map (p: p processorCtx) instanceProcessors;
         processorResources = builtins.concatMap (r: r.resources or [ ]) processorResults;
@@ -665,7 +595,7 @@ in
               if builtins.isAttrs m && m ? namespaceName && m ? instanceName then
                 [
                   {
-                    id = "${m.namespaceName}/${m.instanceName}";
+                    id = instKey m.namespaceName m.instanceName;
                     instance = v;
                   }
                 ]
@@ -673,7 +603,7 @@ in
                 [ ];
           in
           map (depTarget: {
-            id = "${depTarget.resolution.namespace}/${depTarget.resolution.instanceName}";
+            id = instKey depTarget.resolution.namespace depTarget.resolution.instanceName;
             instance = depTarget.instance;
           }) allDepTargets
           ++ builtins.concatMap (v: if builtins.isList v then builtins.concatMap linkOf v else linkOf v) (
@@ -682,23 +612,14 @@ in
 
         # Follow _depLinks transitively so annotation-domain checks recognize
         # declarers reached through another dependency.
-        transitiveDepTargets =
-          let
-            go =
-              seen: queue:
-              if queue == [ ] then
-                seen
-              else
-                let
-                  link = builtins.head queue;
-                  rest = builtins.tail queue;
-                in
-                if builtins.hasAttr link.id seen then
-                  go seen rest
-                else
-                  go (seen // { ${link.id} = true; }) (rest ++ (link.instance._depLinks or [ ]));
-          in
-          builtins.attrNames (go { } directDepLinks);
+        transitiveDepTargets = builtins.sort builtins.lessThan (
+          map (link: link.id) (
+            closure {
+              key = link: link.id;
+              next = link: link.instance._depLinks or [ ];
+            } directDepLinks
+          )
+        );
 
         scorecardConfig = clusterConfig.scorecard or { };
         scorecardEnabled = clusterCtx.scorecardEnabled or false;
@@ -833,7 +754,7 @@ in
           builtins.concatMap (
             req:
             let
-              reqPath = builtins.unsafeDiscardStringContext req.outPath;
+              reqPath = pathKey req;
             in
             if builtins.hasAttr reqPath ctx then
               [
@@ -853,7 +774,7 @@ in
               resource.requires or [ ]
             );
             reqPaths = map (r: {
-              path = builtins.unsafeDiscardStringContext r.outPath;
+              path = pathKey r;
               req = r;
             }) reqs;
             go =
@@ -900,14 +821,14 @@ in
           let
             inverseSet = builtins.listToAttrs (
               map (r: {
-                name = builtins.unsafeDiscardStringContext r.outPath;
+                name = pathKey r;
                 value = true;
               }) uniqueInverseDeps
             );
             inverseFwdClosure = builtins.concatMap (r: getForwardDeps r) uniqueInverseDeps;
             inverseFwdSet = builtins.listToAttrs (
               map (r: {
-                name = builtins.unsafeDiscardStringContext r.outPath;
+                name = pathKey r;
                 value = true;
               }) inverseFwdClosure
             );
@@ -915,19 +836,18 @@ in
           forwardPaths // inverseSet // inverseFwdSet;
 
         orphanedWarnings = builtins.filter (
-          r: !(builtins.hasAttr (builtins.unsafeDiscardStringContext r.outPath) reachablePaths)
+          r: !(builtins.hasAttr (pathKey r) reachablePaths)
         ) allPartResources;
 
         # A post-hook runs after the package only when it reaches root or a
         # `root.requires` entry through its own dependencies.
         postHookWarnings =
           let
-            plainPath = r: builtins.unsafeDiscardStringContext r.outPath;
-            mainRootPaths = map plainPath ([ rootRes ] ++ packageRequires);
+            mainRootPaths = map pathKey ([ rootRes ] ++ packageRequires);
             hookMissingDep =
               hook:
               let
-                reached = map plainPath (closureOf (getForwardDeps hook));
+                reached = map pathKey (closureOf (getForwardDeps hook));
               in
               !(builtins.any (p: builtins.elem p reached) mainRootPaths);
           in

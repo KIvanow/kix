@@ -6,17 +6,24 @@ let
   packageLib = import ../core/package.nix { inherit lib; };
   inherit (packageLib) systemArgNames;
   roles = import ./roles.nix { inherit lib; };
+  inherit (import ./helpers.nix { inherit lib; }) instKey;
 
-  systemBuildArgNames = [
-    "self"
-    "config"
-    "clusterConfig"
-    "scope"
-    "lib"
-    "kix"
-    "deps"
-    "availability"
-  ];
+  # Name the arguments the library supplies to a package's `build`
+  # function. `build` always receives the ones set to false, and receives
+  # the ones set to true only when it names them. Every other argument
+  # `build` names is a dependency.
+  suppliedBuildArgs = {
+    self = false;
+    config = false;
+    clusterConfig = false;
+    scope = true;
+    lib = true;
+    kix = true;
+    deps = true;
+    availability = true;
+  };
+
+  systemBuildArgNames = builtins.attrNames suppliedBuildArgs;
 in
 
 rec {
@@ -198,7 +205,7 @@ rec {
               acc
             else
               fail {
-                instance = "${nsName}/${instName}";
+                instance = instKey nsName instName;
                 dependency = arg;
                 message = "${
                   if builtins.isList v then "deps.${arg} lists" else "deps.${arg} ="
@@ -225,7 +232,7 @@ rec {
           p1 = phase1Instances.${nsName}.${instName};
           taken = builtins.attrNames p1.discoveredDeps;
           path = "instances.${nsName}.${instName}.deps";
-          isImport = (instCfg.package._type or "") == "kix-import";
+          isImport = packageLib.isImport instCfg.package;
           # The dependency that took this name before a rename, or null.
           renamedTo =
             key: lib.findFirst (arg: (p1.depsEnrichment.${arg}.renamedFrom.name or null) == key) null taken;
@@ -240,7 +247,7 @@ rec {
             if isImport then
               fail {
                 id = "K3646";
-                instance = "${nsName}/${instName}";
+                instance = instKey nsName instName;
                 dependency = key;
                 message = "${path}.${key} is set on a kix.mkImport instance. Imports describe resources managed outside Kix and take no dependencies, so Kix rejected it.";
                 fix = "Remove ${path}.${key}. To deploy this import after another instance, add ref.<namespace>.<instance> to instances.${nsName}.${instName}.extraDeps.";
@@ -248,7 +255,7 @@ rec {
             else if newName != null then
               fail {
                 id = lib.removeSuffix "]" (lib.removePrefix "[" renamedFrom.id);
-                instance = "${nsName}/${instName}";
+                instance = instKey nsName instName;
                 dependency = key;
                 message = "${path}.${key} uses a dependency name that this package renamed to '${newName}', so Kix rejected it.";
                 fix = "Rename ${path}.${key} to ${path}.${newName}.";
@@ -256,7 +263,7 @@ rec {
             else
               fail {
                 id = "K3646";
-                instance = "${nsName}/${instName}";
+                instance = instKey nsName instName;
                 dependency = key;
                 message =
                   (
@@ -333,7 +340,7 @@ rec {
             message = e.message + addedForNote requester addedFor;
           }
         );
-      label = c: "${c.namespace}/${c.instName}";
+      label = c: instKey c.namespace c.instName;
       labels = cs: builtins.concatStringsSep ", " (map label cs);
       depLine = c: "  deps.${argName} = ref.${c.namespace}.${c.instName};";
       depLines = cs: builtins.concatStringsSep "\n" (map depLine cs);
@@ -620,7 +627,7 @@ rec {
       configDefs = extractDeferredDefs deferredConfig;
       configValues = map (d: d.value) configDefs;
       named = namespaceName != null && instanceName != null;
-      instanceText = if named then "${namespaceName}/${instanceName}" else "this instance";
+      instanceText = if named then instKey namespaceName instanceName else "this instance";
 
       findLockedInAttrs =
         attrs:
@@ -782,6 +789,21 @@ rec {
     else
       [ rawBuild ];
 
+  # Call the build function `fn` with the values in `supplied`, which holds
+  # one for each name in `suppliedBuildArgs`, and with the entries of
+  # `depArgs` that `fn` names.
+  callBuild =
+    supplied: depArgs: fn:
+    let
+      args = builtins.functionArgs fn;
+    in
+    fn (
+      lib.mapAttrs (name: _: supplied.${name}) (
+        lib.filterAttrs (name: onlyIfNamed: !onlyIfNamed || args ? ${name}) suppliedBuildArgs
+      )
+      // lib.intersectAttrs args depArgs
+    );
+
   discoverBuildDeps =
     rawBuild:
     let
@@ -921,7 +943,7 @@ rec {
                 config = depEnrichment.config;
                 consumerNs = ns;
                 consumerInst = inst;
-                source = "${ns}/${inst}";
+                source = instKey ns inst;
               }) (targetsOf target)
             else
               [ ]

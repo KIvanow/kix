@@ -6,6 +6,8 @@
 let
   inherit (import ../core/error.nix { inherit lib; }) fail;
   inherit (import ../core/util.nix { inherit lib; }) instanceLabel;
+  inherit (import ./helpers.nix { inherit lib; }) instKey;
+  packageLib = import ../core/package.nix { inherit lib; };
   # Allowed result keys per hook channel. `collectHooks` validates each hook's
   # return value against this map so misspelled keys fail immediately.
   channelResultKeys = {
@@ -42,7 +44,7 @@ rec {
         roles = map (roles.assertKnownRole "meta.roles of instance ${nsName}/${instName}") (
           (peekedMetas.${nsName}.${instName}).roles or [ ]
         );
-        isImport = (instCfg.package._type or "") == "kix-import";
+        isImport = packageLib.isImport instCfg.package;
         autoInstantiatedFor = instCfg._autoInstantiatedFor or null;
       }) nsInsts
     ) instances;
@@ -68,7 +70,7 @@ rec {
             _shape =
               if !(lib.hasInfix "." domain) || lib.hasInfix "/" domain then
                 fail {
-                  instance = "${entry.ns}/${entry.inst}";
+                  instance = instKey entry.ns entry.inst;
                   message = "meta.annotationDomains contains '${domain}', which is not a valid annotation domain.";
                   fix = "Use a domain such as \"reflector.v1.k8s.emberstack.com\".";
                 }
@@ -113,7 +115,7 @@ rec {
             {
               ns = nsName;
               inst = instName;
-              isImport = (instances.${nsName}.${instName}.package._type or "") == "kix-import";
+              isImport = packageLib.isImport instances.${nsName}.${instName}.package;
               inherit domains;
             }
           ]
@@ -167,7 +169,7 @@ rec {
       fmt =
         cs:
         builtins.concatStringsSep ", " (
-          map (c: instanceLabel "${c.ns}/${c.inst}" c.autoInstantiatedFor) cs
+          map (c: instanceLabel (instKey c.ns c.inst) c.autoInstantiatedFor) cs
         );
     in
     builtins.seq _known (

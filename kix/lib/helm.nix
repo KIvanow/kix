@@ -1025,13 +1025,13 @@ rec {
         in
         if !(builtins.isAttrs needs) then
           (scope.fail or fail) {
-            message = "importChart (${releaseName}): `needs` must be an attribute set keyed by `<Kind>/<name>`, got ${builtins.typeOf needs}. Kix stopped evaluation.";
-            fix = "Key each set of reasons by resource, such as `needs.\"DaemonSet/<name>\" = { hostPath = \"...\"; };`.";
+            message = "importChart (${releaseName}): `needs` must be an attribute set keyed by `<Kind>/<name>`, got ${builtins.typeOf needs}. Kix stopped the build.";
+            fix = "Set `needs` to an attribute set keyed by workload, such as `needs.\"DaemonSet/<name>\" = { hostPath = \"<reason>\"; };`.";
           }
         else if absent != [ ] then
           (scope.fail or fail) {
-            message = "importChart (${releaseName}): `needs.\"${builtins.head absent}\"` names an object the chart did not render, so Kix stopped evaluation.";
-            fix = "Remove the entry, or key it by the `<Kind>/<name>` of a workload the chart renders.";
+            message = "importChart (${releaseName}): `needs.\"${builtins.head absent}\"` does not match any rendered chart resource, so Kix stopped the build.";
+            fix = "Check the `<Kind>/<name>` key against the chart's workloads, or remove the entry (guard it with `lib.optionalAttrs` when chart values disable the workload).";
           }
         else
           true;

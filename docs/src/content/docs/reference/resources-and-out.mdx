@@ -53,7 +53,7 @@ configMap = scope.mkResource {
 | `ownership.cede` | list of strings | `[ ]` | Field paths ceded to in-cluster controllers during Server-Side Apply. Paths are dot-separated and can select list items with `[*]`, `[<index>]`, or `[<key>=<value>, ...]` (see [`kix.run/cede-fields`](/docs/reference/annotations-crds-and-receipts/#kixruncede-fields)). |
 | `factBehavior` | `{ endpoint?: "conduct" \| "terminate" }` | `{ }` | Overrides how the network-policy engine treats endpoints on custom resources (`"conduct"` forwards traffic to backing pods; `"terminate"` stops at the resource). |
 | `accept` | list of `{ rule; container?; reason; }` | `[ ]` | Scorecard findings to accept on this resource, each with a `reason` (see [`accept`](#accept)). Omitted from the rendered manifest. |
-| `needs` | attrset of reasons | `{ }` | Why the workload's pods use controls such as `hostPath` or `privileged` (see [`needs`](#needs)). Pod-creating kinds only. Omitted from the rendered manifest. |
+| `needs` | attrset of reasons | `{ }` | Reasons why the pod template uses privileged or host-access settings such as `hostPath` or `privileged` (see [`needs`](#needs)). Accepted on workload builders and built-in pod kinds only. Omitted from the rendered manifest. |
 
 ### `whenRemoved`
 
@@ -137,56 +137,56 @@ controller = scope.mkDeployment {
 
 ### `needs`
 
-Some workloads need more access to a node than an ordinary application: a log agent mounts the node's `/var/log`, and a network plugin runs privileged. Kix reads these controls from each rendered pod template. `needs` gives the reason for each one, next to the pod spec that uses it. All workload builders, and `scope.mkResource` for a pod-creating kind, accept this argument.
+Some workloads require privileged or host-access pod settings: a log agent mounts `/var/log` from the node, or a network plugin runs `privileged`. Pass `needs` on the builder call to explain why the workload requires each setting, right beside its pod spec. All workload builders (`scope.mkDeployment`, `scope.mkStatefulSet`, `scope.mkDaemonSet`, `scope.mkJob`, and `scope.mkCronJob`), plus `scope.mkResource` for built-in pod kinds (`Pod`, `ReplicaSet`, and `ReplicationController`), accept `needs`.
 
 ```nix
 agent = scope.mkDaemonSet {
   name = "agent";
   needs = {
-    hostPath = "reads pod logs under /var/log and keeps its read positions on the node";
-    capabilities.DAC_READ_SEARCH = "reads log files the kubelet writes with mode 0640";
+    hostPath = "agent 2.4 reads pod logs under /var/log and stores read offsets on the node";
+    capabilities.DAC_READ_SEARCH = "agent 2.4 reads log files the kubelet writes with mode 0640";
   };
   spec = { /* ... */ };
 };
 ```
 
-Kix reads these controls from the pod template. Each is a field name from the [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/), except `runAsRoot`:
+Kix inspects the rendered pod spec and all containers (`containers`, `initContainers`, and `ephemeralContainers`) for the settings below. Each key matches a [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/) control name, plus `runAsRoot`:
 
-| Control | Kix reads it when |
+| Key | Detected when |
 | --- | --- |
-| `privileged` | a container sets `securityContext.privileged: true` |
-| `hostNetwork`, `hostPID`, `hostIPC` | the pod sets the field to `true` |
-| `hostProcess` | the pod or a container sets `windowsOptions.hostProcess: true` |
-| `hostPath` | the pod has a `hostPath` volume. Kix records its path, and that it is read-only when every mount of it sets `readOnly: true` |
-| `hostPorts` | a container port sets `hostPort` |
-| `capabilities` | a container adds a capability in `securityContext.capabilities.add` |
-| `seccompProfile`, `appArmorProfile` | the pod or a container sets the profile type to `Unconfined` (for AppArmor, also the `container.apparmor.security.beta.kubernetes.io/<container>: unconfined` annotation) |
-| `procMount` | a container sets a `procMount` other than `Default` |
-| `runAsRoot` | a container sets `runAsUser: 0`, or sets no user ID and has no `runAsNonRoot: true` on it or on the pod |
-| `allowPrivilegeEscalation` | a container sets `allowPrivilegeEscalation: true` |
-| `volumeTypes` | the pod has a volume of a type the `restricted` level does not allow, such as `nfs` |
+| `privileged` | Container sets `securityContext.privileged: true` |
+| `hostNetwork`, `hostPID`, `hostIPC` | Pod sets `hostNetwork`, `hostPID`, or `hostIPC` to `true` |
+| `hostProcess` | Pod or container sets `securityContext.windowsOptions.hostProcess: true` |
+| `hostPath` | Pod declares a `hostPath` volume (recorded with its path, and marked read-only when mounted and every mount sets `readOnly: true`) |
+| `hostPorts` | Container port sets a non-zero `hostPort` |
+| `capabilities` | Container adds Linux capabilities in `securityContext.capabilities.add` |
+| `seccompProfile`, `appArmorProfile` | Pod or container `securityContext` sets the profile `type` to `Unconfined` (or pod template metadata sets `container.apparmor.security.beta.kubernetes.io/<container>: unconfined` for AppArmor) |
+| `procMount` | Container sets `securityContext.procMount` to a value other than `Default` |
+| `runAsRoot` | Container's effective `runAsUser` is `0`, or no `runAsUser` is set and effective `runAsNonRoot` is not `true` (container `securityContext` overrides pod `securityContext`) |
+| `allowPrivilegeEscalation` | Container sets `securityContext.allowPrivilegeEscalation: true` |
+| `volumeTypes` | Pod uses a volume type outside the Restricted Pod Security Standard (`configMap`, `csi`, `downwardAPI`, `emptyDir`, `ephemeral`, `persistentVolumeClaim`, `projected`, and `secret`), other than `hostPath` (such as `nfs`) |
 
-- Each key names a control and holds a non-empty reason. `capabilities` can also hold one reason per capability, as `capabilities.<NAME> = "<reason>"`.
-- Evaluation fails if `needs` names an unknown control, sets a reason that is not a non-empty string, gives a reason for a control or capability the pods do not use, or is set on a kind that creates no pods. When a control depends on package `config`, give its reason under the same condition (for example, `lib.optionalAttrs`).
-- A control with no reason is allowed.
+- Each key maps to a non-empty reason string. `capabilities` can either take one reason string covering all added capabilities, or map individual capability names to non-empty reason strings (`capabilities.<CAPABILITY> = "<reason>"`).
+- The build fails if `needs` uses an unknown key, sets an empty or non-string reason, names a setting or capability the pod template does not use, or is set on a resource other than a built-in workload or pod kind. When a pod setting depends on package `config`, guard its `needs` entry with `lib.optionalAttrs` under the same condition.
+- `needs` is optional; omitting a reason for a setting the pod uses does not fail the build.
 - `needs` is omitted from the rendered manifest and does not change the resource's identity hash.
-- To give reasons for workloads in a Helm chart, pass `needs."<Kind>/<name>"` to `importChart` (see [Helm and imports](/docs/reference/helm-and-imports/#needs)).
+- For workloads rendered by a Helm chart, pass `needs."<Kind>/<name>"` to `scope.helm.importChart` or `kix.helmChart` (see [Helm and imports](/docs/reference/helm-and-imports/#needs)).
 
 ### `scope.createdPods`
 
-An operator, or another controller, creates pods at runtime that Kix never renders. Declare the controls those pods use with `scope.createdPods` in `build`, which sees the package's options:
+When a package installs an operator or controller that creates pods at runtime, Kix never renders those pod manifests. Declare the privileged or host-access settings those runtime pods use by returning `scope.createdPods` from `build`. Because it runs inside `build`, you can guard entries with package options from `config`:
 
 ```nix
 proxies = scope.createdPods (lib.optionalAttrs config.proxies.enable {
-  privileged = "the operator's proxies program the node's routing table";
-  capabilities.NET_ADMIN = "the proxies add routes";
-  hostPath."/dev/net/tun" = "the proxies open the TUN device";
+  privileged = "operator 1.8 runs proxy pods that program the node's routing table";
+  capabilities.NET_ADMIN = "operator 1.8 proxy pods add routes";
+  hostPath."/dev/net/tun" = "operator 1.8 proxy pods open the TUN device";
 });
 ```
 
-- Each key names a control from the table above. Kix cannot read these pods, so `capabilities`, `hostPath`, `hostPorts`, and `volumeTypes` name each value as a key, with its reason as the value. Every other control takes a reason.
-- Evaluation fails if a key names an unknown control, a reason is empty, or a control with values is given as a single reason.
-- An empty set declares nothing. A package can return `scope.createdPods` from any attribute of `build` and can call it more than once.
+- Each top-level key comes from the table above. Because Kix cannot inspect runtime-created pod templates, `capabilities`, `hostPath`, `hostPorts`, and `volumeTypes` take a non-empty attribute set mapping each item to a non-empty reason string (such as `hostPath."/dev/net/tun" = "<reason>"` or `hostPorts."8443" = "<reason>"`). Every other key takes a non-empty reason string directly.
+- The build fails if the argument is not an attribute set, if a key is unknown, if a reason is empty or not a string, or if a key uses the wrong value shape (such as a single string for `hostPath` or an empty set for `capabilities`).
+- `scope.createdPods { }` declares nothing. Assign the result to any attribute of `build` (other than `root`); if `build` returns multiple `scope.createdPods` calls, Kix merges them.
 
 ### `ownership.cede`, `factBehavior`, and custom resource `readiness`
 

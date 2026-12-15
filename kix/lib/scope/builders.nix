@@ -215,16 +215,16 @@ in
         if !(args ? needs) then
           { }
         else if !(workloadKinds.isPodKind args) then
-          refuse "${subject} sets `needs`, but ${args.kind or "this kind"} creates no pods, so Kix rejected this resource." "Remove `needs`. Give reasons on the workload whose pods use the control."
+          refuse "${subject} sets `needs`, which only applies to built-in pod and workload kinds (got ${args.kind or "this kind"}), so Kix rejected this resource." "Remove `needs` from this resource. Set `needs` on the workload builder whose pods use these settings, or declare runtime-created pods with `scope.createdPods`."
         else if !(builtins.isAttrs needs) then
-          refuse "${subject} sets `needs` to ${builtins.typeOf needs}, so Kix rejected this resource. `needs` must be an attribute set of reasons." "Set `needs = { <control> = \"<reason>\"; };`."
+          refuse "${subject}: `needs` must be an attribute set of non-empty reason strings, got ${builtins.typeOf needs}. Kix rejected this resource." "Set `needs = { <key> = \"<reason>\"; };`, such as `needs.hostPath = \"...\";`."
         else if unknown != [ ] then
-          refuse "${subject} gives a reason for `${builtins.head unknown}`, which is not a control Kix reads from pods, so Kix rejected this resource. The controls are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Rename `needs.${builtins.head unknown}` to one of the controls, or remove it."
+          refuse "${subject} sets unknown key `needs.${builtins.head unknown}`, so Kix rejected this resource. Allowed keys are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Replace `needs.${builtins.head unknown}` with one of the allowed keys, or remove it."
         else if badValues != [ ] then
-          refuse "${subject} sets `needs.${builtins.head badValues}` to something other than a reason, so Kix rejected this resource." "Set `needs.${builtins.head badValues}` to a non-empty string that says why the workload needs it${
+          refuse "${subject}: `needs.${builtins.head badValues}` has an empty or invalid reason, so Kix rejected this resource." "Set `needs.${builtins.head badValues}` to a non-empty string explaining why the pods need this setting${
             lib.optionalString (
               builtins.head badValues == "capabilities"
-            ) ", or to `{ <CAPABILITY> = \"<reason>\"; }`"
+            ) ", or map each added capability with `{ <CAPABILITY> = \"<reason>\"; }`"
           }."
         else
           needs;
@@ -248,7 +248,7 @@ in
             message: fix:
             fail {
               instance = builtBy;
-              message = "scope.createdPods ${message}, so Kix rejected it.";
+              message = "scope.createdPods: ${message} Kix stopped the build.";
               inherit fix;
             };
           names = if builtins.isAttrs reasons then builtins.attrNames reasons else [ ];
@@ -278,11 +278,11 @@ in
               "`${k} = \"<reason>\";`";
         in
         if !(builtins.isAttrs reasons) then
-          refuse "takes an attribute set of reasons, not a ${builtins.typeOf reasons}" "Pass `{ <control> = \"<reason>\"; }`."
+          refuse "expected an attribute set of pod security reasons, got ${builtins.typeOf reasons}." "Pass an attribute set such as `{ privileged = \"<reason>\"; }`, or `{ }`."
         else if unknown != [ ] then
-          refuse "gives a reason for `${builtins.head unknown}`, which is not a control Kix reads from pods. The controls are: ${builtins.concatStringsSep ", " podSecurity.controls}" "Rename `${builtins.head unknown}` to one of the controls, or remove it."
+          refuse "unknown key `${builtins.head unknown}`. Allowed keys are: ${builtins.concatStringsSep ", " podSecurity.controls}." "Replace `${builtins.head unknown}` with one of the allowed keys, or remove it."
         else if wrong != [ ] then
-          refuse "gives `${builtins.head wrong}` in the wrong form" "Write ${example (builtins.head wrong)}"
+          refuse "invalid value for `${builtins.head wrong}` (`capabilities`, `hostPath`, `hostPorts`, and `volumeTypes` require a non-empty attribute set mapping each item to a non-empty reason string; other keys require a non-empty reason string)." "Set ${example (builtins.head wrong)} with a non-empty reason string."
         else
           {
             _type = "kix-created-pods";
@@ -313,10 +313,10 @@ in
         else
           fail {
             instance = builtBy;
-            message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' gives a reason for ${builtins.concatStringsSep ", " stale} in `needs`, but its pods do not use ${
+            message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets `needs` for ${builtins.concatStringsSep ", " stale}, but its pod template does not use ${
               if builtins.length stale == 1 then "it" else "them"
             }, so Kix rejected this resource.";
-            fix = "Remove the reason from `needs`, or give it only when the pod uses the control, for example with `lib.optionalAttrs`.";
+            fix = "Remove unused entries from `needs`. If a package option enables this pod setting, guard its `needs` entry with `lib.optionalAttrs` under the same condition.";
           };
 
       # Seal `args` for `builder`, the builder the package called, such as

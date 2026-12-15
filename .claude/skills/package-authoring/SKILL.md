@@ -518,32 +518,6 @@ or `kix.helmChart` (`docs/src/content/docs/reference/helm-and-imports.mdx`,
 "`accept`"). See `docs/src/content/docs/reference/resources-and-out.mdx`
 ("`accept`") for all fields and validation rules.
 
-### Giving reasons for node access
-
-Kix reads the controls a pod uses that give it access to the node, such as a
-hostPath volume, host networking, `privileged`, added capabilities, or running
-as root. The full list is in `docs/src/content/docs/reference/resources-and-out.mdx`
-("`needs`"). For each control the package's pods use, write the reason on the
-builder call that renders the pod, beside the spec:
-
-```nix
-agent = scope.mkDaemonSet {
-  name = "agent";
-  needs = {
-    hostPath = "reads pod logs under /var/log";
-    capabilities.DAC_READ_SEARCH = "reads log files the kubelet writes with mode 0640";
-  };
-  spec = { /* ... */ };
-};
-```
-
-State the upstream behavior that needs the control, as for `accept`. When an
-option renders the pod or the field, give the reason under the same condition
-(`lib.optionalAttrs`), because Kix refuses a reason for a control the pods do
-not use. For chart workloads, use `needs."<Kind>/<name>"` on `importChart`. For
-pods an operator creates at runtime, declare their controls with
-`scope.createdPods` in `build`.
-
 - **State the upstream fact and version in `reason`.** Cluster administrators
   see `reason` in `kix check -v`, and reviewers and future version upgrades
   verify it against upstream. `"exporter 0.9 serves /metrics only"` is
@@ -596,6 +570,38 @@ pods an operator creates at runtime, declare their controls with
 To inspect findings across packages, query `findings level name` or
 `findingsOfRule rule` (`kix/package-eval.nix`), exposed as attributes of the
 same names on the `every-package-evaluates` flake check.
+
+### Documenting privileged and host-access pod settings (`needs`)
+
+When a package's pods use privileged or host-access settings (such as `hostPath`,
+`hostNetwork`, `privileged`, added Linux `capabilities`, or `runAsRoot`), pass
+`needs` on the workload builder call beside `spec` to explain why each setting
+is required:
+
+```nix
+agent = scope.mkDaemonSet {
+  name = "agent";
+  needs = {
+    hostPath = "agent 2.4 reads pod logs under /var/log";
+    capabilities.DAC_READ_SEARCH = "agent 2.4 reads log files the kubelet writes with mode 0640";
+  };
+  spec = { /* ... */ };
+};
+```
+
+- State the upstream behavior and literal pinned version in each reason,
+  following the same standard as `accept`.
+- Guard conditional entries with `lib.optionalAttrs` on the same option
+  condition that enables the pod or field. Kix fails the build if `needs` names
+  a setting or capability the pod template does not use.
+- For Helm chart workloads, pass `needs."<Kind>/<name>"` to
+  `scope.helm.importChart` or `kix.helmChart` (if you replace a chart workload
+  with `replaceResource`, put `needs` on the replacement's builder call).
+- For pods an operator or controller creates at runtime, declare their settings
+  and reasons with `scope.createdPods` in `build` (mapping each item to a
+  reason for `capabilities`, `hostPath`, `hostPorts`, and `volumeTypes`).
+- See `docs/src/content/docs/reference/resources-and-out.mdx` ("`needs`" and
+  "`scope.createdPods`") for all supported keys and validation rules.
 
 ### Jobs
 

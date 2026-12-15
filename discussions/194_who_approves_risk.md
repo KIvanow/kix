@@ -95,6 +95,23 @@ Kix then:
   and restricted control);
 - **names, in a refusal, the exact approval to add.**
 
+Linux capabilities are declared one by one, with a reason each, because
+each is a separate power and they differ greatly in risk:
+
+```nix
+pods.tailscale.capabilities.add = {
+  NET_ADMIN = "creates the VPN interface and its routes";
+};
+```
+
+`NET_BIND_SERVICE` is the only capability `restricted` allows. `baseline`
+allows a fixed set of 13 low-risk ones (`CHOWN`, `SETUID`,
+`NET_BIND_SERVICE`, ...). Any other capability (`NET_ADMIN`, `SYS_ADMIN`,
+`BPF`, `SYS_PTRACE`, ...) is outside every level but `privileged`, so a
+namespace label alone cannot approve one capability without approving
+everything. Capabilities are therefore one of the main reasons for the
+admission policy backend (§3.4).
+
 Reading the declaration after options settle has no cycle: the first reader is
 the Namespace object, built in the instance step, and options settle one step
 earlier from a call that never reads namespaces. The function gets `config`
@@ -122,6 +139,7 @@ approvals."logging/vector" = {
   hostPath.paths = [ "/var/log" ];
   runAsRoot = true;
 };
+approvals."vpn/tailscale".capabilities.add = [ "NET_ADMIN" ];
 ```
 
 - Approvals match exactly: an instance, a control, and for hostPath the paths.
@@ -148,8 +166,9 @@ target fact already exists, `cluster.capabilities.podSecurityEnforcement`
    cluster floor.
 2. **Generated admission policy (second backend).** A
    `ValidatingAdmissionPolicy` per approval enforces what levels cannot:
-   hostPath paths, host network without privileged, one workload rather than
-   a whole namespace. Doc 193 needs this for virtual-cluster grants. It
+   hostPath paths, host network without privileged, single capabilities
+   such as `NET_ADMIN` without privileged, and one workload rather than a
+   whole namespace. Doc 193 needs this for virtual-cluster grants. It
    comes after labels because every conformant cluster has Pod Security, and
    the policies need tests against each spec version.
 3. **Targets with their own mechanism.** Inside a virtual cluster, vCluster
@@ -224,8 +243,9 @@ option. A cluster that sets `restricted` approves each root container too.
 5. Operator contracts publish the needs of the pods they create.
 6. Packages: every holder of `meta.unsafe` or `meta.podSecurity`, then vcluster
    offers privileged tenants.
-7. The admission policy backend, starting with hostPath paths and host
-   network without privileged, which log agents and node-exporter need. Doc
+7. The admission policy backend, starting with hostPath paths, host network
+   without privileged, and single capabilities, which log agents,
+   node-exporter and VPN agents need. Doc
    193's grants use it.
 
 ## 7. Open questions

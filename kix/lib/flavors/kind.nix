@@ -21,6 +21,7 @@ let
     inherit lib kix;
     inherit (config) clusterDomain;
   };
+  platformStorage = import ./platform-storage.nix { inherit kix; };
 in
 {
   cluster.provider = lib.mkDefault "kind";
@@ -123,19 +124,9 @@ in
         };
       };
 
-    platform-storage = {
-      package = kix.mkImport {
-        kind = "StorageClass";
-        apiVersion = "storage.k8s.io/v1";
-        roles = [ "storageClasses" ];
-        out = {
-          # Backed by the kind node container filesystem. Volumes do not survive
-          # node container restarts.
-          storageClassName = "standard";
-          name = "standard";
-        };
-      };
-    };
+    # Backed by the kind node container filesystem. Volumes do not survive
+    # node container restarts.
+    platform-storage = platformStorage "standard";
   };
 
   # Allow `local-path-provisioner` pods in `local-path-storage` to reach the

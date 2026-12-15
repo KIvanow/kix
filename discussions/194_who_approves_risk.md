@@ -7,8 +7,8 @@
 
 Some workloads need more access to a node than an ordinary application. A
 network plugin programs the node's kernel, a log agent reads the node's
-files, and a storage driver manages its disks. Kix has to let these run, and
-the person who runs the cluster should know they do and agree to it.
+files, and a security agent watches system calls. Kix has to let these run,
+and the person who runs the cluster should know they do and agree to it.
 
 Today the package decides. A package lists risks in `meta.unsafe` (five
 names: `privileged`, `host-network`, `run-as-root`, `cluster-admin`,
@@ -23,202 +23,274 @@ Five things follow:
 1. **Consent runs the wrong way.** A package author, often outside the
    organisation that runs the cluster, grants risk to that cluster. An
    upgrade that adds `cluster-admin` is approved silently.
-2. **The vocabulary is too small to say what a package does.** loki-logs
-   holds only `run-as-root`, yet claims a `privileged` namespace, because it
-   mounts the node's `/var/log` with hostPath and the five names have no word
-   for that (`kix/packages/experimental/loki-logs/default.nix:53-58`).
-   clickhouse-logs, falco and velero have the same shape. Host ports, added
-   capabilities, seccomp and AppArmor have no names either.
-3. **Risk cannot follow an option.** Kix reads `meta` once per package,
-   before any instance's options exist (`meta.peekPackageMeta`,
-   `kix/lib/meta.nix:116`). Velero claims a privileged namespace with its node
-   agent off; grafana claims root for an init container that is off by
-   default; vcluster (PR #582) cannot offer privileged tenant pods at all.
+2. **The vocabulary cannot say what a package does.** loki-logs holds only
+   `run-as-root` yet claims a `privileged` namespace, because it mounts the
+   node's `/var/log` and the five names have no word for that
+   (`kix/packages/experimental/loki-logs/default.nix:53-58`). Linux
+   capabilities, host ports, seccomp and AppArmor have no names either.
+3. **Risk cannot follow an option.** Kix reads `meta` before any instance's
+   options exist (`meta.peekPackageMeta`, `kix/lib/meta.nix:116`). Velero
+   claims a privileged namespace with its node agent off; grafana claims root
+   for an init container that is off by default; vcluster (PR #582) cannot
+   offer privileged tenant pods at all.
 4. **Most namespaces are not enforced.** A namespace no instance asks a level
-   for gets no `pod-security.kubernetes.io/enforce` label. On most clusters
-   that enforces nothing. Kix's build check (`eval/pod-security.nix`) sees
-   only pods Kix renders, and it checks each pod against the namespace's
+   for gets no `pod-security.kubernetes.io/enforce` label, which on most
+   clusters enforces nothing. Kix's build check (`eval/pod-security.nix`)
+   sees only the pods Kix renders, and checks each against the namespace's
    level (`eval/cluster.nix:1200-1201`), so one privileged instance unchecks
    its neighbours.
 5. **Three vocabularies are forming.** `meta.unsafe`, Pod Security levels, and
-   doc 193's consumer grants (`privileged."edge-agents/agent"`, enforced by a
-   generated `ValidatingAdmissionPolicy`, 193 §5.1) each describe the same
-   thing.
+   doc 193's consumer grants (`privileged."edge-agents/agent"`, 193 §5.1)
+   each describe the same thing.
 
 The project is young, so breaking clusters is acceptable. The aim is the
 model we will not need to replace.
 
 ## 2. Principles
 
-1. **The cluster owner approves risk. A package only declares what it
-   needs.** The build fails when a need has no approval.
-2. **Declare risks in the Kubernetes spec's terms.** The Pod Security
-   Standards name each control (`hostPath`, `hostNetwork`, `privileged`,
-   `capabilities`, `runAsNonRoot`, `seccompProfile`, ...). Kix uses those
-   names, not its own.
-3. **One declaration, enforced at the target's enforcement point.** Kix
-   checks at build time and also has the cluster enforce at runtime, because
-   operators and vCluster create pods Kix never renders. Which runtime
-   mechanism applies is a fact about the target, not a choice each package
-   makes.
-4. **A need may depend on options.**
-5. **Safe by default.** A namespace no one has thought about is enforced, at
-   the cluster's floor.
+1. **The cluster owner approves risk.** A package explains why it needs
+   something; it never grants it.
+2. **State each fact once.** What a pod does is in its spec. Kix reads it
+   there and does not ask the package to repeat it.
+3. **Use the Kubernetes specification's terms.** The Pod Security Standards
+   name each control (`hostPath`, `hostNetwork`, `privileged`,
+   `capabilities`, `runAsNonRoot`, ...). Kix uses those names.
+4. **Enforce at the target's enforcement point.** Operators and vCluster
+   create pods Kix never renders, so the cluster must enforce at runtime too.
+5. **Safe by default.** Every namespace Kix owns is enforced, at the
+   cluster's floor.
 
 ## 3. Proposal
 
-### 3.1 Packages declare the controls they break
+### 3.1 Kix reads needs from the pods
 
-A package declares, per workload, the Pod Security controls it breaks, in
-spec names, with a reason. It may be a function of the instance's settled
-options:
+For every pod a package renders, Kix reads the controls it breaks from the
+spec: hostPath volumes (with their paths and whether they are read-only),
+host network, PID and IPC, host ports, `privileged`, root, added
+capabilities, and relaxed seccomp or AppArmor profiles. `eval/pod-security.nix`
+already checks each of these. A need that depends on an option needs no code:
+grafana's root init container renders only with `initChownData.enabled`
+(`kix/packages/stable/grafana/default.nix:594-596`), so only then is it a need.
+
+`meta.unsafe` and `meta.podSecurity` go. `meta` stays free of options.
+
+### 3.2 The package writes reasons beside the workload
+
+A reason sits on the workload, where `accept` reasons already sit
+(`kix/packages/experimental/coredns/default.nix:470-475`):
 
 ```nix
-meta.needs = { config }: {
-  pods.agent = {
-    hostPath = { paths = [ "/var/log" ]; reason = "reads pod logs the kubelet writes"; };
-    runAsRoot.reason = "the kubelet writes logs as root, mode 0640";
+agent = scope.mkDaemonSet {
+  needs = {
+    hostPath  = "reads pod logs under /var/log and keeps its read positions on the node";
+    runAsRoot = "the kubelet writes logs as root, mode 0640";
   };
-} // lib.optionalAttrs config.nodeAgent.enabled { ... };
-```
-
-(Spelling open. `meta.needs` replaces both `meta.unsafe` and
-`meta.podSecurity`.)
-
-Kix then:
-
-- **checks each rendered pod against its own instance's declaration**, not
-  against the namespace level, so a pod breaking a control it did not declare
-  fails the build even in a privileged namespace;
-- **derives the Pod Security level** each namespace needs from the controls
-  its instances declare (`eval/pod-security.nix` already knows every baseline
-  and restricted control);
-- **names, in a refusal, the exact approval to add.**
-
-Linux capabilities are declared one by one, with a reason each, because
-each is a separate power and they differ greatly in risk:
-
-```nix
-pods.tailscale.capabilities.add = {
-  NET_ADMIN = "creates the VPN interface and its routes";
+  spec = { ... };   # unchanged; Kix reads the paths and uid 0 from here
 };
 ```
 
-`NET_BIND_SERVICE` is the only capability `restricted` allows. `baseline`
-allows a fixed set of 13 low-risk ones (`CHOWN`, `SETUID`,
-`NET_BIND_SERVICE`, ...). Any other capability (`NET_ADMIN`, `SYS_ADMIN`,
-`BPF`, `SYS_PTRACE`, ...) is outside every level but `privileged`, so a
-namespace label alone cannot approve one capability without approving
-everything. Capabilities are therefore one of the main reasons for the
-admission policy backend (§3.4).
+A reason is optional. A missing one is a package-review finding, and the
+cluster's error prints "(no reason given)". Every package that holds a risk
+today already explains it in a comment (loki-logs, velero, node-exporter);
+this turns the comment into data, as `availability.reason` and
+`accept.reason` did.
 
-Reading the declaration after options settle has no cycle: the first reader is
-the Namespace object, built in the instance step, and options settle one step
-earlier from a call that never reads namespaces. The function gets `config`
-only. Other `meta` keys stay fixed.
+### 3.3 Pods the package does not render
 
-### 3.2 Non-pod risks use the same declaration
-
-`cluster-admin` and `raw-pvc` are too coarse. The declaration names the RBAC
-reach that is a risk in itself: binding `cluster-admin`, the `escalate`,
-`bind` and `impersonate` verbs, reading Secrets cluster-wide, `nodes/proxy`,
-and creating pods in a namespace that allows privileged pods (which is root on
-the node). Kix derives most of these from the rendered RBAC, so a package
-declares them only to give the reason. A raw volume stays a declared need, and
-the scope validator that refuses it today (`scope/validators.nix:299-303`)
-reads the approval instead.
-
-### 3.3 The cluster approves, in one section
-
-The cluster definition gets one approvals section. It is not the scorecard:
-scorecard exceptions suppress findings, accept wildcards, and are capped at
-`warning` by default, so they cannot carry consent.
+An operator, or vCluster, creates pods at runtime. The package declares them
+in `build`, which already sees the options:
 
 ```nix
-approvals."logging/vector" = {
-  hostPath.paths = [ "/var/log" ];
-  runAsRoot = true;
-};
-approvals."vpn/tailscale".capabilities.add = [ "NET_ADMIN" ];
+tenantPods = scope.createdPods (lib.optionalAttrs (config.podSecurity == "privileged") {
+  privileged = "tenant workloads, such as node agents, run privileged on host nodes";
+});
 ```
 
-- Approvals match exactly: an instance, a control, and for hostPath the paths.
-- An approval nothing uses is reported, so approvals do not outlive their
+"Whatever this creates may be privileged" is the widest approval in the
+model, so the cluster approves it under its own name, `createdPods` (§3.4).
+An operator's contract publishes the needs of the pods it creates for a
+consumer, so the approval can name the consumer whose namespace they run in.
+
+### 3.4 The cluster approves on the instance
+
+```nix
+instances.logging.vector = {
+  package = packages.experimental.loki-logs;
+  approve = { hostPath = [ "/var/log" "/var/lib/vector" ]; runAsRoot = true; };
+};
+
+instances.vpn.tailscale = {
+  package = packages.experimental.tailscale;
+  approve.createdPods.privileged = true;   # the operator's proxies; its own pod is unprivileged
+};
+
+# An operator Kix added automatically: the same key, with no package line.
+instances.cnpg-system.cnpg.approve.runAsRoot = true;
+```
+
+- **hostPath approvals match as prefixes**, like Deno's
+  `--allow-read=/var/log`. A package can add a subfolder without a new
+  approval. A read-write mount needs a read-write approval
+  (`hostPath = [ { path = "/var/lib/vector"; write = true; } ]`, spelling
+  open); read-only is the default.
+- **An approval nothing uses is an error.** Approvals do not outlive their
   workload.
-- No cluster setting can lower an approval failure to a warning, the same
-  class as `podSecurity.*` findings today (`scorecard.nix:1146`).
-- **This is the same concept as doc 193's grants.** A platform cluster's
-  grant to a consumer is an approval whose holder is the consumer. In a
-  consumer cluster, the platform interface supplies the approvals
-  (`eval/consumers.nix:547-558` already stamps the level today), and the
-  consumer cannot widen them.
+- **One file can hold them all.** A security team can own a module, such as
+  `approvals.nix`, that sets only `instances.<ns>.<name>.approve`. This also
+  covers automatically added instances, because user keys merge over them
+  (`kix/lib/eval/cluster.nix:104`, `lib.recursiveUpdate`).
+- **No cluster setting can lower a missing approval to a warning.** It is the
+  same class as `podSecurity.*` findings today (`scorecard.nix:1146`).
 
-### 3.4 Enforcement backends
+### 3.5 The floor
 
-The approved controls are enforced by whichever mechanism the target has. The
-target fact already exists, `cluster.capabilities.podSecurityEnforcement`
+A cluster option sets what needs no approval. The default is `baseline`.
+Doc 115's `cluster.podHardening.profile` is the same knob, and the two become
+one option. At `baseline`:
+
+- root, and the 13 capabilities `baseline` allows (`AUDIT_WRITE`, `CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `MKNOD`, `NET_BIND_SERVICE`,
+  `SETFCAP`, `SETGID`, `SETPCAP`, `SETUID`, `SYS_CHROOT`) need nothing;
+- every other control needs an approval.
+
+A cluster at `restricted` also approves each root container and each of those
+capabilities except `NET_BIND_SERVICE`.
+
+### 3.6 Worked example: capabilities
+
+falco adds four capabilities to watch the kernel. Its spec stays as it is:
+
+```nix
+securityContext.capabilities = { add = [ "BPF" "PERFMON" "SYS_RESOURCE" "SYS_PTRACE" ]; drop = [ "ALL" ]; };
+```
+
+It adds reasons:
+
+```nix
+needs.capabilities = {
+  BPF          = "loads the eBPF probe that watches system calls";
+  PERFMON      = "reads kernel events through perf buffers";
+  SYS_RESOURCE = "raises the locked-memory limit the probe needs";
+  SYS_PTRACE   = "reads other processes' details for its alerts";
+};
+```
+
+The cluster approves each one:
+
+```nix
+instances.falco.falco = {
+  package = packages.experimental.falco;
+  approve = { capabilities = [ "BPF" "PERFMON" "SYS_RESOURCE" "SYS_PTRACE" ]; runAsRoot = true; };
+};
+```
+
+Other packages in the repository:
+
+- coredns and ingress-nginx add only `NET_BIND_SERVICE`, which every level
+  allows. No approval.
+- grafana, immich and vaultwarden add `CHOWN` in an init container, inside
+  `baseline`. No approval at the default floor.
+- grafana and immich also add `DAC_READ_SEARCH`, outside `baseline`. That
+  needs an approval, and only when the option that renders the init container
+  is on.
+
+`privileged` implies every capability, so it is approved separately and never
+implied by a list of capabilities.
+
+### 3.7 The error
+
+The error lists only what is missing, so after an upgrade it shows the new
+control alone:
+
+```
+logging/vector (loki-logs 0.44) needs approval for 2 controls:
+  hostPath /var/log (read-only), /var/lib/vector/logging.vector
+      reads pod logs under /var/log and keeps its read positions on the node
+  runAsRoot
+      the kubelet writes logs as root, mode 0640
+Add:  instances.logging.vector.approve = { hostPath = [ "/var/log" "/var/lib/vector" ]; runAsRoot = true; };
+```
+
+When a cluster author's own edit causes the need, for example a hostPath added
+through `partsOverlays`, the error says so.
+
+### 3.8 Consumer clusters
+
+In a platform cluster, doc 193's grant becomes an approval whose holder is a
+consumer's workload:
+
+```nix
+consumers.env-gpu.approve."edge-agents/agent" = {
+  privileged = true;
+  hostPorts = [ 5060 ];
+  nodes."node-role.example/edge" = "true";
+};
+```
+
+The consumer cluster writes nothing. `kix.interface` carries the approval, and
+the consumer's instance has no `approve`. If it needs more, the error names
+the platform line to change. The consumer cannot widen what the platform
+granted.
+
+### 3.9 Enforcement backends
+
+The approved controls are enforced by the mechanism the target has. The fact
+already exists, `cluster.capabilities.podSecurityEnforcement`
 (`kix/lib/modules.nix:523`), and nothing reads it yet.
 
-1. **Namespace labels (first backend).** Kix labels every namespace it owns
-   with the level its approved controls need, pins `enforce-version` to the
-   Kubernetes version `pod-security.nix` implements (or the build check and
-   admission drift apart on an upgrade), and sets `warn` and `audit` to the
-   cluster floor.
-2. **Generated admission policy (second backend).** A
-   `ValidatingAdmissionPolicy` per approval enforces what levels cannot:
-   hostPath paths, host network without privileged, single capabilities
-   such as `NET_ADMIN` without privileged, and one workload rather than a
-   whole namespace. Doc 193 needs this for virtual-cluster grants. It
-   comes after labels because every conformant cluster has Pod Security, and
-   the policies need tests against each spec version.
+1. **Namespace labels.** Kix labels every namespace it owns with the level its
+   approved controls need, pins `enforce-version` to the Kubernetes version
+   `pod-security.nix` implements, and sets `warn` and `audit` to the floor.
+2. **Generated admission policy.** A `ValidatingAdmissionPolicy` per instance
+   enforces what a level cannot: hostPath prefixes, host network without
+   privileged, single capabilities, one workload rather than a whole
+   namespace, and doc 193's node and port limits. It comes after labels: every
+   conformant cluster has Pod Security, and the policies need tests against
+   each specification version.
 3. **Targets with their own mechanism.** Inside a virtual cluster, vCluster
    sets one level and reverts relabels (doc 192), so the inner build checks
    against the cluster contract's `podSecurity` fact. OpenShift has security
    context constraints. API server exemptions are invisible to Kix, so
    "unknown" warns.
 
-### 3.5 Pods created at runtime
+Each pod Kix renders is also checked at build time against its own
+instance's approvals, not the namespace's level.
 
-An operator creates pods where its custom resource lives, such as database
-pods, VM launchers and backup helpers. The operator's contract publishes the
-controls those pods break, so the consumer's namespace derives its need from
-the dependency, and the approval names the consumer. Without this, the
-`restricted` default refuses exactly these pods and the build sees nothing.
-
-### 3.6 Namespaces Kix does not own
+### 3.10 Namespaces Kix does not own
 
 Kix renders a Namespace for every namespace with an instance, including
-`kube-system`. The distribution's own pods (kube-proxy, CSI drivers) live
-there. Kix never derives a label for a distribution-owned namespace; the
-cluster must set one explicitly, or leave it unlabelled with a warning. One
-namespace per privileged workload is the right push elsewhere, but some
-platforms admit node-critical priority only in `kube-system`
-(`modules.nix:556`).
-
-### 3.7 The floor
-
-A cluster option sets the level that needs no approval, default `baseline`.
-Doc 115's `cluster.podHardening.profile` is the same knob and should be one
-option. A cluster that sets `restricted` approves each root container too.
+`kube-system`, where the distribution's own pods (kube-proxy, CSI drivers)
+live. Kix never derives a label for a distribution-owned namespace. The
+cluster sets one explicitly, or leaves it unlabelled with a warning.
 
 ## 4. Options considered
 
 | Option | Why not chosen |
 |---|---|
-| Namespace level as the declaration (this doc's first draft) | Lossy: `baseline` also allows privilege escalation, 13 capabilities and no seccomp; packages already claim `privileged` to cover hostPath. A level is a backend output, not a need. |
-| Generated admission policy as the only mechanism | Precise, but late refusals, a test burden per spec version, and some targets lack it. Kept as the second backend. |
-| Per-instance approvals checked only at build time | Do not reach runtime pods (vCluster, operators). |
-| Packages keep approving, with a lock that stops when an upgrade adds a risk | Keeps consent with the package author. Exact approvals make the lock unnecessary: a new need fails the build. |
+| Packages declare a Pod Security level | Lossy: `baseline` also allows privilege escalation and 13 capabilities. Packages already claim `privileged` to cover hostPath. |
+| Packages declare every control in `meta.needs = { config }: ...` | States each fact twice, and makes one `meta` key see options while the others cannot. |
+| A top-level `approvals."<ns>/<name>"` section | String keys to instances defined elsewhere; a typo reads as a missing and an unused approval at once. A module that sets `instances.*.approve` gives the same single file. |
+| Approve a profile ("node agent", "CNI") | An invented concept. OpenShift's security context constraints show how it ages: everyone binds the widest one. |
+| Approve per package version | Nix's `permittedInsecurePackages`: a paste on every upgrade. |
+| Detached exceptions (Kyverno, Pod Security exemptions) | They go stale. Unused approvals here are an error. |
+| Admission policy as the only backend | Late refusals, a test burden per spec version, and some targets lack it. Kept as the second backend. |
+
+The shape follows the prior art that aged well: a control with a value, as in
+Deno, and a purpose string, as in iOS. Android's install-time list without
+reasons is the one that was rubber-stamped. Three things keep approvals
+meaningful: a floor, so most instances need nothing (17 of 96 package folders
+hold a risk today); errors that list only what is new; and refusing approvals
+nothing uses.
 
 ## 5. What breaks
 
-- Every package with `meta.unsafe` or `meta.podSecurity` moves to declared
-  controls. cilium, smartctl-exporter and grafana declare no level today, so
-  their change is in the package as well as the cluster.
-- Every cluster that runs such a package adds approvals. `error`: the build
-  names each one.
-- Every namespace Kix owns gets an `enforce` label. A runtime-created pod that
-  needs more, with no published need, is refused at its next restart. That is
+- `meta.unsafe` and `meta.podSecurity` are removed. Every package that uses
+  them adds reasons, and those whose pods Kix does not render declare
+  `createdPods`.
+- Every cluster that runs such a package adds `approve`. `error`: the build
+  names each line.
+- Every namespace Kix owns gets an `enforce` label. A runtime-created pod
+  whose need no package published is refused at its next restart. That is
   `silent`. The record says how to look: `kubectl label --dry-run=server
   --overwrite ns <ns> pod-security.kubernetes.io/enforce=<level>` lists
   current pods that would fail. It misses pods not running now, and
@@ -231,30 +303,37 @@ option. A cluster that sets `restricted` approves each root container too.
 ## 6. Order of work
 
 1. Fix the inactive-instance bug.
-2. The declaration in spec terms, as a function of `config`; per-instance
-   checks of rendered pods against it; derived levels. Custom scorecard rules,
-   which receive `meta`, get the resolved form.
-3. The approvals section, the refusal that names an approval, and unused
-   approvals. Retire `meta.unsafe`, `meta.podSecurity` and the scorecard grant
-   path.
+2. Read needs from rendered pods; per-instance build checks against approvals;
+   `needs` reasons on `scope.mk*` workloads; `scope.createdPods`.
+3. `instances.*.approve`, the floor option merged with doc 115's profile, the
+   error, unused approvals. Remove `meta.unsafe`, `meta.podSecurity` and the
+   scorecard grant path. Custom scorecard rules stop receiving them.
 4. The label backend: every owned namespace labelled, `enforce-version`
-   pinned, the floor option merged with doc 115's profile, distribution
-   namespaces explicit.
-5. Operator contracts publish the needs of the pods they create.
-6. Packages: every holder of `meta.unsafe` or `meta.podSecurity`, then vcluster
-   offers privileged tenants.
-7. The admission policy backend, starting with hostPath paths, host network
-   without privileged, and single capabilities, which log agents,
-   node-exporter and VPN agents need. Doc
-   193's grants use it.
+   pinned, distribution namespaces explicit.
+5. Operator contracts publish `createdPods` for consumers.
+6. Packages: the 17 holders, then vcluster offers privileged tenants.
+7. Consumer approvals replace doc 193's grant syntax.
+8. The admission policy backend, starting with hostPath prefixes, host network
+   without privileged, and single capabilities.
 
 ## 7. Open questions
 
-1. **Spelling.** `meta.needs` and `approvals."<ns>/<name>"`, or reuse doc 156's
-   consumer grant syntax for both?
-2. **Floor default.** `baseline` keeps ordinary root images working with no
-   approval. `restricted` is safer and turns every root image into an
-   approval. Which default does Kix want to stand behind?
-3. **RBAC list.** Which RBAC reaches count as risks in the first version?
-4. **Ephemeral containers.** `pod-security.nix` skips them; admission checks
+1. **vcluster states one decision three times.** `config.podSecurity =
+   "privileged"`, `approve.createdPods.privileged = true`, and doc 193's
+   consumer grant all say the same thing. The grant is the narrowest
+   (workload, nodes, ports), so it could be the only line written, with the
+   other two derived from it. That makes a host-side grant drive a package
+   option, which crosses layers. The alternative accepts two lines for this
+   case.
+2. **Helm-imported workloads** have no `scope.mk*` call to carry `needs`
+   reasons. Doc 115 has the same gap for `importChart`.
+3. **`approve` without `package`.** Check that `instances.<ns>.<name>` accepts
+   a block with no `package` for automatically added instances
+   (`kix/lib/modules.nix:90`); if not, that is the one schema change.
+4. **RBAC.** Which RBAC reaches count as risks, and are they read from the
+   rendered roles in the same way: binding `cluster-admin`, the `escalate`,
+   `bind` and `impersonate` verbs, reading Secrets cluster-wide,
+   `nodes/proxy`, creating pods in a namespace that allows privileged pods?
+   Raw volumes (`raw-pvc`) likewise.
+5. **Ephemeral containers.** `pod-security.nix` skips them; admission checks
    them. Does `kubectl debug` need an approval path?

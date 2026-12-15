@@ -7,6 +7,7 @@ let
   kixKeys = kixAnnotations.keys;
   availabilityLib = import ../core/availability.nix { inherit lib; };
   workloadKinds = import ../core/workload-kinds.nix { inherit lib; };
+  podSpecLib = import ../core/pod-spec.nix { inherit lib; };
   podSecurity = import ../eval/pod-security.nix { inherit lib; };
   approvals = import ../eval/approvals.nix { inherit lib; };
   cloudIdentityLib = import ../vocab/cloud-identity.nix { inherit lib; };
@@ -1213,13 +1214,27 @@ in
             });
           apiVersion = attrs.apiVersion or "apps/v1";
           rawSpec = attrs.spec or { };
+          # A CronJob keeps its pod template under `spec.jobTemplate` and has
+          # no `spec.selector`. Its pods are found by their template labels.
+          template = podSpecLib.podTemplateOf {
+            inherit kind;
+            spec = rawSpec;
+          };
+          templatePath = lib.concatStringsSep "." (workloadKinds.templatePathOf kind);
+          hasSelector = builtins.elem kind workloadKinds.selectorKinds;
+          templateMeta = template.metadata or { };
+          templateSpec = template.spec or { };
           selector =
-            rawSpec.selector.matchLabels or rawSpec.template.metadata.labels or (fail {
-              instance = builtBy;
-              message = "mkHelmWorkload (${kind}): spec.selector.matchLabels or spec.template.metadata.labels is required.";
-            });
-          templateMeta = rawSpec.template.metadata or { };
-          templateSpec = rawSpec.template.spec or { };
+            if hasSelector && rawSpec ? selector.matchLabels then
+              rawSpec.selector.matchLabels
+            else
+              templateMeta.labels or (fail {
+                instance = builtBy;
+                message =
+                  "mkHelmWorkload (${kind}): "
+                  + lib.optionalString hasSelector "spec.selector.matchLabels or "
+                  + "${templatePath}.metadata.labels is required.";
+              });
           hostNetwork = templateSpec.hostNetwork or false;
 
           # Keep _helmNetworkDeps through edge analysis, then remove it before
@@ -1247,7 +1262,7 @@ in
             builtins.seq privilegedWarnings (
               builtins.seq
                 (
-                  if rawSpec ? selector.matchLabels && templateMeta ? labels then
+                  if hasSelector && rawSpec ? selector.matchLabels && templateMeta ? labels then
                     validators.checkSelectorSubset selector templateMeta.labels kind
                   else
                     null

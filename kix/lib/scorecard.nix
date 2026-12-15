@@ -755,7 +755,7 @@ rec {
         else if level == "error" then
           failWith {
             message = "${subject}: `accept` cannot suppress `${name}` because its default severity is `error`. Packages can accept only `warning` and `info` scorecard rules, so Kix stopped evaluation.";
-            fix = "Remove this `accept` entry and fix the resource. A cluster can accept the finding for one instance in `scorecard.exceptions`.";
+            fix = "Remove this `accept` entry and fix the resource. If the software requires this behavior, accept the finding in the cluster's `scorecard.exceptions` with `accept = true`.";
           }
         else if scope == "namespace" || scope == "cluster" then
           failWith {

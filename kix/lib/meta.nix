@@ -398,10 +398,10 @@ rec {
       # cluster approves risk now, on the instance.
       removedKeyAssertions =
         lib.optional (packageMeta ? unsafe) (
-          failedAssertion "[K5880] meta.unsafe was removed. Kix reads what the package's pods use from their specs, and the cluster approves it in `instances.<namespace>.<name>.approve`. Remove meta.unsafe. Give each workload's reasons in its `needs` argument, declare pods an operator creates with `scope.createdPods`, and build a PersistentVolumeClaim only as the package's root."
+          failedAssertion "[K5880] `meta.unsafe` was removed, so Kix stopped evaluation. Remove `meta.unsafe` from `meta`. Kix inspects rendered pods and RBAC resources directly, and the cluster approves privileged settings or `clusterAdmin` in `instances.<namespace>.<name>.approve` (or accepts `security.nonRoot` in `scorecard.exceptions`). Document reasons with `needs` on the resource builder (or `scope.createdPods` for pods created at runtime), and replace inline PersistentVolumeClaims with a `storage` dependency."
         )
         ++ lib.optional (packageMeta ? podSecurity) (
-          failedAssertion "[K5880] meta.podSecurity was removed. A namespace's Pod Security level now follows the approvals of its instances in `instances.<namespace>.<name>.approve`. Remove meta.podSecurity."
+          failedAssertion "[K5880] `meta.podSecurity` was removed, so Kix stopped evaluation. Remove `meta.podSecurity` from `meta`. Kix now derives each namespace's Pod Security level from `cluster.podSecurity` and the `instances.<namespace>.<name>.approve` entries of active instances in that namespace (or uses `namespaces.<name>.podSecurity` when set)."
         );
 
       # Refuse a `meta.warnings` entry or a `meta.name` in the wrong form.

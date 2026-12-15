@@ -161,14 +161,19 @@ in
     (
       exact == [ ]
       && says [ "[K5880]" "hostPath /var/lib/agent (read-write)" ] readOnly
-      && says [ "approves what no pod of the instance uses:\n  hostPath /var/lib\n" ] readOnly
+      && says [
+        "includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:\n  hostPath /var/lib\n"
+      ] readOnly
       && says [
         "Set:  instances.web.app.approve = { hostPath = [ \"/var/log\" { path = \"/var/lib/agent\"; write = true; } ]; };"
       ] readOnly
       && says [ "hostPath /var/log/pods (read-only)" ] partial
-      && says [ "approves what no pod of the instance uses" "hostPath /var/lo" ] partial
       && says [
-        "[K5880] web/app (inline package test) needs approval for 1 control:"
+        "includes settings that this instance does not use or that do not need approval"
+        "hostPath /var/lo"
+      ] partial
+      && says [
+        "[K5880] web/app (inline package test) needs cluster approval for 1 setting, so Kix stopped evaluation:"
         "(no reason given)"
         "Set:  instances.web.app.approve = { hostPath = [ \"/var/log/pods\" { path = \"/var/lib/agent\"; write = true; } ]; };"
       ] none
@@ -192,10 +197,15 @@ in
     in
     (
       builtins.length extra == 1
-      && says [ "instances.web.app.approve approves what no pod of the instance uses:\n  hostPID" ] extra
+      && says [
+        "`instances.web.app.approve` includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:\n  hostPID"
+      ] extra
       && builtins.length allowed == 1
       && says [ "capabilities CHOWN" ] allowed
-      && says [ "approves what no pod of the instance uses" "hostPID" ] both
+      && says [
+        "includes settings that this instance does not use or that do not need approval"
+        "hostPID"
+      ] both
       && says [ "Set:  instances.web.app.approve = { hostNetwork = true; };" ] both
     )
     || throw "unused: extra ${builtins.toJSON (messages extra)}; allowed ${builtins.toJSON (messages allowed)}; both ${builtins.toJSON (messages both)}";
@@ -234,10 +244,10 @@ in
     (
       atBaseline == [ ]
       && says [
-        "runAsRoot (the floor, \"baseline\", allows it)"
-        "capabilities CHOWN (the floor"
+        "runAsRoot (already allowed by cluster.podSecurity = \"baseline\")"
+        "capabilities CHOWN (already allowed by cluster.podSecurity = \"baseline\")"
       ] approvedAtBaseline
-      && says [ "needs approval for 2 controls" "runAsRoot" "capabilities CHOWN" ] atRestricted
+      && says [ "needs cluster approval for 2 settings" "runAsRoot" "capabilities CHOWN" ] atRestricted
       && approvedAtRestricted == [ ]
       &&
         labelOf "web" [
@@ -265,7 +275,7 @@ in
       && (builtins.head found).rule == "podSecurity.level"
       && says [
         "breaks Pod Security level \"restricted\""
-        "the cluster's floor, cluster.podSecurity"
+        "set by cluster.podSecurity"
       ] found
     )
     || throw "restricted hardening: ${builtins.toJSON (messages found)}";
@@ -329,7 +339,9 @@ in
     (
       failed { createdPods.privileged = true; } operator == [ ]
       && says [ "created pods:\n    privileged\n        the proxies program" ] wrongPlace
-      && says [ "approves what no pod of the instance uses:\n  privileged" ] wrongPlace
+      && says [
+        "includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:\n  privileged"
+      ] wrongPlace
       &&
         labelOf "web" [
           {

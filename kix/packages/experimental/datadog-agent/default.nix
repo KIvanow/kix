@@ -811,13 +811,13 @@ in
           # The operator creates the node agents' DaemonSet from the
           # DatadogAgent resource, so Kix never renders their pods.
           nodeAgentPods = scope.createdPods {
-            runAsRoot = "the node agents read root-owned pod log files (mode 0640) and the host's /proc";
+            runAsRoot = "Datadog node agents run as root to read root-owned pod log files and the node's /proc.";
             hostPath = {
-              "/proc" = "reads the host's process and network statistics";
-              "/sys/fs/cgroup" = "reads each container's resource use from its cgroup";
-              "/var/log/pods" = "collects pod logs";
+              "/proc" = "The agent reads host process and network statistics from /proc.";
+              "/sys/fs/cgroup" = "The agent reads each container's CPU and memory use from /sys/fs/cgroup.";
+              "/var/log/pods" = "The agent tails pod log files under /var/log/pods.";
               "/var/run" =
-                "reads the container runtime's socket for container metadata, which equals root on the node";
+                "The agent connects to the /var/run container runtime socket for container metadata, and socket access is equivalent to root on the node.";
             };
           };
 

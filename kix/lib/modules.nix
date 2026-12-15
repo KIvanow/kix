@@ -48,20 +48,20 @@ let
     in
     {
       privileged = flag "Approve privileged containers.";
-      hostNetwork = flag "Approve pods on the node's network namespace.";
+      hostNetwork = flag "Approve pods that share the node's network namespace.";
       hostPID = flag "Approve pods that share the node's process namespace.";
       hostIPC = flag "Approve pods that share the node's IPC namespace.";
       hostProcess = flag "Approve Windows HostProcess containers.";
-      runAsRoot = flag "Approve containers that may run as user 0.";
+      runAsRoot = flag "Approve containers that may run as root (UID 0).";
       allowPrivilegeEscalation = flag "Approve containers that set `allowPrivilegeEscalation = true`.";
       seccompProfile = flag "Approve the `Unconfined` seccomp profile.";
       appArmorProfile = flag "Approve the `Unconfined` AppArmor profile.";
       procMount = flag "Approve a `procMount` other than `Default`.";
       capabilities = list lib.types.str "Approve these Linux capabilities in `securityContext.capabilities.add`.";
       hostPorts = list lib.types.port "Approve these host ports.";
-      sysctls = list lib.types.str "Approve these sysctls outside the set `baseline` allows.";
-      seLinuxOptions = list lib.types.str "Approve these SELinux values: a type, `user:<user>`, or `role:<role>`.";
-      volumeTypes = list lib.types.str "Approve these volume types outside the set `restricted` allows.";
+      sysctls = list lib.types.str "Approve sysctls outside the Pod Security `baseline` safe list.";
+      seLinuxOptions = list lib.types.str "Approve SELinux options outside the `baseline` defaults: an SELinux type, `user:<user>`, or `role:<role>`.";
+      volumeTypes = list lib.types.str "Approve volume types outside the Pod Security `restricted` set (such as `\"nfs\"`).";
       hostPath =
         list
           (lib.types.either hostFolder (
@@ -69,28 +69,29 @@ let
               options = {
                 path = lib.mkOption {
                   type = hostFolder;
-                  description = "The folder on the node. The approval covers it and every path under it.";
+                  description = "Path on the node. Approves this path and every path under it.";
                 };
                 write = lib.mkOption {
                   type = lib.types.bool;
                   default = false;
-                  description = "Approve read-write mounts. A path alone approves read-only mounts.";
+                  description = "Allow read-write mounts. When `false`, only read-only mounts pass.";
                 };
               };
             }
           ))
-          "Approve hostPath volumes under these folders: a path for read-only mounts, or `{ path; write = true; }`.";
+          "Approve `hostPath` volumes at or under these node paths. Use a path string for read-only mounts, or `{ path = \"...\"; write = true; }` to allow read-write mounts.";
     }
     // lib.optionalAttrs (!created) {
-      clusterAdmin = flag "Approve a ClusterRoleBinding to `cluster-admin`, or a ClusterRole that grants every verb on every resource.";
+      clusterAdmin = flag "Approve a ClusterRoleBinding to `cluster-admin`, or a ClusterRole that grants every verb on every resource in every API group.";
       createdPods = lib.mkOption {
         type = lib.types.submodule { options = approveOptions true; };
         default = { };
         description = ''
-          Approve controls for pods the instance creates at runtime, such as
-          an operator's pods, which the package declares with
-          `scope.createdPods`. Kix cannot read these pods, so these
-          approvals are wider than the rest.
+          Approve settings for pods that this instance creates at runtime (such
+          as pods launched by an operator) and declares with
+          `scope.createdPods`. Because Kix cannot inspect runtime pod specs at
+          build time, it checks these approvals against the package's
+          `scope.createdPods` declaration rather than rendered manifests.
         '';
       };
     };
@@ -133,11 +134,13 @@ in
       ];
       default = "baseline";
       description = ''
-        The floor: the Pod Security Standards level a pod meets without an
-        approval. A pod that needs more fails the build until its instance
-        sets `approve` for each control. Every namespace Kix deploys a
-        package into is labelled with this level, or with the level its
-        instances' approvals need.
+        Minimum Pod Security Standards level enforced across the cluster
+        (`"baseline"` or `"restricted"`). Any pod that uses settings beyond
+        this level fails evaluation unless its instance approves each setting
+        in `instances.<namespace>.<name>.approve`. Namespaces where Kix
+        deploys packages default to this level (widened as needed by active
+        instances' approvals), except `kube-system`, `kube-public`,
+        `kube-node-lease`, and `networkPolicy.platformNamespaces`.
       '';
     };
 
@@ -203,8 +206,8 @@ in
                 description = ''
                   The package function. types.raw avoids recursive merge
                   processing that would break lib.fix in package evaluation.
-                  Leave it unset only in a block that sets `approve` for an
-                  instance Kix adds automatically.
+                  Omit `package` only when writing an `approve`-only block
+                  for an instance that Kix adds automatically.
                   Two modules declaring the same (ns, instance) is caught
                   by the submodule merge at the instance level.
                 '';
@@ -249,13 +252,14 @@ in
                   { hostPath = [ "/var/log" ]; hostNetwork = true; }
                 '';
                 description = ''
-                  The controls this instance's pods may use beyond the
-                  cluster's floor (`cluster.podSecurity`). Kix reads what each
-                  pod uses from its spec, and the build fails for a control
-                  the floor refuses and nothing here approves. It also fails
-                  for an approval that matches no such control, including
-                  one the floor already allows, such as `runAsRoot` at
-                  `baseline`.
+                  Privileged settings (and `clusterAdmin` RBAC) approved for
+                  this instance beyond `cluster.podSecurity`. Kix inspects each
+                  rendered pod spec and RBAC manifest directly. Evaluation
+                  fails if the instance uses a setting that
+                  `cluster.podSecurity` blocks without a matching entry here,
+                  or if an entry here is unused or already allowed by
+                  `cluster.podSecurity` (such as `runAsRoot` when
+                  `cluster.podSecurity` is `"baseline"`).
                 '';
               };
               partsOverlays = lib.mkOption {
@@ -420,12 +424,12 @@ in
               default = null;
               description = ''
                 Pod Security Standards level enforced on this namespace
-                (`pod-security.kubernetes.io/enforce`). Unset, the namespace
-                gets the most permissive level its active instances'
-                `approve` settings need, or the floor (`cluster.podSecurity`)
-                when they need nothing more, if Kix deploys a package into
-                it. A level set here that is stricter than an approval needs
-                is an eval error.
+                (`pod-security.kubernetes.io/enforce`). When `null`, any
+                namespace where Kix deploys packages uses the most permissive
+                level required by its active instances' `approve` entries, or
+                `cluster.podSecurity` if none require a wider level. Setting a
+                level stricter than an active instance's approvals fails
+                evaluation.
                 kube-system, kube-public, kube-node-lease,
                 `networkPolicy.platformNamespaces`, and namespaces where Kix
                 deploys no package carry no label.

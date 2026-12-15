@@ -420,9 +420,9 @@ in
         entriesFor false (map (m: m.need) (builtins.filter (m: m.object != "created pods") missing))
         ++ entriesFor true (map (m: m.need) (builtins.filter (m: m.object == "created pods") missing));
     in
-    "${instance} (${package}) needs approval for ${toString count} control${
+    "${instance} (${package}) needs cluster approval for ${toString count} setting${
       lib.optionalString (count != 1) "s"
-    }:"
+    }, so Kix stopped evaluation:"
     + lib.concatMapStrings objectBlock (lib.unique (map (m: m.object) missing))
     + "\nSet:  instances.${
       builtins.replaceStrings [ "/" ] [ "." ] instance

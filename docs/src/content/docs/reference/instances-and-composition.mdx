@@ -35,7 +35,7 @@ Each entry under `instances.<namespace>.<name>` places a managed package instanc
 | Field | Type | Default | Merge behavior across modules | Purpose |
 | --- | --- | --- | --- | --- |
 | `package` | raw function or attrset | required (except in an `approve`-only block) | single definition (conflict on duplicate) | Package function, evaluated package attribute set, or `kix.mkImport` marker. |
-| [`approve`](#approve) | submodule | `{ }` | NixOS module merge | Pod Security controls this instance's pods may use beyond `cluster.podSecurity`. |
+| [`approve`](#approve) | submodule | `{ }` | NixOS module merge | Privileged pod settings and `clusterAdmin` RBAC approved for this instance beyond `cluster.podSecurity`. |
 | [`config`](#config) | `deferredModule` | `{ }` | NixOS module merge (`lib.mkDefault`, `lib.mkForce`) | Values evaluated against the package's `options`. |
 | [`deps`](#deps) | `attrsOf anything` | `{ }` | collision on same key is an error | Explicit dependency bindings (`ref.<ns>.<inst>`, list of `ref`s, or direct values) keyed by build argument name. |
 | [`aliases`](#aliases) | `nullOr (listOf str)` | `null` | list merge | Dependency-resolution names for this instance. A list replaces `meta.defaultAliases`. |
@@ -328,7 +328,7 @@ When activated, the instance is stamped with `kix.run/optional-activated: "true"
 
 ## approve
 
-`instances.<namespace>.<name>.approve` lists the controls this instance's pods may use beyond the cluster's floor ([`cluster.podSecurity`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals)). Kix reads what each pod uses from its rendered spec. The build fails with `[K5880]` when a pod uses a control the floor refuses and `approve` does not cover it, and when `approve` holds an entry that no pod of the instance uses or that the floor already allows. The error prints a `Set:` line with the full value to use.
+`instances.<namespace>.<name>.approve` approves privileged pod settings and `cluster-admin` RBAC for this instance beyond [`cluster.podSecurity`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals). Kix inspects rendered pod specs and RBAC resources directly. Evaluation fails with `[K5880]` if the instance uses a setting that `cluster.podSecurity` blocks without a matching `approve` entry, or if `approve` contains an unused entry or one that `cluster.podSecurity` already allows. When an approval is missing, the error prints a `Set:` line with the full `approve` value to add.
 
 ```nix
 instances.logging.vector = {
@@ -337,28 +337,26 @@ instances.logging.vector = {
 };
 ```
 
-The keys are Pod Security Standards field names:
-
 | Key | Type | Approves |
 | --- | --- | --- |
-| `privileged` | `bool` | Privileged containers. |
+| `privileged` | `bool` | Privileged containers (`securityContext.privileged = true`). |
 | `hostNetwork`, `hostPID`, `hostIPC` | `bool` | Pods that share the node's network, process, or IPC namespace. |
 | `hostProcess` | `bool` | Windows HostProcess containers. |
-| `runAsRoot` | `bool` | Containers that may run as user 0. |
+| `runAsRoot` | `bool` | Containers that may run as root (UID 0). |
 | `allowPrivilegeEscalation` | `bool` | Containers that set `allowPrivilegeEscalation = true`. |
 | `seccompProfile` | `bool` | The `Unconfined` seccomp profile. |
 | `appArmorProfile` | `bool` | The `Unconfined` AppArmor profile. |
 | `procMount` | `bool` | A `procMount` other than `Default`. |
-| `clusterAdmin` | `bool` | A ClusterRoleBinding to `cluster-admin`, or a ClusterRole that grants every verb on every resource. |
-| `capabilities` | `listOf str` | These Linux capabilities in `securityContext.capabilities.add`. |
-| `hostPorts` | `listOf port` | These host ports. |
-| `sysctls` | `listOf str` | These sysctls outside the set `baseline` allows. |
-| `seLinuxOptions` | `listOf str` | These SELinux values: a type, `user:<user>`, or `role:<role>`. |
-| `volumeTypes` | `listOf str` | These volume types outside the set `restricted` allows. |
-| `hostPath` | `listOf (str or { path; write; })` | hostPath volumes under these folders. A plain path approves read-only mounts. `{ path = "..."; write = true; }` also approves read-write mounts. A path covers every path under it by whole path segments, so `/var/log` covers `/var/log/pods` but not `/var/logs`. Each path is absolute and contains no `..`. |
-| `createdPods` | submodule | The same keys except `clusterAdmin`, for pods the instance creates at runtime, such as an operator's pods, which the package declares with [`scope.createdPods`](/docs/reference/package-anatomy/#pod-security-needs). Kix cannot read these pods. |
+| `clusterAdmin` | `bool` | A `ClusterRoleBinding` to `cluster-admin`, or a `ClusterRole` granting `*` on `apiGroups`, `resources`, and `verbs`. |
+| `capabilities` | `listOf str` | Listed Linux capabilities in `securityContext.capabilities.add`. |
+| `hostPorts` | `listOf port` | Listed host ports (`ports[*].hostPort`). |
+| `sysctls` | `listOf str` | Listed sysctls outside the Pod Security `baseline` safe list. |
+| `seLinuxOptions` | `listOf str` | Listed SELinux options outside the `baseline` defaults: an SELinux type, `user:<user>`, or `role:<role>`. |
+| `volumeTypes` | `listOf str` | Listed volume types outside the Pod Security `restricted` set (such as `"nfs"`). |
+| `hostPath` | `listOf (str or { path; write; })` | `hostPath` volumes at or under the listed node paths. A plain path string allows read-only mounts; `{ path = "..."; write = true; }` also allows read-write mounts. Prefix matching uses whole path segments, so `"/var/log"` covers `"/var/log/pods"` and not `"/var/logs"`. Paths must be absolute and contain no `..` segments. |
+| `createdPods` | submodule | Any of the keys above except `clusterAdmin`, for pods that the instance creates at runtime (such as pods launched by an operator) and declares with [`scope.createdPods`](/docs/reference/package-anatomy/#pod-security-needs). |
 
-Kix does not check the approvals of an inactive `optional` instance. To approve controls for an instance that Kix adds automatically from `availablePackages`, leave out `package` and set only `approve`:
+Kix skips approval checks on inactive `optional` instances. To approve settings for an instance that Kix adds automatically from `availablePackages`, omit `package` and set only `approve`:
 
 ```nix
 instances.monitoring.node-exporter.approve = {

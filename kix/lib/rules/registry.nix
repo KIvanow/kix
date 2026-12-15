@@ -108,7 +108,7 @@ let
       "A workload meets its namespace's enforced Pod Security Standard"
     )
     (entry "guard" "error" "podSecurity.approve"
-      "The cluster approves every control an instance's pods use beyond the floor, and every approval is used"
+      "Every privileged pod setting or cluster-admin binding beyond cluster.podSecurity is approved on the instance, with no unused approvals"
     )
   ];
 in
@@ -162,17 +162,18 @@ rec {
     let
       byApproval =
         name: control:
-        "`${name}` was removed [K5880]. The build now fails for ${control} unless the cluster sets `instances.<namespace>.<name>.approve`, and the check `podSecurity.approve` reports it.";
+        "`${name}` was removed [K5880]; remove it from your scorecard settings. The `podSecurity.approve` check now blocks ${control} unless approved in `instances.<namespace>.<name>.approve`.";
     in
     {
-      "security.noPrivileged" = byApproval "security.noPrivileged" "a privileged container";
+      "security.noPrivileged" = byApproval "security.noPrivileged" "privileged containers";
       "security.noHostNetwork" =
-        byApproval "security.noHostNetwork" "a pod on the node's network, PID, or IPC namespace";
-      "security.noClusterAdmin" = byApproval "security.noClusterAdmin" "a binding to cluster-admin";
+        byApproval "security.noHostNetwork" "pods that share the node's network, PID, or IPC namespace";
+      "security.noClusterAdmin" =
+        byApproval "security.noClusterAdmin" "`cluster-admin` bindings and all-wildcard ClusterRoles";
       "architecture.noUnsafeGrants" =
-        "`architecture.noUnsafeGrants` was removed [K5880] with `meta.unsafe`. A cluster approves what an instance's pods use in `instances.<namespace>.<name>.approve`.";
+        "`architecture.noUnsafeGrants` was removed [K5880] along with `meta.unsafe`; remove it from your scorecard settings. Clusters now approve privileged settings directly in `instances.<namespace>.<name>.approve`.";
       "architecture.unsafeGrants" =
-        "`architecture.unsafeGrants` was removed [K5880] with `meta.unsafe`. A cluster approves what an instance's pods use in `instances.<namespace>.<name>.approve`.";
+        "`architecture.unsafeGrants` was removed [K5880] along with `meta.unsafe`; remove it from your scorecard settings. Clusters now approve privileged settings directly in `instances.<namespace>.<name>.approve`.";
     };
 
   # Return the names that replaced `name`, or [ ] for a name that was never

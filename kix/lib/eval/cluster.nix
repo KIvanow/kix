@@ -147,16 +147,16 @@ in
         if !((autoResult.autoInstances.${b.ns} or { }) ? ${b.instName}) then
           fail {
             instance = "${b.ns}/${b.instName}";
-            message = "instances.${b.ns}.${b.instName} sets no `package`, and Kix adds no instance named ${b.instName} to namespace ${b.ns} automatically.";
-            fix = "Set `instances.${b.ns}.${b.instName}.package`, or move the block to the namespace and name of the instance Kix adds.";
+            message = "`instances.${b.ns}.${b.instName}.package` is not set, and Kix did not automatically add an instance named '${b.instName}' in namespace '${b.ns}', so Kix stopped evaluation.";
+            fix = "Set `instances.${b.ns}.${b.instName}.package`. If you meant to approve settings for an automatically added instance, match its namespace and instance name, or remove this block.";
           }
         else if b.extra != { } then
           fail {
             instance = "${b.ns}/${b.instName}";
-            message = "instances.${b.ns}.${b.instName} sets no `package` and sets ${
+            message = "`instances.${b.ns}.${b.instName}` omits `package` while setting ${
               lib.concatMapStringsSep ", " (k: "`${k}`") (builtins.attrNames b.extra)
-            }. A block without `package` sets only `approve`.";
-            fix = "Set `instances.${b.ns}.${b.instName}.package` to configure the instance yourself, or keep only `approve` in the block.";
+            }, so Kix stopped evaluation. An instance block without `package` can set only `approve` (for an instance Kix adds automatically).";
+            fix = "Set `instances.${b.ns}.${b.instName}.package` to declare and configure this instance explicitly, or remove everything except `approve`.";
           }
         else
           lib.recursiveUpdate acc { ${b.ns}.${b.instName}.approve = b.approve; }
@@ -307,8 +307,8 @@ in
           fail {
             instance = "${nsName}/${mostPermissive.instName}";
             clusterOption = "namespaces.${nsName}.podSecurity";
-            message = "instances.${nsName}.${mostPermissive.instName}.approve needs Pod Security level \"${mostPermissive.level}\", which is more permissive than namespaces.${nsName}.podSecurity = \"${declared}\". Kubernetes would refuse its pods in namespace '${nsName}'.";
-            fix = "Set `namespaces.${nsName}.podSecurity = \"${mostPermissive.level}\";` in your cluster definition, or move '${mostPermissive.instName}' to another namespace.";
+            message = "`instances.${nsName}.${mostPermissive.instName}.approve` requires Pod Security level \"${mostPermissive.level}\", which is more permissive than `namespaces.${nsName}.podSecurity = \"${declared}\"`. Kubernetes would reject its pods in namespace '${nsName}', so Kix stopped evaluation.";
+            fix = "Remove `namespaces.${nsName}.podSecurity` (or set it to `\"${mostPermissive.level}\"`), or move '${mostPermissive.instName}' to a namespace that allows `\"${mostPermissive.level}\"`.";
           }
         else if declared != null then
           declared
@@ -1252,7 +1252,7 @@ in
             else if (cfg.namespaces.${ns}.podSecurity or null) != null then
               "set by namespaces.${ns}.podSecurity"
             else
-              "the cluster's floor, cluster.podSecurity";
+              "set by cluster.podSecurity";
           ofInstance =
             inst:
             let
@@ -1299,7 +1299,7 @@ in
                 rule = "podSecurity.approve";
                 instance = owner;
                 message =
-                  "[K5880] instances.${nsName}.${instName}.approve approves what no pod of the instance uses:"
+                  "[K5880] `instances.${nsName}.${instName}.approve` includes settings that this instance does not use or that do not need approval, so Kix stopped evaluation:"
                   + lib.concatMapStrings (
                     e:
                     "\n  ${lib.optionalString e.created "createdPods."}${e.control}${
@@ -1309,9 +1309,9 @@ in
                         " ${e.value.path}${lib.optionalString e.value.write " (write)"}"
                       else
                         " ${toString e.value}"
-                    }${lib.optionalString e.allowed " (the floor, \"${podSecurityFloor}\", allows it)"}"
+                    }${lib.optionalString e.allowed " (already allowed by cluster.podSecurity = \"${podSecurityFloor}\")"}"
                   ) result.unused
-                  + "\nRemove these entries. An approval matches a need the floor refuses.";
+                  + "\nRemove these entries from `approve`.";
               };
               levelAssertions = builtins.concatMap (
                 r:

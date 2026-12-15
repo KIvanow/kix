@@ -888,9 +888,9 @@ in
       # virt-operator creates virt-handler on every node, so Kix never
       # renders its pods.
       handlerPods = scope.createdPods {
-        privileged = "virt-handler configures each node's devices, network, and storage for the virtual machines it runs";
-        hostPID = "virt-handler reaches the processes of the virtual machines on its node";
-        runAsRoot = "virt-handler runs as root on the node";
+        privileged = "virt-handler configures devices, networking, and storage on each node for the virtual machines it runs.";
+        hostPID = "virt-handler shares the node PID namespace to reach the processes of virtual machines on its node.";
+        runAsRoot = "virt-handler runs as root on the node.";
       };
 
       root = {

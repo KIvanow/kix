@@ -290,7 +290,9 @@ scorecard.exceptions = [
     reason = "The kubelet writes pod logs as root with mode 0640.";
   }
 ];
-``` When multiple `accept = true` entries with equally specific targets match one finding, the first entry in `scorecard.exceptions` supplies `reason`.
+```
+
+When multiple `accept = true` entries with equally specific targets match one finding, the first entry in `scorecard.exceptions` supplies `reason`.
 
 If an `accept = true` entry in `scorecard.exceptions` matches no reported finding, Kix reports `scorecard.unusedAcceptance` at cluster scope and identifies the entry by its 1-based list index. An entry counts as used whenever a reported finding matches its rule and targets, even if a narrower exception takes precedence on that finding.
 
@@ -376,7 +378,7 @@ Accepted findings record the `severity` they would have without the acceptance (
 | Unknown name or unmatched pattern in `scorecard.levels` or `scorecard.exceptions` | `[K7580]` suggesting the new name of a renamed rule or the closest match |
 | Rule split into multiple rules in `scorecard.levels` or `scorecard.exceptions` | `[K1272]` listing the replacement rules |
 | `validation.*` or `podSecurity.*` check name | Rejects the entry because guard checks cannot be modified |
-| Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K5880]` saying the rule was removed and that `instances.<namespace>.<name>.approve` covers it now |
+| Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K7580]` noting that the rule was removed (`[K5880]`) and replaced by `instances.<namespace>.<name>.approve` |
 | Missing or blank `reason` when setting `"off"`, lowering a level, or setting `accept = true` | Prints the setting with `reason = "..."` |
 | `level = "off"` in `scorecard.exceptions` | Prints the entry rewritten with `accept = true` |
 | `*` wildcard in a `scorecard.levels` key, or in `instance`, `object`, or `container` | Lists the fields that accept `*` wildcards |
@@ -434,7 +436,7 @@ Defined in `kix.rules.security` (`kix/lib/rules/security.nix`). Unless noted oth
 | `security.hasNetworkPolicy` | `namespace` | `warning` | Every namespace containing a `Deployment`, `StatefulSet`, or `DaemonSet` also contains at least one `NetworkPolicy` or enforcer policy kind (`out.netpol.policyKinds`). |
 | `security.noWidenedNetworkPolicy` | `cluster` | `warning` | Checks `NetworkPolicy` objects annotated with `kix.run/network-policy-widened`, which Kix sets when a standard `NetworkPolicy` allows broader traffic than intended (for example, CIDR rules matching in-cluster IPs or brief outbound traffic during pod startup on EKS). Reports one summary per reason code with the affected policy count: a warning when setting a `cluster.network` option narrows the rule, or `info` for a platform limit that no setting changes. Also records an `info` finding per affected policy. Run `kix check -v` to list `info` findings. Raising this rule to `error` in `scorecard.levels` fails the build only on reasons a `cluster.network` setting can fix. See [Standard NetworkPolicy](/docs/reference/cluster-configuration/#standard-networkpolicy). |
 
-Privileged containers, the node's network, PID, and IPC namespaces, and bindings to `cluster-admin` are not scorecard rules. The check `podSecurity.approve` fails the build for them unless the cluster approves them (see [Pod security floor and approvals](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals)). `security.nonRoot` stays a scorecard rule. A cluster accepts it for an instance with a `scorecard.exceptions` entry (see [Cluster settings on accepted findings](#cluster-settings-on-accepted-findings)).
+The `podSecurity.approve` guard check enforces approvals for privileged containers, host network/PID/IPC namespaces, `hostPath` mounts, added capabilities, and `cluster-admin` bindings (see [Pod security floor and approvals](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals)). `security.nonRoot` is a scorecard rule; clusters can accept it for an instance with `accept = true` in `scorecard.exceptions` (see [Cluster settings on accepted findings](#cluster-settings-on-accepted-findings)).
 
 ## Built-in reliability rules
 
@@ -492,7 +494,7 @@ Every built-in finding Kix reports has a `<group>.<name>` identifier, listed in 
 | `package.<package>.*` | [Warnings declared by packages](#package-warnings) | `policy` |
 | `scorecard.unusedAcceptance` | [`accept` entries that match no finding](#unused-acceptances) | `policy` |
 | `validation.*` | Cross-resource [validation checks](/docs/reference/validation-checks/) | `guard` |
-| `podSecurity.approve` | Pods that use a control the floor (`cluster.podSecurity`) refuses and their instance's `approve` does not cover, and approvals no pod uses | `guard` |
+| `podSecurity.approve` | Unapproved privileged pod settings (beyond `cluster.podSecurity`) or `cluster-admin` bindings, and unused `approve` entries | `guard` |
 | `podSecurity.level` | Workloads that violate their namespace's Pod Security Standard | `guard` |
 
 Kix prints the finding name before each warning or failed check message. For example:

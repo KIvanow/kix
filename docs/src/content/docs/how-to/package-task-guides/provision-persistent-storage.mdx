@@ -18,9 +18,10 @@ graph and lets Kix treat it as stateful during change planning.
 Kix requires this pattern. Storage size, StorageClass, and lifecycle belong to
 the cluster operator, so evaluation rejects application packages that create
 their own PersistentVolumeClaims and directs them to use a `storage`
-dependency. Only a package whose root object is the claim, such as the
-`persistent-volume-claim` package, may build one. A claim anywhere else,
-including one from a Helm chart with persistence enabled, fails with
+dependency. Only a dedicated claim package (whose `root` resource is the
+`PersistentVolumeClaim`, such as `packages.persistent-volume-claim`) can build
+one. Building a claim inside another package, or rendering one from a Helm chart
+with persistence enabled, fails evaluation with
 `[K5880] PersistentVolumeClaim '<name>' is built directly by this package`.
 
 This guide assumes your target cluster flavor provides a default StorageClass

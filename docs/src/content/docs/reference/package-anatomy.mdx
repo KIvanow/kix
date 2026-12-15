@@ -349,17 +349,17 @@ conflictsWith = [
 
 ### Pod security needs
 
-A package does not declare a Pod Security level or grant itself exceptions. Kix reads what each pod uses from its rendered spec, and the cluster approves each control beyond its floor in [`instances.<namespace>.<name>.approve`](/docs/reference/instances-and-composition/#approve). A package that sets `meta.podSecurity` or `meta.unsafe` fails with `[K5880]`.
+Packages do not declare a Pod Security level or grant themselves exceptions (setting `meta.podSecurity` or `meta.unsafe` fails evaluation with `[K5880]`). Instead, Kix inspects rendered pod specs and RBAC resources directly, and the cluster approves any setting beyond [`cluster.podSecurity`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals) (plus `clusterAdmin`) in [`instances.<namespace>.<name>.approve`](/docs/reference/instances-and-composition/#approve).
 
-A package explains why its pods use a control, and the approval error shows these reasons to the person who writes the cluster definition:
+Packages document why a resource requires privileged settings so Kix can display those reasons in the approval error:
 
-- `needs = { <control> = "reason"; }` on a workload builder (see [`needs`](/docs/reference/resources-and-out/#needs)), or `needs.clusterAdmin = "reason"` on a `ClusterRole` or `ClusterRoleBinding` built with `scope.mkClusterResource`;
-- `needs."<Kind>/<name>"` on `scope.helm.importChart` or `kix.helmChart` for chart workloads (see [Helm and imports](/docs/reference/helm-and-imports/#needs));
-- [`scope.createdPods`](/docs/reference/resources-and-out/#scopecreatedpods) for pods an operator creates at runtime, which Kix cannot read. The cluster approves these in `approve.createdPods`.
+- `needs = { <setting> = "<reason>"; }` on a workload builder (see [`needs`](/docs/reference/resources-and-out/#needs)), or `needs.clusterAdmin = "<reason>"` on a `ClusterRole` or `ClusterRoleBinding` built with `scope.mkClusterResource`;
+- `needs."<Kind>/<name>"` on `scope.helm.importChart` or `kix.helmChart` for Helm chart workloads (see [Helm and imports](/docs/reference/helm-and-imports/#needs));
+- [`scope.createdPods`](/docs/reference/resources-and-out/#scopecreatedpods) for pods that an operator creates at runtime and that Kix cannot inspect at build time (approved in `approve.createdPods`).
 
-Reasons are optional. A control without one shows `(no reason given)` in the error.
+`needs` reasons are optional; omitting one displays `(no reason given)` in the approval error.
 
-A package builds a `PersistentVolumeClaim` only as its root object, as the `persistent-volume-claim` package does. Any other package takes a `storage` dependency. A claim anywhere else fails with `[K5880] PersistentVolumeClaim '<name>' is built directly by this package`.
+Only a dedicated claim package (whose `root` resource is the `PersistentVolumeClaim`, such as `packages.persistent-volume-claim`) can build a `PersistentVolumeClaim`. Application packages take a `storage` dependency instead; building a claim anywhere else fails evaluation with `[K5880] PersistentVolumeClaim '<name>' is built directly by this package`.
 
 ### `meta.network`
 

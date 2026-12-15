@@ -280,6 +280,42 @@ in
     )
     || throw "restricted hardening: ${builtins.toJSON (messages found)}";
 
+  # Another instance's approval widens the namespace, but not the level an
+  # instance's own pods are checked at. Under the restricted floor, an
+  # unhardened pod beside an instance that approves root still fails.
+  approvals-own-level-holds-in-a-widened-namespace =
+    let
+      rootPod = podPackage {
+        spec.containers = [ (container // { securityContext.runAsUser = 0; }) ];
+      };
+      cluster = evalCaught.buildCluster {
+        name = "test";
+        modules = [
+          {
+            cluster.podSecurity = "restricted";
+            instances.web = {
+              root = {
+                package = rootPod;
+                approve.runAsRoot = true;
+              };
+              app.package = podPackage { spec = { }; };
+            };
+          }
+        ];
+      };
+      found = builtins.filter (
+        a: (a.rule or "") == "podSecurity.level" && (a.instance or null) == "web/app"
+      ) cluster.diagnostics.failedAssertions;
+    in
+    (
+      builtins.length found == 1
+      && says [
+        "breaks Pod Security level \"restricted\""
+        "widened only by instances.web.app.approve"
+      ] found
+    )
+    || throw "own level: ${builtins.toJSON (messages found)}";
+
   # A binding to cluster-admin needs approval at every floor, and its reason
   # comes from `needs.clusterAdmin` on the builder. It does not widen the
   # namespace.
@@ -305,6 +341,26 @@ in
         };
       };
       refused = failed { } admin;
+      # A reason on a binding that grants less is refused.
+      viewer = podPackage {
+        spec = { };
+        extraParts = scope: {
+          binding = scope.mkClusterResource {
+            apiVersion = "rbac.authorization.k8s.io/v1";
+            kind = "ClusterRoleBinding";
+            name = "agent-view";
+            needs.clusterAdmin = "reads every namespace";
+            extra = {
+              roleRef = {
+                apiGroup = "rbac.authorization.k8s.io";
+                kind = "ClusterRole";
+                name = "view";
+              };
+              subjects = [ ];
+            };
+          };
+        };
+      };
     in
     (
       says [
@@ -312,6 +368,10 @@ in
         "Set:  instances.web.app.approve = { clusterAdmin = true; };"
       ] refused
       && failed { clusterAdmin = true; } admin == [ ]
+      && evalFails (mkCluster [
+        baseInstances
+        { instances.web.app.package = viewer; }
+      ])
       &&
         labelOf "web" [
           {
@@ -432,6 +492,12 @@ in
           config.x = 1;
         };
       })
+      && !builds (clusterWith {
+        instances.web.op = {
+          approve.hostNetwork = true;
+          platformIntents.x = { };
+        };
+      })
     )
-    || throw "an approve-only block for the automatic instance failed, or a wrong block was accepted";
+    || throw "an approve-only block for the automatic instance failed, or a wrong block was accepted. A new instance option needs its default in approveOnlyDefaults (eval/cluster.nix).";
 }

@@ -8,6 +8,7 @@ let
   availabilityLib = import ../core/availability.nix { inherit lib; };
   workloadKinds = import ../core/workload-kinds.nix { inherit lib; };
   podSecurity = import ../eval/pod-security.nix { inherit lib; };
+  approvals = import ../eval/approvals.nix { inherit lib; };
   cloudIdentityLib = import ../vocab/cloud-identity.nix { inherit lib; };
   scorecard = import ../scorecard.nix { inherit lib; };
   inherit (k8s) clusterScoped;
@@ -330,6 +331,20 @@ in
             fix = "Remove the unused `needs` entries, or guard them with `lib.optionalAttrs` under the same option condition that enables the pod setting.";
           };
 
+      # Refuse `needs.clusterAdmin` on a ClusterRole or ClusterRoleBinding
+      # that grants less than cluster-admin, so a stale reason cannot reach
+      # the approval error.
+      checkClusterAdminUsed =
+        builder: args: manifest:
+        if builtins.any (n: n.control == "clusterAdmin") (approvals.needsOf manifest) then
+          null
+        else
+          fail {
+            instance = builtBy;
+            message = "${builder} for ${args.kind or "?"} '${args.name or "?"}' sets `needs.clusterAdmin`, but it neither binds `cluster-admin` nor grants every verb on every resource. Kix rejected this resource.";
+            fix = "Remove `needs.clusterAdmin`.";
+          };
+
       # Seal `args` for `builder`, the builder the package called, such as
       # `scope.mkDeployment`.
       sealResource = builder: sealResourceWith { inherit builder; };
@@ -508,10 +523,16 @@ in
               builtins.seq
                 (builtins.deepSeq [ accepted needs ] (validators.checkResourceName { id = "K5984"; } args))
                 (
-                  k8s.mkResourceFor {
-                    inherit builder;
-                    instance = builtBy;
-                  } resourceArgs
+                  let
+                    res = k8s.mkResourceFor {
+                      inherit builder;
+                      instance = builtBy;
+                    } resourceArgs;
+                  in
+                  res
+                  // lib.optionalAttrs (needs != { }) {
+                    outPath = builtins.seq (checkClusterAdminUsed builder args res.rawManifest) res.outPath;
+                  }
                 )
             )
           )

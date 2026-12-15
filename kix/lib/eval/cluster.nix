@@ -108,7 +108,7 @@ in
             inherit ns instName;
             inherit (inst) approve;
             extra =
-              lib.filterAttrs (k: v: v != (approveOnlyDefaults.${k} or v)) (
+              lib.filterAttrs (k: v: !(approveOnlyDefaults ? ${k}) || v != approveOnlyDefaults.${k}) (
                 removeAttrs inst [
                   "package"
                   "approve"
@@ -124,8 +124,13 @@ in
       # arrives wrapped in `imports`.
       configIsEmpty =
         c: builtins.all (i: builtins.all (m: m == { }) (i.imports or [ i ])) (c.imports or [ c ]);
-      # The values an instance block holds when it sets only `approve`.
+      # The values an instance block holds when it sets only `approve`. A
+      # key missing here counts as set, so a new instance option, including
+      # one a plugin adds, must be listed with its default. The test
+      # `approvals-approve-only-block` fails when one is missing.
       approveOnlyDefaults = {
+        availability = null;
+        platformIntents = { };
         aliases = null;
         deps = { };
         partsOverlays = [ ];
@@ -1251,6 +1256,10 @@ in
               consumerSide.podSecuritySourceOf ns
             else if (cfg.namespaces.${ns}.podSecurity or null) != null then
               "set by namespaces.${ns}.podSecurity"
+            else if approvedLevels ns != [ ] then
+              "widened from cluster.podSecurity by the approvals of ${
+                lib.concatMapStringsSep ", " (n: "${ns}/${n.instName}") (approvedLevels ns)
+              }"
             else
               "set by cluster.podSecurity";
           ofInstance =
@@ -1313,13 +1322,22 @@ in
                   ) result.unused
                   + "\nRemove these entries from `approve`.";
               };
+              # The level the instance's own approvals allow for the pods it
+              # renders. It catches what the floor refuses beyond needs, such
+              # as unset hardening fields at `restricted`, wherever the pods
+              # run, even when another instance widened their namespace.
+              ownLevel = approvals.levelFor podSecurityFloor (
+                approvals.approvalNeeds (removeAttrs approve [ "createdPods" ])
+              );
               levelAssertions = builtins.concatMap (
                 r:
                 let
                   m = r.rawManifest;
                   ns = plain (m.metadata.namespace or nsName);
-                  level = levelOf ns;
-                  found = if level == null then [ ] else podSecurity.violations level m;
+                  nsLevel = levelOf ns;
+                  byNamespace = nsLevel != null && approvals.rank nsLevel >= approvals.rank ownLevel;
+                  level = if byNamespace then nsLevel else ownLevel;
+                  found = podSecurity.violations level m;
                 in
                 lib.optional (found != [ ]) {
                   assertion = false;
@@ -1327,7 +1345,13 @@ in
                   instance = owner;
                   message =
                     "${plain m.kind} ${plain m.metadata.name} breaks Pod Security level \"${level}\", "
-                    + "which namespace ${ns} enforces (${sourceOf ns}). Kubernetes would refuse its pods. Change:"
+                    + (
+                      if byNamespace then
+                        "which namespace ${ns} enforces (${sourceOf ns}). Kubernetes would refuse its pods."
+                      else
+                        "the most this instance's pods may use: cluster.podSecurity, widened only by instances.${nsName}.${instName}.approve."
+                    )
+                    + " Change:"
                     + lib.concatMapStrings (v: "\n      ${v.where}: ${v.problem}") found;
                 }
               ) (builtins.filter (r: r ? rawManifest) (collectResources inst));

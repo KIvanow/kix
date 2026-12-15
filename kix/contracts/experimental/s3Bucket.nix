@@ -9,6 +9,7 @@
 {
   mkContract,
   credentialsField,
+  endpoints,
   ...
 }:
 let
@@ -17,8 +18,11 @@ let
   fields = {
     url = {
       required = true;
-      shape = "an http:// or https:// S3 endpoint URL with no path (http://host[:port] or https://host[:port])";
-      test = v: builtins.isString v && builtins.match "https?://[^/]+" v != null;
+      shape = "an S3 endpoint base URL of the form http://host[:port] or https://host[:port], with a numeric port and no path, query, or fragment";
+      # Consumers read the host and port with the same parser.
+      test =
+        v:
+        builtins.isString v && builtins.match "https?://[^/?#]+" v != null && endpoints.parseUrl v != null;
     };
     bucket = {
       required = true;

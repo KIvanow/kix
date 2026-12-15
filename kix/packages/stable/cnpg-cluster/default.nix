@@ -155,33 +155,6 @@ let
     "secretAccessKey"
   ];
 
-  matchUrl = builtins.match "(https?)://(\\[[^]]*]|[^]/:?#[]*)(:([0-9]+))?([/?#].*)?";
-
-  urlHostInCluster =
-    clusterDomain: url:
-    let
-      m = matchUrl url;
-      host = lib.toLower (lib.removeSuffix "." (builtins.elemAt m 1));
-    in
-    m != null && (lib.hasSuffix ".svc" host || lib.hasSuffix ".svc.${lib.toLower clusterDomain}" host);
-
-  urlPort =
-    url:
-    let
-      m = matchUrl url;
-    in
-    if m == null then
-      scope.fail {
-        option = "backup.extraSpec.configuration.endpointURL";
-        message = "backup.extraSpec.configuration.endpointURL \"${url}\" is not an http or https URL, so the package cannot tell which port the store listens on.";
-        fix = "Write it as https://<host>[:<port>].";
-      }
-    else if builtins.elemAt m 3 != null then
-      lib.toInt (builtins.elemAt m 3)
-    else if builtins.elemAt m 0 == "https" then
-      443
-    else
-      80;
 in
 {
   meta = {
@@ -560,15 +533,27 @@ in
           else if objectStoreSpec.configuration ? endpointURL then
             let
               url = objectStoreSpec.configuration.endpointURL;
+              parsed = kix.endpoints.parseUrl url;
             in
-            if urlHostInCluster clusterConfig.clusterDomain url then
+            if parsed == null then
               scope.fail {
                 option = "backup.extraSpec.configuration.endpointURL";
-                message = "backup.extraSpec.configuration.endpointURL \"${url}\" names a Service in the cluster, and the instance pods get network policy only to stores outside it.";
-                fix = "Wire the store with deps.endpointService = ref.<namespace>.<instance> and remove endpointURL; set backup.endpointScheme = \"https\" if it serves TLS.";
+                message = "backup.extraSpec.configuration.endpointURL \"${url}\" is not an http or https URL, so the package cannot tell which port the store listens on.";
+                fix = "Write it as https://<host>[:<port>].";
               }
+            else if kix.endpoints.isClusterHost clusterConfig.clusterDomain parsed.host then
+              # Without egress enforcement the pods reach the store anyway.
+              if !kix.endpoints.egressEnforced scope then
+                null
+              else
+                scope.fail {
+                  id = "K0607";
+                  option = "backup.extraSpec.configuration.endpointURL";
+                  message = "backup.extraSpec.configuration.endpointURL is \"${url}\", a host inside the cluster. This cluster blocks outgoing traffic that no network policy allows, and the backup policy only opens stores outside the cluster.";
+                  fix = "Remove backup.extraSpec.configuration.endpointURL and connect the store with deps.endpointService = ref.<namespace>.<instance>. Set backup.endpointScheme = \"https\" if the store uses TLS.";
+                }
             else
-              urlPort url
+              parsed.port
           else
             443;
 

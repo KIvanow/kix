@@ -1544,8 +1544,8 @@ in
   # backup.endpointScheme, which the instance pods get egress to, and
   # backup.extraSpec may not set another endpoint. A store outside the
   # cluster opens no in-cluster path. Without endpointService, an
-  # endpointURL naming a Service in the cluster, with or without the cluster
-  # domain, is refused, and so is endpointScheme.
+  # endpointURL naming a host inside the cluster is refused where egress is
+  # enforced and accepted where it is not, and endpointScheme is refused.
   cnpg-cluster-backup-endpoint-service =
     let
       # An S3 store whose root is its Service, listening on TCP 7070.
@@ -1609,15 +1609,18 @@ in
             })
           )
         )).spec.configuration.endpointURL;
-      # The store's address as a literal endpointURL, without endpointService.
-      literal =
-        url:
+      # The store's address as a literal endpointURL, without endpointService,
+      # on a cluster that enforces egress unless `enforced` is false.
+      literalOn =
+        enforced: url:
         backups {
           backup = {
             destinationPath = "s3://backups/pg";
             extraSpec.configuration.endpointURL = url;
           };
+          modules = lib.optional enforced netpolOn;
         };
+      literal = literalOn true;
       policies = ofKind "CiliumNetworkPolicy" all;
       toStore = builtins.filter (
         p:
@@ -1639,7 +1642,11 @@ in
       && evalFails (literal storeUrl)
       && evalFails (literal "http://s3.data.svc:7070")
       && evalFails (literal "http://S3.data.svc.:7070/bucket")
+      && evalFails (literal "http://minio:9000")
       && !evalFails (literal "http://s3.data.example.com:7070")
+      # Without egress enforcement the pods reach the store anyway (K0607).
+      && !evalFails (literalOn false "http://s3.data.svc:7070")
+      && !evalFails (literalOn false "http://minio:9000")
       && evalFails (backups {
         backup = {
           destinationPath = "s3://backups/pg";

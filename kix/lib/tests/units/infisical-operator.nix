@@ -21,7 +21,10 @@
 
 let
   operatorPackage = import ../../../packages/experimental/infisical-operator;
-  egress = import ../../../packages/experimental/infisical-operator/egress.nix { inherit lib; };
+  egress = import ../../../packages/experimental/infisical-operator/egress.nix {
+    inherit lib;
+    kix = kixlib;
+  };
 
   # The package header's consumer pattern, plus an InfisicalSecret and an
   # InfisicalPushSecret built from out.crds. `extraParts` adds parts for
@@ -650,4 +653,25 @@ in
     in
     (urls != [ ] && lib.all (lib.hasInfix "/${release}/") urls)
     || throw "infisical-operator sources.txt is not at ${release}: ${builtins.toJSON urls}";
+
+  # A bracketed IPv6 address is outside the cluster: the remedy opens its
+  # port to the world, not to every pod.
+  infisical-operator-egress-ipv6 =
+    let
+      message = egress.check {
+        clusterConfig = {
+          clusterDomain = "cluster.test";
+          networkPolicy = {
+            enable = true;
+            enforced.egress = true;
+          };
+        };
+        address = "https://[2001:db8::1]:8443";
+        namespace = "infisical";
+        selectorLabels."app.kubernetes.io/name" = "infisical-operator";
+        intentName = "infisical-operator-egress";
+      };
+    in
+    lib.hasInfix ''to = "world"; ports = [ { port = 8443;'' message
+    || throw "infisical-operator IPv6 egress: ${builtins.toJSON message}";
 }

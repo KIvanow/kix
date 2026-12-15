@@ -553,7 +553,10 @@ rec {
   # `reason`. Without `fix`, the error tells the user to remove the flag
   # from `option`. Every error adds that `partsOverlays` can still change
   # the built resource. Set `id` to a change record id for the releases
-  # after a package starts refusing a spelling it used to pass.
+  # after a package starts refusing a spelling it used to pass: on the call
+  # for every entry, or on one entry (`{ names; reason; id; }`) for its
+  # flags alone. An entry's `id`, when not null, takes precedence over the
+  # call's.
   #
   # `extraArgs` is either a list of command-line words or an attribute set
   # of flags keyed by flag name, the form a VictoriaMetrics resource's
@@ -587,6 +590,7 @@ rec {
         "reason"
         "from"
         "fix"
+        "id"
       ];
       # Return what is wrong with the form of `entry`, or null.
       entryProblem =
@@ -631,9 +635,9 @@ rec {
           }: it ${problem}.";
           fix =
             if isAttrs then
-              "Pass each entry as `{ defaults = { ... }; }` or `{ flags ? { ... }; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; }` with either `reason` or `from`."
+              "Pass each entry as `{ defaults = { ... }; }` or `{ flags ? { ... }; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`."
             else
-              "Pass each entry as a flag string, `{ defaults = [ ... ]; }`, or `{ flags ? [ ... ]; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; }` with either `reason` or `from`.";
+              "Pass each entry as a flag string, `{ defaults = [ ... ]; }`, or `{ flags ? [ ... ]; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`.";
         }
       ) args;
 
@@ -725,7 +729,12 @@ rec {
               );
             fix = "${group.fix or "Remove it from ${option}."} ${overlayHint}";
           }
-          // lib.optionalAttrs (id != null) { inherit id; }
+          // (
+            let
+              entryId = if (group.id or null) != null then group.id else id;
+            in
+            lib.optionalAttrs (entryId != null) { id = entryId; }
+          )
         )
       ) written;
 

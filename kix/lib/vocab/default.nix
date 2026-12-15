@@ -4,6 +4,7 @@
 let
   compose = import ./compose.nix { inherit lib; };
   durations = import ./durations.nix { inherit lib; };
+  endpoints = import ./endpoints.nix { inherit lib; };
   storageClass = import ./storage-class.nix { inherit lib; };
   snapshotClass = import ./snapshot-class.nix { inherit lib; };
   toleration = import ./toleration.nix { inherit lib; };
@@ -149,6 +150,9 @@ compose
   # Convert Prometheus durations and compute staleness thresholds for scheduled
   # jobs (`vocab/durations.nix`).
   inherit (durations) durations schedules;
+  # Parse store URLs and `host[:port]` addresses, and tell a Service host
+  # from one outside the cluster (`vocab/endpoints.nix`).
+  inherit (endpoints) endpoints;
   pins = import ./pins.nix {
     inherit lib;
     inherit (compose) image;

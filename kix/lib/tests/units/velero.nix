@@ -264,7 +264,8 @@ in
   # Each case differs from a building cluster by one setting that the build
   # refuses with a throw: an image of another minor release, a missing or
   # misnamed repository Secret, a flag or an env var the package owns, and
-  # an s3Url beside an objectStorage dependency.
+  # an s3Url beside an objectStorage dependency, and an s3Url inside the
+  # cluster where egress is enforced.
   velero-build-refusals =
     let
       cases = {
@@ -304,6 +305,22 @@ in
           withStore = true;
           config.backupStorageLocation.config.s3Url = "https://s3.example.com";
         });
+        # An s3Url inside the cluster is refused where egress is enforced
+        # (K0607); without enforcement it builds, and the refusal's fix, the
+        # store as deps.objectStorage, builds under enforcement.
+        in-cluster-s3-url-enforced = builds (mkVelero {
+          netpol = true;
+          config.backupStorageLocation.config.s3Url = "http://minio.store.svc:9000";
+        });
+        control-in-cluster-s3-url-unenforced =
+          !(builds (mkVelero {
+            config.backupStorageLocation.config.s3Url = "http://minio.store.svc:9000";
+          }));
+        control-store-enforced =
+          !(builds (mkVelero {
+            withStore = true;
+            netpol = true;
+          }));
       };
       wrong = lib.attrNames (lib.filterAttrs (_: bad: bad) cases);
     in

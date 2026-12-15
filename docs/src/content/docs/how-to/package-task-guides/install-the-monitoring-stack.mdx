@@ -121,9 +121,64 @@ The module runs Loki as one pod in the monitoring namespace, on a
 PersistentVolumeClaim instance named `loki-storage` of
 `monitoring.loki.storageSize` (10Gi by default). Size it for the log volume
 you keep: Loki holds every line for the retention period, 7 days unless
-`settings.limits_config.retention_period` says otherwise. To pick a
-StorageClass, set
+`instances.<monitoring namespace>.loki.config.retention.period` sets a
+different duration. Set `retention.streams` on the same instance to give
+matching streams their own retention period (for example, keeping audit logs
+for a year). To pick a StorageClass, set
 `instances.<monitoring namespace>.loki-storage.config.storageClassName`.
+
+### Store Loki logs in an S3 bucket
+
+To keep logs across volume loss or for long retention periods, connect an
+`s3Bucket` dependency to Loki and set `bucketFrom`:
+
+```nix title="cluster.nix"
+instances.monitoring-system = {
+  loki-bucket = {
+    package = packages.experimental.garage-bucket;
+    aliases = [ "lokiBucket" ];
+    deps.accessKey = ref.monitoring-system.loki-bucket-key;
+  };
+  loki-bucket-key = {
+    package = packages.secret;
+    config = {
+      source = ./secrets/loki-bucket-key.sops.yaml;
+      keys = [ "accessKeyId" "secretAccessKey" ];
+    };
+  };
+  loki = {
+    deps.s3Bucket = ref.monitoring-system.loki-bucket;
+    config.bucketFrom = "2026-12-16";
+  };
+};
+```
+
+For an external bucket, declare a `kix.mkImport` in the same namespace with the
+[`s3Bucket` contract fields](/docs/reference/dependency-contracts/#s3-bucket-kixcontractsexperimentals3bucket).
+
+Starting on `bucketFrom` (UTC), Loki stores log chunks and indexes in the
+bucket. Its PersistentVolumeClaim then holds only the write-ahead log and
+working index files, so a few GiB (`monitoring.loki.storageSize`) is enough for
+any retention period.
+
+- **New Loki instance:** set `bucketFrom` to the first deploy date or earlier.
+- **Existing Loki instance with logs on its claim:** set `bucketFrom` to a
+  future UTC date (at least tomorrow). Logs from earlier days stay on the claim
+  and remain readable until retention expires them.
+
+Before Loki starts, the `bucket-guard` init container checks the claim and
+blocks startup if `bucketFrom` would hide existing logs or if `bucketFrom`
+changed after its date began; its log prints the date to set.
+
+Do not configure object-expiration lifecycle rules on the bucket (such as
+`lifecycle.expireAfterDays` on `garage-bucket`). Loki's compactor deletes
+expired chunks itself, and bucket lifecycle rules delete long-lived index files
+that queries need.
+
+On graceful shutdown, Loki flushes in-memory chunks to the bucket before
+exiting. If the pod stops abruptly and the volume claim is lost, Loki keeps all
+flushed chunks in the bucket and loses at most the last two hours of unflushed
+logs and the current 15-minute index window.
 
 Loki's own configuration goes in
 `instances.<monitoring namespace>.loki.config.settings`, in Loki's

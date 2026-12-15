@@ -537,6 +537,16 @@ let
       };
       prometheus-operator.package = packages.prometheus-operator;
     };
+    # The package refuses a store that disagrees with the availability
+    # level, because vCluster copies no data between stores: SQLite at
+    # "none", deployed etcd at "zone".
+    vcluster.module =
+      name:
+      { config, ... }:
+      {
+        instances.${name}.${name}.config.store =
+          if config.cluster.capabilities.multiNode or false then "etcd" else "sqlite";
+      };
     # The static seal, the default, needs the key. A declared policy, role,
     # and engine give the reconcile Job data to apply.
     openbao = {

@@ -347,13 +347,12 @@ tier is one pod.
   workloads in host namespaces that Kix owns, offered to the inner
   definition as a service. vCluster's "private nodes" take the machines out
   of the host cluster altogether, so they do not help here.
-- **Production is the open question.** On the open-source tier the control
-  plane is one pod on SQLite. §8.1 showed a database with no primary for as
-  long as the control plane was down, and for about six minutes after it
-  returned. A production environment inside a virtual cluster therefore needs
-  a control plane that survives a node failure (deployed etcd with several
-  replicas, whose tier and behaviour are untested), or production runs in host
-  namespaces that Kix owns, with the operators on the host.
+- **Production can run inside.** On the open-source tier the default control
+  plane is one pod on SQLite, and §8.1 showed a database with no primary for
+  as long as it was down and about six minutes after. Three control-plane
+  replicas on three deployed etcd replicas are also open source and recover
+  from a lost pod in seconds (§11 G), so production can run in a virtual
+  cluster at three times the control plane's cost.
 
 ## 10. Alternatives
 
@@ -368,23 +367,80 @@ If cluster-admin and a tenant's own Flux are firm requirements, vCluster is
 the right tool for test and staging. For production, §8.1 argues for host
 namespaces unless the control plane can survive a node failure.
 
-## 11. Open questions
+## 11. Follow-up experiments (E, F, G)
 
-1. **Recreated Services.** Is the general concept (another controller
-   recreates our object) the fix, or can the package avoid the recreation by
-   aligning the Service ranges? Test the second first.
+Three more runs on kind with vCluster 0.38.0 answered four of the open
+questions. Decisions: build on 0.38, the open-source tier only, and a native
+package rather than the chart.
+
+**E: owner references.** `experimental.syncSettings.setOwner = false` needs
+no licence. With the default (`true`), deleting only the vCluster Service
+made the garbage collector delete every synced host object within 3 s:
+pods, claims and their volumes, Services, ConfigMaps, Secrets, and the
+vCluster's own kubeconfig and certificate Secrets. The syncer then deleted
+the same objects inside. With `false`:
+
+- deleting the Service, or the StatefulSet and both Services, left every
+  tenant object in place and running; Postgres accepted a write with no
+  control plane;
+- re-creating the vCluster under the same name with the same data claim
+  adopted everything, with no restart and no loss;
+- losing the data claim `data-<name>-0` while tenant objects remain is the
+  new danger: a fresh install under the same name deleted the tenant's
+  claims, Services, ConfigMaps and Secrets within about 5 s ("delete host
+  ..., because virtual object was deleted");
+- neither `vcluster delete` nor `helm uninstall` removes tenant objects. A
+  deliberate delete selects them by `vcluster.loft.sh/managed-by=<name>`,
+  `vcluster.loft.sh/belongs-to=<name>`, `vcluster-name=<name>` and
+  `release=<name>`, or deletes the namespace. Volumes carry no label.
+
+**F: recreated Services.** vCluster has a request filter
+(`pkg/server/filters/service.go`) that creates the host Service first and
+stores the virtual one with the host's ClusterIP. It catches only a POST
+create. Server-side apply of a new object is a PATCH, so it skips the
+filter, the two API servers allocate different IPs, and the syncer deletes
+and recreates the virtual Service (`syncer.go` 94-108, 249-272). No
+open-source setting changes this; equal Service CIDRs do not help (vCluster
+already uses the host's range); an explicit `spec.clusterIP` makes it worse.
+Headless and ExternalName Services are not recreated. Annotations and labels
+survive; the UID and the client's field manager do not. Creating an absent
+Service with POST and then applying it as usual leaves one object with both
+managers and no recreation, and works the same on any cluster.
+
+**G: control plane availability.** Without a licence, the backing store is
+embedded SQLite or etcd that the chart deploys; embedded etcd and an
+external database are refused. Three control-plane replicas on three
+deployed etcd replicas came up in 45 s. The control plane is then stateless
+(the claims belong to etcd). Every replica serves the API; the syncer elects
+a leader through a host Lease. Measured:
+
+| Fault | Tenant pod recreated after |
+|---|---|
+| Syncer leader pod deleted | 4.4 s |
+| Syncer leader frozen | 59 s (lease expiry) |
+| Etcd leader pod deleted | 1 s |
+| Etcd leader frozen, one etcd Service address | 61.5 s, API failing throughout |
+| Same, `--etcd-servers` listing the three pods | 37.8 s |
+
+The chart sets no required anti-affinity and no etcd disruption budget.
+Cost per virtual cluster: about 660m CPU and 1.2 GiB requested and 3 × 5Gi
+of storage, three times the single replica. A single replica restarts in
+8 to 14 s on either store.
+
+## 12. Open questions
+
+1. **Recreated Services.** Answered (§11 F): Kix creates an absent Service
+   that needs a ClusterIP with POST, then applies it.
 2. **Two writers.** A tenant's Flux with cluster-admin can delete Kix's
    objects, its Activation records, or its CRDs. Do we split by namespace and
    detect overlap in `kix drift`, or give Flux a namespace-scoped account?
-3. **Version line.** Build on 0.37 (long-term support, no native Gateway
-   sync, so the host writes routes) or 0.38 (native Gateway sync, limited
-   availability)?
-4. **Production placement.** Host namespaces with operators on the host, or
-   a virtual cluster on deployed etcd with several control plane replicas.
-   Test the second for tier and failover time before choosing.
+3. **Version line.** Decided: 0.38.
+4. **Production placement.** Answered (§11 G): a virtual cluster on three
+   deployed etcd replicas is open source and fails over in seconds. The
+   package maps availability `none` to one replica on SQLite and every
+   higher level to three replicas on three etcd replicas.
 5. **Hostnames on the shared Gateway.** Nothing stops two tenants from
    claiming one hostname. The host side should refuse it at build time,
    which it can only do if it sees every inner definition's routes
    (doc 193).
-6. **`setOwner = false`.** Test that tenant objects survive a deleted or
-   replaced Service, and what a deliberate delete then leaves behind.
+6. **`setOwner = false`.** Answered (§11 E): the package sets it.

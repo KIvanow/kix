@@ -132,11 +132,14 @@ same way.
 
 | Field | Holds |
 |---|---|
-| `endpoint` | The API server address the deploying machine connects to. |
-| `caBundle` | The CA that signed it. |
+| `inClusterEndpoint` | The API server's address inside the host. The kubeconfig vCluster exports works only from inside the host. An endpoint the deploying machine can reach is a later, additive field. |
 | `credentials` | A reference to the kubeconfig Secret on the host, through `credentialsField`. It names the Secret and holds no value. |
-| `facts` | What the inner flavor needs: storage class names, Pod Security level, NetworkPolicy sync, the DNS and API server peers. |
-| `ready` | How Kix tells that the cluster accepts requests. |
+| `facts` | What the inner flavor needs: storage class names, Pod Security level, NetworkPolicy sync, the DNS and API server peers, the inner Kubernetes version and cluster domain. |
+
+The contract has no CA and no ready field. vCluster creates its CA when it
+first starts, so no build can know it, and the deploy reads it from the
+kubeconfig Secret. Readiness is the same test as for any cluster: the deploy
+connects or fails before it writes (§5.5).
 
 The `vcluster` package is the first provider. A Cluster API cluster, a
 Kamaji control plane, or a `kix.mkImport` of a cluster made elsewhere could
@@ -154,8 +157,8 @@ boundary. For a virtual cluster consumer it carries, in addition to today's
 fields (version 3 of the format):
 
 - **target**: the host Kix cluster's name and Kubernetes UID, the vCluster
-  instance's namespace and name, and the contract's `endpoint`, `caBundle`,
-  and `credentials` reference. It carries no credential.
+  instance's namespace and name, and the contract's `inClusterEndpoint` and
+  `credentials` reference. It carries no credential and no CA.
 - **flavor facts**: the contract's `facts`, which `kix.interface` turns into
   the `vcluster` flavor from doc 192 §6.
 - **services** as today, with the name each has inside the virtual cluster.
@@ -286,6 +289,26 @@ publishes a contract, and everything else is machinery Kix already has.
 | Refusing a plain Nix import of another definition's `out` | New, and general (§3). |
 | Deploy with no context, and naming the inner cluster before a delete | New and cluster-specific. Deferred as conveniences (§5.5, §5.6). |
 
+Network policy, tested on kind under Cilium default deny:
+
+- The `vcluster` package allows its own traffic: tenant pods to their DNS
+  server and API server, the API server to tenant pods (webhooks and the
+  API proxy), and the DNS server to the node's resolver.
+- vCluster's open-source tier copies only standard NetworkPolicy, not
+  CiliumNetworkPolicy, so the `vcluster` flavor writes standard policies.
+  Pod and namespace selectors, address blocks and named ports copy
+  faithfully, and every copy stays within that virtual cluster's pods.
+- A rule to DNS must name port 1053, the port of the synced DNS pod.
+  Kix's standard DNS rule names 53, so the flavor changes it.
+- No rule written inside can name a host pod. Calls to a granted host
+  service and traffic from the host Gateway need a rule on the host, which
+  the grant writes (step 2 below).
+- A tenant can write an allow-all rule, and vCluster copies it. A tenant can
+  widen only its own pods' traffic; traffic between two virtual clusters
+  needs such a rule on both sides. The package documents this as a limit.
+  A Cilium deny rule written by the package would close it, when tenants
+  are not trusted.
+
 The bugs doc 192 §6 lists (Services that vCluster recreates, chart ordering,
 the StorageClass wait) are fixes to general mechanisms, not cluster logic.
 
@@ -310,7 +333,7 @@ Order of work:
    worth a verb, or is a failed connection enough (§5.5)? Doc 129 §7
    sketches `kix fleet deploy`.
 3. **Two writers.** A tenant's Flux with cluster-admin can delete Kix's
-   objects and records inside (doc 192 §11). Does the usage file record which
+   objects and records inside (doc 192 §12). Does the usage file record which
    namespaces Kix owns inside, so the host can grant Flux only the rest?
 4. **Credential custody.** The `vc-<name>` Secret holds a cluster-admin
    certificate. Should the host instead export a ServiceAccount token per

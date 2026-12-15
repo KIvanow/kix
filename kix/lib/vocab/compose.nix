@@ -130,46 +130,6 @@ let
         else
           null;
     };
-  # Build an operand policy from a whole Cilium `spec`, the older form of
-  # `operandPolicy`.
-  legacyOperandPolicy =
-    {
-      scope,
-      name,
-      spec,
-      annotations,
-    }:
-    let
-      enforced = scope.networkPolicyEnforced;
-      sections = {
-        ingress = [
-          "ingress"
-          "ingressDeny"
-        ];
-        egress = [
-          "egress"
-          "egressDeny"
-        ];
-      };
-      unenforced =
-        lib.optionals (!enforced.ingress) sections.ingress
-        ++ lib.optionals (!enforced.egress) sections.egress;
-      enforcedSpec = removeAttrs spec unenforced;
-      hasSection = s: builtins.any (k: s ? ${k}) (sections.ingress ++ sections.egress);
-    in
-    if scope.networkPolicyEnforcer == null || (hasSection spec && !hasSection enforcedSpec) then
-      null
-    else
-      scope.networkPolicyEnforcer.netpol.mkPolicy {
-        mkResource = scope.mkResource;
-        extraArgs = {
-          inherit name annotations;
-          spec = enforcedSpec;
-          labels.${kixKeys.policyType} = "operator-managed-workload";
-          extraDeps = [ ];
-        };
-      };
-
 in
 
 rec {
@@ -380,26 +340,13 @@ rec {
   mergeGuarded =
     {
       scope ? null,
-      who ? null,
       locked,
       option ? "extraSpec",
-      what ? null,
       object ? null,
     }:
     base: overrides:
     let
-      scopeFail =
-        let
-          f = failOf "mergeGuarded" { inherit scope who; };
-        in
-        if what != null then
-          f {
-            id = "K0998";
-            message = "kix.mergeGuarded no longer accepts `what`. That argument is now named `option`.";
-            fix = "Rename `what` to `option`.";
-          }
-        else
-          f;
+      scopeFail = failOf "mergeGuarded" scope;
 
       # Return the shortest proper prefix of `path` that `overrides` sets to a
       # non-attrset, or null when none exists.
@@ -471,14 +418,13 @@ rec {
   mergeEnv =
     {
       scope ? null,
-      who ? null,
       option ? "env",
       owned ? [ ],
       defaults ? { },
     }:
     env:
     let
-      scopeFail = failOf "mergeEnv" { inherit scope who; };
+      scopeFail = failOf "mergeEnv" scope;
       hits =
         group:
         builtins.filter (n: env ? ${n}) (builtins.attrNames (group.vars or { }) ++ group.names or [ ]);
@@ -582,10 +528,7 @@ rec {
     }:
     extraArgs:
     let
-      scopeFail = failOf "mergeArgs" {
-        inherit scope;
-        who = null;
-      };
+      scopeFail = failOf "mergeArgs" scope;
       isAttrs = builtins.isAttrs extraArgs;
       matcher = flagMatcher { inherit parser isAttrs; };
       written = if isAttrs then builtins.attrNames extraArgs else extraArgs;
@@ -846,7 +789,6 @@ rec {
   checkSecretKeys =
     {
       scope ? null,
-      who ? null,
       arg,
       dep,
       keys ? [ ],
@@ -862,7 +804,7 @@ rec {
         lib.optional (missingKeys != [ ]) (lib.concatStringsSep ", " missingKeys)
         ++ lib.optional (!groupMet) "one of ${lib.concatMapStringsSep " or " showGroup anyOf}";
       declaredText = if declared == [ ] then "no keys" else lib.concatStringsSep ", " declared;
-      scopeFail = failOf "checkSecretKeys" { inherit scope who; };
+      scopeFail = failOf "checkSecretKeys" scope;
     in
     if dep == null || wanted == [ ] then
       builtins.seq scopeFail dep
@@ -893,9 +835,7 @@ rec {
   # rules in that direction would isolate the pods in it. Returns null when
   # `scope` has no enforcer or no rules remain.
   #
-  # `spec` is the older form: a whole Cilium spec with `endpointSelector`.
-  # Kix drops `ingress`/`ingressDeny` or `egress`/`egressDeny` from it the
-  # same way.
+  # `spec`, a whole Cilium spec, was removed and is refused.
   #
   # `caller` is the name errors give the function the package called. A
   # package's own policy builder that passes its arguments on sets it.
@@ -932,10 +872,7 @@ rec {
       annotations = lib.optionalAttrs (operandOf != null) {
         ${kixKeys.operandOf} = builtins.unsafeDiscardStringContext operandText;
       };
-      scopeFail = failOf "operandPolicy" {
-        inherit scope;
-        who = null;
-      };
+      scopeFail = failOf "operandPolicy" scope;
     in
     if !(args ? operandOf) then
       scopeFail {
@@ -949,23 +886,14 @@ rec {
         message = "${caller} \"${name}\" sets `operandOf` to a value that is not a built resource, a string, or `null`. Kix stopped the build.";
         fix = "Set `operandOf` to a built resource (such as `self.cluster`), \"<group>/<Kind>/<name>\", \"<group>/<Kind>/<namespace>/<name>\", or `null`.";
       }
+    else if spec != null then
+      scopeFail {
+        id = "K9152";
+        message = "${caller} \"${name}\" sets `spec`, which was removed. Kix stopped the build.";
+        fix = "Remove `spec`. Set `selector` to the target pods' label set (`matchLabels`), and pass `ingress` or `egress` rules built with `scope.networkPolicyEnforcer.netpol`.";
+      }
     else if scope.networkPolicyEnforcer == null then
       null
-    else if spec != null then
-      if selector != null then
-        scopeFail {
-          message = "${caller} \"${name}\" sets both `selector` and `spec`, so Kix stopped the build.";
-          fix = "Remove `spec` and pass `selector` with `ingress` and `egress` rules instead.";
-        }
-      else
-        legacyOperandPolicy {
-          inherit
-            scope
-            name
-            spec
-            annotations
-            ;
-        }
     else if selector == null then
       scopeFail {
         message = "${caller} \"${name}\" is missing `selector`, which chooses the pods this network policy applies to. Kix stopped the build.";
@@ -1089,7 +1017,6 @@ rec {
 
   inherit (mounts)
     mount
-    _injectMounts
     withMounts
     withMountsOn
     ;

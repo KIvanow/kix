@@ -13,8 +13,6 @@
   ...
 }:
 let
-  inherit (import ../../lib/core/error.nix { inherit lib; }) refuseWho;
-
   isString = builtins.isString;
   isPort = v: isString v && builtins.match "[0-9]+" v != null;
 
@@ -71,12 +69,7 @@ mkContract {
     # connect over it, and return `dep`.
     requirePlaintext =
       scope: dep:
-      if builtins.isString scope then
-        refuseWho {
-          helper = "contracts.redis.helpers.requirePlaintext";
-          fix = "Pass `scope` instead of `who`.";
-        }
-      else if dep.out.tls or false then
+      if dep.out.tls or false then
         scope.fail {
           dependency = "redis";
           message = "The `redis` dependency has TLS enabled (`out.tls = true`), which this package does not support.";

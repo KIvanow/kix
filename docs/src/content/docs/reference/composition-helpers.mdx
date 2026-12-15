@@ -414,7 +414,7 @@ build = { self, scope, kix, ... }: {
 
 Passing a resource in `operandOf` does not add a deploy-order dependency. `kix deploy` can apply the policy before that resource so the new pods have network access as soon as they start.
 
-Legacy calls may pass `spec` (a complete `CiliumNetworkPolicy` `spec` with `endpointSelector`) instead of `selector`, `ingress`, and `egress`. Passing both `spec` and `selector`, or omitting both, fails evaluation.
+Omitting `selector` fails evaluation when the cluster has a network policy enforcer. Passing the removed `spec` argument fails evaluation with `[K9152]`; use `selector`, `ingress`, and `egress` instead.
 
 ## endpoints
 

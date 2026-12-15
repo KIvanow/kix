@@ -1320,75 +1320,29 @@ in
     in
     got == expected || throw "helper refusal records: ${builtins.toJSON got}";
 
-  # A helper called with `who` is refused with the change record id, and
-  # the refusal names the instance when the call also passes `scope`. A call
-  # without `scope`, and a mergeGuarded call with `what`, are refused too,
-  # even when nothing else is wrong.
-  lib-options-typing-helpers-refuse-who =
+  # A helper called without `scope` is refused, even when nothing else is
+  # wrong.
+  lib-options-typing-helpers-need-scope =
     let
       caughtErrors = (import ../caught.nix { inherit lib; }).caught ../../core/error.nix { inherit lib; };
       records = (import ../caught.nix { inherit lib; }).records;
-      withWho =
-        (caughtErrors.failOf "mergeEnv" {
-          scope = null;
-          who = "pkg ns/inst";
-        }).thrown;
-      withWhoAndScope = builtins.head (
-        records
-          (caughtErrors.failOf "mergeEnv" {
-            scope = caughtScope;
-            who = "pkg ns/inst";
-          }).thrown
-      );
       realScope.fail = kixlib.fail;
-      classes =
-        args:
-        kixlib.storage.mkClasses (
-          {
-            scope = realScope;
-            clusterConfig = { };
-            optionPath = "classes";
-            classes.a.annotations = { };
-            parts.a.out.name = "a";
-          }
-          // args
-        );
-      withoutScope =
-        (caughtErrors.failOf "mergeEnv" {
-          scope = null;
-          who = null;
-        }).thrown;
+      classes = kixlib.storage.mkClasses {
+        scope = realScope;
+        clusterConfig = { };
+        optionPath = "classes";
+        classes.a.annotations = { };
+        parts.a.out.name = "a";
+      };
+      withoutScope = (caughtErrors.failOf "mergeEnv" null).thrown;
     in
     (
-      (builtins.head (records withWho)).id or null == "K6417"
-      && withWhoAndScope.id or null == "K6417"
-      && withWhoAndScope.instance or null == "ns/inst"
-      && lib.hasInfix "needs `scope`" (builtins.head (records withoutScope)).message
+      lib.hasInfix "needs `scope`" (builtins.head (records withoutScope)).message
+      && throws (kixlib.mergeGuarded { locked = [ ]; } { } { })
+      && throws (kixlib.mergeEnv { } { })
+      && classes.storageClassName == "a"
     )
-    && throws (
-      kixlib.mergeGuarded {
-        scope = realScope;
-        who = "pkg ns/inst";
-        locked = [ ];
-      } { } { }
-    )
-    && throws (
-      kixlib.mergeGuarded {
-        scope = realScope;
-        what = "settings";
-        locked = [ ];
-      } { } { }
-    )
-    && throws (
-      kixlib.mergeEnv {
-        scope = realScope;
-        who = "pkg ns/inst";
-      } { }
-    )
-    && (classes { }).storageClassName == "a"
-    && throws (classes { who = "pkg ns/inst"; }).storageClassName
-    && throws (classes { who = "pkg ns/inst"; }).resources
-    || throw "helpers accepted `who` or a missing scope: ${withWho} ${withoutScope}";
+    || throw "helpers accepted a missing scope: ${withoutScope}";
 
   # A package run through `kix.mkImport { from = ...; }` gets a scope with
   # `fail`, so the helpers work in an import as they do in an instance.
@@ -1534,16 +1488,6 @@ in
           package = "pkg";
           dependency = "creds";
         }
-      # Only an error with the change record id throws through this scope,
-      # so `throws` passes only for the refusal of `who`.
-      && throws (
-        kixlib.checkSecretKeys {
-          scope.fail = e: if (e.id or null) == "K6417" then throw "K6417" else e;
-          who = "pkg ns/inst";
-          arg = "creds";
-          dep = null;
-        }
-      )
     )
     || throw "checkSecretKeys passed or refused the wrong secrets: ${builtins.toJSON missing}";
 

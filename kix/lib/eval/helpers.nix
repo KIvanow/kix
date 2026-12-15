@@ -146,12 +146,9 @@ rec {
           "_meta"
           "_packageInstance"
           "_diagnostics"
-          "_scorecardFindings"
           "_isImport"
           "root"
-          "fqdn"
           "out"
-          "overrideParts"
         ]);
     in
     builtins.filter (v: (v._type or "") == "k8s-resource") (

@@ -1,9 +1,6 @@
 # Build provider/consumer contract validators for `kix.contracts.*`.
 { lib }:
 
-let
-  inherit (import ../core/error.nix { inherit lib; }) refuseWho;
-in
 {
   # Build the field for a login a contract carries in `out.credentials`: a
   # Secret, or a secret instance, whose `out.keyRef` reads each of `keys`.
@@ -33,8 +30,7 @@ in
   #
   # - `name`, `alias`, `fields`: as given. `alias` is the dependency name a
   #   consumer takes the contract under. A field without `required` is
-  #   required. `path` is where a package reaches the contract under `kix`,
-  #   such as `contracts.redis`, for the errors that name a function of it.
+  #   required.
   # - `check scope out`: validate that a provider's `root.out` defines every
   #   field in `fields` with the expected shape, and return `out`. The error
   #   names the provider instance in `scope`.
@@ -55,7 +51,6 @@ in
     {
       name,
       alias,
-      path,
       here,
       fields,
       remedyNoun ? alias,
@@ -90,18 +85,6 @@ in
         else
           "the instance it resolved to";
 
-      # Return `k` applied to the `fail` of `scope`. Refuse a string in place
-      # of `scope`, the `who` of the removed form, and name the form to use.
-      withFail =
-        helper: scope: k:
-        if builtins.isString scope then
-          refuseWho {
-            helper = "${path}.${helper}";
-            fix = "Pass `scope` instead of `who`.";
-          }
-        else
-          k scope.fail;
-
       # Return the error, as `kix.fail` takes it, for a consumer whose
       # dependency `dep` breaks the contract. A consumer may take the
       # contract under any dependency name, so the text names the provider
@@ -113,16 +96,13 @@ in
       };
 
       # Validate a consumer dependency `dep` eagerly and return `dep`, or fail.
-      # The error names `dep` as dependency `dependency`. `helper` names the
-      # function a refusal of `who` names.
+      # The error names `dep` as dependency `dependency`.
       requireNamed =
-        helper: dependency: scope: dep:
+        dependency: scope: dep:
         let
           found = problemsWith false (dep.out or { });
         in
-        withFail helper scope (
-          fail: if found == [ ] then dep else fail ({ inherit dependency; } // consumerError dep found)
-        );
+        if found == [ ] then dep else scope.fail ({ inherit dependency; } // consumerError dep found);
     in
     {
       inherit
@@ -133,7 +113,7 @@ in
         options
         ;
 
-      requireAs = requireNamed "requireAs";
+      requireAs = requireNamed;
 
       # Return the contract problems a consumer reports for `out`.
       problems = problemsWith false;
@@ -145,36 +125,24 @@ in
         let
           found = problemsWith true out;
         in
-        withFail "check" scope (
-          fail:
-          if found == [ ] then
-            out
-          else
-            fail {
-              message = "`root.out` does not satisfy the ${name} contract (${here}): ${lib.concatStringsSep "; " found}.";
-              fix = "If one of those fields comes from an option on this instance, fix that option in your cluster definition; otherwise fix `root.out` in the package.";
-            }
-        );
+        if found == [ ] then
+          out
+        else
+          scope.fail {
+            message = "`root.out` does not satisfy the ${name} contract (${here}): ${lib.concatStringsSep "; " found}.";
+            fix = "If one of those fields comes from an option on this instance, fix that option in your cluster definition; otherwise fix `root.out` in the package.";
+          };
 
-      # Build dependency assertions for a consumer of `dep`. Refuse a string
-      # in its place, the `who` of the removed form, and name the form to
-      # use.
+      # Build dependency assertions for a consumer of `dep`.
       assertions =
         dep:
         let
           found = problemsWith false (dep.out or { });
         in
-        if builtins.isString dep then
-          refuseWho {
-            helper = "${path}.assertions";
-            reason = "Kix adds the instance and package to each assertion automatically.";
-            fix = "Pass only the dependency, such as `deps.<name>.assertions = kix.${path}.assertions;` (or `dep: kix.${path}.assertions dep ++ ...`).";
-          }
-        else
-          lib.optional (found != [ ]) ({ assertion = false; } // consumerError dep found);
+        lib.optional (found != [ ]) ({ assertion = false; } // consumerError dep found);
 
       # Like `requireAs`, for a consumer that takes the contract under its
       # alias.
-      require = requireNamed "require" alias;
+      require = requireNamed alias;
     };
 }

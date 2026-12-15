@@ -75,15 +75,6 @@ pub const COMMANDS: &[RemovedCommand] = &[
             note: "A project whose `kix` input is a local folder or a branch, or that sets `library = \"self\"`, uses its library as it is, so it has nothing to update.",
         },
     },
-    RemovedCommand {
-        name: "secret",
-        removed: Removed {
-            old: "kix secret hash",
-            new: "",
-            id: "K4732",
-            note: "Kix now records the SHA-256 of each SOPS file itself, so there is nothing to compute. Delete any `hash` line from your SOPS secrets.",
-        },
-    },
 ];
 
 /// `kix bundle CLUSTER FILE`, which names the file with a positional
@@ -627,15 +618,6 @@ mod tests {
                 "[K6054] `kix lib update` was removed. Use `kix upgrade --to {}` instead. A project whose `kix` input is a local folder or a branch, or that sets `library = \"self\"`, uses its library as it is, so it has nothing to update.",
                 kix::version::running().release()
             )
-        );
-    }
-
-    #[test]
-    fn secret_hash_says_there_is_nothing_to_compute() {
-        let secret = super::COMMANDS.iter().find(|c| c.name == "secret").unwrap();
-        assert_eq!(
-            secret.removed.message(),
-            "[K4732] `kix secret hash` was removed. Kix now records the SHA-256 of each SOPS file itself, so there is nothing to compute. Delete any `hash` line from your SOPS secrets."
         );
     }
 

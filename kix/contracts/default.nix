@@ -29,15 +29,7 @@ let
           import path {
             inherit lib compose endpoints;
             inherit (builder) credentialsField;
-            mkContract =
-              args:
-              builder.mkContract (
-                args
-                // {
-                  here = "kix/contracts/${level}/${file}";
-                  path = "contracts.${lib.optionalString (level == "experimental") "experimental."}${name}";
-                }
-              );
+            mkContract = args: builder.mkContract (args // { here = "kix/contracts/${level}/${file}"; });
           }
         );
     };

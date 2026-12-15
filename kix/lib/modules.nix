@@ -1012,7 +1012,8 @@ in
                       default = true;
                       description = ''
                         Whether to honor package `accept` entries for this
-                        rule. Set `false` to report those findings anyway.
+                        rule. Set to `false` to report findings even when a
+                        package accepts them.
                       '';
                     };
                   };
@@ -1324,20 +1325,27 @@ in
         type = lib.types.attrsOf lib.types.raw;
         default = { };
         description = ''
-          Named workload interceptors, run inside scope.mkDeployment/
-          mkStatefulSet/mkDaemonSet/mkJob/mkCronJob/mkHelmWorkload BEFORE
-          builtins.toFile seals the workload.
-          fn :: ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; podSpec ? { }; }
-          `requires` is spliced into the workload pre-seal (earlier-wave
-          guarantee); `resources` ride the `_injectedResources` sideband
-          into the instance's part resources. `podSpec` fields are merged
-          into the pod template's spec; a field the author sets wins, and
-          an earlier interceptor wins over a later one. Interceptors read the raw
-          workload input and outer-fixpoint data only. They must never
-          force the resource under construction. Resource emission goes
-          through ctx.emit (sealing capability only), not the authoring
-          scope. Every resource `ctx.emit` builds sets the
-          derived-by annotation (`kixKeys.derivedBy`) to the hook's name.
+          Hooks that run on each workload inside `scope.mkDeployment`,
+          `mkStatefulSet`, `mkDaemonSet`, `mkJob`, `mkCronJob`, and
+          `mkHelmWorkload` before Kix seals the workload manifest. Each entry
+          is a function
+          `ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; podSpec ? { }; }`
+          (or `{ priority ? 1000; fn; }`).
+
+          `requires` entries are added to the workload's `requires` before
+          sealing, so they deploy before the workload. `podSpec` fields are
+          merged into `spec.template.spec`; fields already set on the workload
+          take precedence, and earlier interceptors override later ones.
+          `resources` are attached via `_injectedResources` and added to the
+          instance's resources without making the workload depend on them.
+          `warnings` are reported on the instance as `library.hookWarning`.
+
+          An interceptor receives only `ctx` (the unsealed workload input,
+          cluster metadata, and instance metadata) and must not evaluate the
+          workload under construction, which would cause infinite recursion.
+          Build companion resources with `ctx.emit` (`mkResource`,
+          `mkClusterResource`, and `inNamespace`), which sets the derived-by
+          annotation (`kixKeys.derivedBy`) to the hook's name.
         '';
       };
       instanceProcessors = lib.mkOption {

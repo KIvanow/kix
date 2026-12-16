@@ -114,7 +114,6 @@ in
     }:
     {
       meta = {
-        isHelm = true;
         inherit version;
       }
       // metaExtra;

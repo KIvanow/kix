@@ -718,6 +718,7 @@ in
     let
       noPrivileged.levels."security.noPrivileged" = "error";
       volume.levels."reliability.volumeHasSource" = "warning";
+      helm.levels."library.helmConnectionsUnverified" = "off";
       unsafeGrants.exceptions = [
         (exception {
           rule = "architecture.noUnsafeGrants";
@@ -735,6 +736,11 @@ in
       "validation.volumeHasSource"
     ] volume
     && builtins.elem "K4515" (ids volume)
+    && refuses [
+      "`library.helmConnectionsUnverified` names a rule that was removed"
+      "no longer gives this warning"
+    ] helm
+    && builtins.elem "K9719" (ids helm)
     && refuses [ "`architecture.noUnsafeGrants` names a rule that was removed" ] unsafeGrants
     && builtins.elem "K5880" (ids unsafeGrants);
 

@@ -53,20 +53,40 @@ let
     + "If you disabled the built-in CNI so Kix can install Cilium, set `cluster.roles.cni.binding = \"absent\"` and add `packages.experimental.cilium` under `instances`. "
     + "If the cluster already runs Cilium, set `cluster.roles.cni.binding = \"shadowable\"`, add a `platform-cilium` import, and add `packages.experimental.cilium` under `instances`.";
 
-  resolveEnforcerOut =
+  # Return the enforcer's role lookup, `{ ns, inst, out }`, or null when no
+  # instance claims the role.
+  enforcerProviderOf = cluster: cluster.findRoleProvider enforcerRole;
+
+  # Return the cluster's enforcer as an instance at
+  # `namespaceName`/`instanceName` uses it: its `out` with `netpol` bound to
+  # the cluster's DNS peers. Return null when network policy is off, when no
+  # instance claims the role, and for the enforcer's own instance, so that it
+  # does not depend on itself. A caller outside any instance passes no names.
+  enforcerFor =
+    cluster:
     {
-      cluster,
-      instanceName,
-      namespaceName,
+      namespaceName ? null,
+      instanceName ? null,
     }:
     let
-      provider = cluster.findRoleProvider enforcerRole;
+      provider = enforcerProviderOf cluster;
     in
-    # Return null for the enforcer's own instance so it does not depend on itself.
-    if provider == null || (provider.ns == namespaceName && provider.inst == instanceName) then
+    if
+      !cfg.enable || provider == null || (provider.ns == namespaceName && provider.inst == instanceName)
+    then
       null
     else
       interface.bindDnsPeers cluster.dnsPeers provider.out;
+
+  # The instances that set the removed `platformIntents` option.
+  instancesWithIntents = lib.concatLists (
+    lib.mapAttrsToList (
+      ns: insts:
+      lib.mapAttrsToList (inst: _: "instances.${ns}.${inst}") (
+        lib.filterAttrs (_: i: (i.platformIntents or { }) != { }) insts
+      )
+    ) config.instances
+  );
 in
 {
   options.networkPolicy = lib.mkOption {
@@ -112,6 +132,17 @@ in
               deny and every derived policy cover. The netpol plugin's policy
               builders take it, and `kix.operandPolicy` reads it through
               `scope.networkPolicyEnforced`.
+            '';
+          };
+          enforcerFor = lib.mkOption {
+            type = lib.types.raw;
+            readOnly = true;
+            internal = true;
+            default = enforcerFor;
+            description = ''
+              `clusterCtx -> { namespaceName ? null; instanceName ? null; } -> out`,
+              the cluster's enforcer as that instance uses it, or null.
+              `eval/instance.nix` reads it for `scope.networkPolicyEnforcer`.
             '';
           };
           platformNamespaces = lib.mkOption {
@@ -169,140 +200,183 @@ in
     '';
   };
 
-  config = lib.mkIf cfg.enable {
-    hooks.workloadInterceptors.netpol =
-      ctx:
-      let
-        workloadResult = derive.buildWorkloadCnps {
-          inherit (ctx)
-            emit
-            instanceName
-            namespaceName
-            workloadInput
-            workloadKind
-            hostNetwork
-            edges
-            ;
-          wSelector = ctx.selector;
-          inherit enforced;
-          networkPolicyEnforcer = resolveEnforcerOut { inherit (ctx) cluster instanceName namespaceName; };
-          packageIntents = ctx.packageMeta.network.intents or { };
-          defaultDenyNamespaces = defaultDenyNamespacesOf ctx.cluster;
-          cloudIdentityEgress = ctx.cloudIdentityEgress or [ ];
-        };
-      in
-      {
-        requires = workloadResult.cnps;
-        resources = workloadResult.cnps;
-      };
+  # Refuse `instances.<ns>.<inst>.platformIntents`. The option stays declared,
+  # hidden, so the refusal can name its replacement.
+  options.instances = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.attrsOf (
+        lib.types.submodule {
+          options.platformIntents = lib.mkOption {
+            type = lib.types.attrsOf lib.types.anything;
+            default = { };
+            visible = false;
+            description = "Removed. Use `networkPolicy.platformIntents`.";
+          };
+        }
+      )
+    );
+  };
 
-    hooks.instanceProcessors.netpol =
-      ctx:
-      let
-        instanceResult = derive.processInstance {
-          inherit (ctx)
-            emit
-            instanceName
-            namespaceName
-            allPartResources
-            packageMeta
-            ;
-          inherit enforced;
-          defaultDenyNamespaces = defaultDenyNamespacesOf ctx.cluster;
-          networkPolicyEnforcer = resolveEnforcerOut { inherit (ctx) cluster instanceName namespaceName; };
-        };
-      in
-      {
-        resources = instanceResult.policies;
-        warnings = ownWarnings instanceResult.warnings;
-      };
-
-    hooks.clusterProcessors.netpol =
-      ctx:
-      let
-        provider = ctx.cluster.findRoleProvider enforcerRole;
-
-        defaultDenyNamespaces = defaultDenyNamespacesOf ctx.cluster;
-        enforcerOut =
-          if provider == null then null else interface.bindDnsPeers ctx.cluster.dnsPeers provider.out;
-
-        defaultDenyPolicies = map (
-          nsName:
-          derive.generateDefaultDeny {
-            inherit (ctx.emit) mkResource;
-            namespaceName = nsName;
-            nsResource = ctx.nsResources.${nsName};
-            inherit enforced;
-            networkPolicyEnforcer = enforcerOut;
-          }
-        ) defaultDenyNamespaces;
-
-        platformIntentPolicies = derive.materializePlatformIntents {
-          inherit (ctx.emit) mkResource;
-          networkConfig = cfg;
-          networkPolicyEnforcer = enforcerOut;
-          inherit (ctx) nsResources;
-        };
-
-        scrapePolicies =
-          if enforcerOut == null then
-            {
-              egressPolicies = [ ];
-              ingressPolicies = [ ];
-              warnings = [ ];
-              errors = [ ];
-            }
-          else
-            scrape.derive {
-              inherit (ctx.emit) mkResource;
-              inherit (ctx) resources nsResources realNsNames;
-              enforcerApi = enforcerOut.netpol;
-              inherit enforced defaultDenyNamespaces;
-              inherit (cfg) defaultDeny;
-              extraPolicies = platformIntentPolicies;
-            };
-      in
-      {
-        # This order flows into the Activation extraDeps and is
-        # content-addressed into the output.
-        resources =
-          defaultDenyPolicies
-          ++ platformIntentPolicies
-          ++ scrapePolicies.egressPolicies
-          ++ scrapePolicies.ingressPolicies;
-        warnings = ownWarnings scrapePolicies.warnings;
+  config = lib.mkMerge [
+    {
+      hooks.clusterProcessors.netpol-removed = _: {
         checks = [
           (
-            if provider == null then
-              fail {
-                clusterOption = "networkPolicy.enable";
-                message = "`networkPolicy.enable = true` but no instance declares `meta.roles = [\"network-policy-enforcer\"]`.";
-                fix = if cniExclusive then exclusiveCniFix else ciliumFix;
-              }
-            else
-              null
-          )
-          (
-            if scrapePolicies.errors == [ ] then
+            if instancesWithIntents == [ ] then
               null
             else
               fail {
-                clusterOption = "networkPolicy.defaultDeny";
-                message =
-                  "networkPolicy.defaultDeny is on, and Kix cannot derive these scrape paths:\n"
-                  + lib.concatMapStringsSep "\n" (e: "- ${e}") scrapePolicies.errors;
-              }
-          )
-          (
-            if enforcerOut == null then
-              null
-            else
-              interface.validateEnforcerInterface {
-                enforcerNetpol = enforcerOut.netpol or { };
-                enforcerName = "${provider.ns}/${provider.inst}";
+                id = "K4799";
+                message = "${lib.concatStringsSep ", " instancesWithIntents} set `platformIntents`, which Kix no longer reads on an instance.";
+                fix = "Move each entry to `networkPolicy.platformIntents`, under a name that is unique in the cluster, and set `namespace` on it.";
               }
           )
         ];
       };
-  };
+    }
+    (lib.mkIf cfg.enable {
+      hooks.workloadInterceptors.netpol =
+        ctx:
+        let
+          workloadResult = derive.workloadPolicies {
+            inherit (ctx)
+              emit
+              instanceName
+              namespaceName
+              workloadInput
+              workloadKind
+              hostNetwork
+              edges
+              ;
+            wSelector = ctx.selector;
+            inherit enforced;
+            networkPolicyEnforcer = enforcerFor ctx.cluster { inherit (ctx) instanceName namespaceName; };
+            packageIntents = ctx.packageMeta.network.intents or { };
+            defaultDenyNamespaces = defaultDenyNamespacesOf ctx.cluster;
+            cloudIdentityEgress = ctx.cloudIdentityEgress or [ ];
+          };
+        in
+        {
+          requires = workloadResult.policies;
+          resources = workloadResult.policies;
+        };
+
+      hooks.instanceProcessors.netpol =
+        ctx:
+        let
+          instanceResult = derive.processInstance {
+            inherit (ctx)
+              emit
+              instanceName
+              namespaceName
+              allPartResources
+              packageMeta
+              ;
+            inherit enforced;
+            defaultDenyNamespaces = defaultDenyNamespacesOf ctx.cluster;
+            networkPolicyEnforcer = enforcerFor ctx.cluster { inherit (ctx) instanceName namespaceName; };
+          };
+        in
+        {
+          resources = instanceResult.policies;
+          warnings = ownWarnings instanceResult.warnings;
+        };
+
+      hooks.clusterProcessors.netpol =
+        ctx:
+        let
+          provider = enforcerProviderOf ctx.cluster;
+
+          defaultDenyNamespaces = defaultDenyNamespacesOf ctx.cluster;
+          enforcerOut = enforcerFor ctx.cluster { };
+
+          defaultDenyPolicies = map (
+            nsName:
+            derive.generateDefaultDeny {
+              inherit (ctx.emit) mkResource;
+              namespaceName = nsName;
+              nsResource = ctx.nsResources.${nsName};
+              inherit enforced;
+              networkPolicyEnforcer = enforcerOut;
+            }
+          ) defaultDenyNamespaces;
+
+          platformIntentPolicies = derive.materializePlatformIntents {
+            inherit (ctx.emit) mkResource;
+            networkConfig = cfg;
+            networkPolicyEnforcer = enforcerOut;
+            inherit (ctx) nsResources;
+          };
+
+          consumerPolicies = derive.consumerIngressPolicies {
+            inherit (ctx.emit) mkResource;
+            grants = ctx.consumerIngressGrants;
+            inherit (ctx) nsResources;
+            inherit enforced;
+            networkPolicyEnforcer = enforcerOut;
+          };
+
+          scrapePolicies =
+            if enforcerOut == null then
+              {
+                egressPolicies = [ ];
+                ingressPolicies = [ ];
+                warnings = [ ];
+                errors = [ ];
+              }
+            else
+              scrape.derive {
+                inherit (ctx.emit) mkResource;
+                inherit (ctx) resources nsResources realNsNames;
+                enforcerApi = enforcerOut.netpol;
+                inherit enforced defaultDenyNamespaces;
+                inherit (cfg) defaultDeny;
+                extraPolicies = platformIntentPolicies;
+              };
+        in
+        {
+          # This order flows into the Activation extraDeps and is
+          # content-addressed into the output.
+          resources =
+            defaultDenyPolicies
+            ++ platformIntentPolicies
+            ++ scrapePolicies.egressPolicies
+            ++ scrapePolicies.ingressPolicies
+            ++ consumerPolicies;
+          warnings = ownWarnings scrapePolicies.warnings;
+          checks = [
+            (
+              if provider == null then
+                fail {
+                  clusterOption = "networkPolicy.enable";
+                  message = "`networkPolicy.enable = true` but no instance declares `meta.roles = [\"network-policy-enforcer\"]`.";
+                  fix = if cniExclusive then exclusiveCniFix else ciliumFix;
+                }
+              else
+                null
+            )
+            (
+              if scrapePolicies.errors == [ ] then
+                null
+              else
+                fail {
+                  clusterOption = "networkPolicy.defaultDeny";
+                  message =
+                    "networkPolicy.defaultDeny is on, and Kix cannot derive these scrape paths:\n"
+                    + lib.concatMapStringsSep "\n" (e: "- ${e}") scrapePolicies.errors;
+                }
+            )
+            (
+              if enforcerOut == null then
+                null
+              else
+                interface.validateEnforcerInterface {
+                  enforcerNetpol = enforcerOut.netpol or { };
+                  enforcerName = "${provider.ns}/${provider.inst}";
+                }
+            )
+          ];
+        };
+    })
+  ];
 }

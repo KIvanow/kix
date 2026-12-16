@@ -652,6 +652,8 @@ in
         cluster = clusterCtx;
         inherit nsResources realNsNames;
         resources = builtins.concatMap collectResources allInstancesList;
+        # The ingress each Service granted to a consumer cluster needs.
+        consumerIngressGrants = if platformSide == null then [ ] else platformSide.ingressGrants;
         # A cluster processor builds outside any package, with the core
         # constructor. Its `ctx.emit.mkResource` writes `kix.run/derived-by`
         # with the hook's name, as an instance hook's emitter does.
@@ -842,7 +844,6 @@ in
               name
               cfg
               realNsNames
-              nsResources
               mergedInstances
               clusterInstances
               peekedMetas
@@ -869,7 +870,6 @@ in
           ++ (if ns.limits != null then [ ns.limits ] else [ ])
           ++ builtins.attrValues ns.netpols
         ) realNsNames)
-        ++ (if platformSide == null then [ ] else platformSide.resources)
         ++ clusterHookResources;
 
       # Remove Nix string context from the manifest list consumed by the CLI,

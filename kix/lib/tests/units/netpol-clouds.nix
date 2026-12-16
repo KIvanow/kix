@@ -48,11 +48,14 @@ let
           cluster.roles = lib.optionalAttrs (cniRole != null) { cni = cniRole; };
         };
       };
-      result = m.config.content.hooks.clusterProcessors.netpol {
+      # The second entry of the module's `mkMerge` holds the hooks that
+      # `networkPolicy.enable` turns on.
+      result = (builtins.elemAt m.config.contents 1).content.hooks.clusterProcessors.netpol {
         cluster.findRoleProvider = _: null;
         nsResources = { };
         realNsNames = [ ];
         resources = [ ];
+        consumerIngressGrants = [ ];
       };
     in
     (builtins.head result.checks).thrown or null;
@@ -235,6 +238,101 @@ in
       && lib.hasInfix "Declare a `cilium` instance" unset
     )
     || throw "missing-enforcer error: exclusive ${toString exclusive}; shadowable ${toString shadowable}; unset ${toString unset}";
+
+  # `platformIntents` on an instance is refused with the change id, whether
+  # or not network policy is on.
+  netpol-clouds-instance-platform-intents-refused =
+    let
+      checkOf =
+        instances:
+        let
+          m = (helpers.loadCaughtFull ../../plugins/netpol/module.nix) {
+            inherit lib;
+            config = {
+              networkPolicy.enable = false;
+              inherit instances;
+            };
+          };
+        in
+        builtins.head ((builtins.head m.config.contents).hooks.clusterProcessors.netpol-removed { }).checks;
+      refusal = checkOf {
+        kube-system.platform-dns.platformIntents.coredns-egress = { };
+        kube-system.other.platformIntents = { };
+      };
+      record = builtins.head (helpers.records refusal.thrown);
+    in
+    (
+      checkOf { kube-system.other.platformIntents = { }; } == null
+      && record.id == "K4799"
+      && lib.hasInfix "instances.kube-system.platform-dns" record.message
+      && !(lib.hasInfix "instances.kube-system.other" record.message)
+      && lib.hasInfix "networkPolicy.platformIntents" record.fix
+    )
+    || throw "instance platformIntents refusal: ${builtins.toJSON refusal}";
+
+  # The standard enforcer and Cilium admit a consumer's namespaces by label.
+  netpol-clouds-namespace-ingress-rule =
+    let
+      args = {
+        namespaceLabels."kix.run/consumer" = "acme";
+        ports = [
+          {
+            port = 5432;
+            targetPort = 5433;
+          }
+        ];
+      };
+      standard =
+        ((import ../../plugins/netpol/standard.nix { inherit lib; }).mkNetpol {
+          platform = {
+            provider = "gke";
+            ipBlockSelectsPods = false;
+            ipBlockSelectsNodes = false;
+            ipBlockSeesServiceAddress = false;
+            podRangeHoldsOnlyPods = true;
+            nodeRangeHoldsOnlyNodes = true;
+            podStartsBeforePolicy = false;
+          };
+          network = { };
+        }).mkNamespaceIngressRule
+          args;
+    in
+    (
+      standard == {
+        from = [ { namespaceSelector.matchLabels."kix.run/consumer" = "acme"; } ];
+        ports = [
+          {
+            port = 5433;
+            protocol = "TCP";
+          }
+        ];
+      }
+      &&
+        cilium.mkNamespaceIngressRule args == {
+          fromEndpoints = [
+            {
+              matchLabels."k8s:io.cilium.k8s.namespace.labels.kix.run/consumer" = "acme";
+              matchExpressions = [
+                {
+                  key = "k8s:io.kubernetes.pod.namespace";
+                  operator = "Exists";
+                }
+              ];
+            }
+          ];
+          toPorts = [
+            {
+              ports = [
+                {
+                  port = "5433";
+                  protocol = "TCP";
+                }
+              ];
+            }
+          ];
+        }
+    )
+    || throw "namespace ingress rule: standard ${builtins.toJSON standard}, cilium ${builtins.toJSON (cilium.mkNamespaceIngressRule args)}";
 
   # `selector`, `ingress`, and `egress` render a Cilium spec. Without an
   # enforcer the helper returns null and never reads the rules.

@@ -11,8 +11,8 @@
 # consumer may hold `*`, which grants every namespace not owned by the platform
 # or matched by another consumer's pattern (recorded in `claimedNamespaces`).
 #
-# `platform` validates `consumers`, generates ingress policies for granted
-# services, and writes the interface files. `interface` loads an interface file
+# `platform` validates `consumers`, describes the ingress each granted service
+# needs (the netpol plugin builds the policies), and writes the interface files. `interface` loads an interface file
 # as a cluster module. `consumer` stamps the consumer's namespaces, rejects
 # resources outside the grant, and records the interface in the Activation
 # resource.
@@ -210,7 +210,6 @@ in
       name,
       cfg,
       realNsNames,
-      nsResources,
       mergedInstances,
       clusterInstances,
       peekedMetas,
@@ -259,50 +258,29 @@ in
             roles = (peekedMetas.${ns}.${inst}).roles or [ ];
           };
 
-      # Generate ingress NetworkPolicies allowing consumer namespaces to reach
-      # granted Services. Emit these policies only when `networkPolicy.enable`
-      # is true; otherwise an allow policy would isolate the Service's pods from
-      # other traffic.
-      ingressPolicies =
-        if !(cfg.networkPolicy.enable or false) then
-          [ ]
-        else
-          lib.concatLists (
-            lib.mapAttrsToList (
-              consumer: c:
-              lib.concatMap (
-                key:
-                let
-                  svc = instanceOf consumer key;
-                in
-                lib.optional ((svc.root.kind or "") == "Service" && (svc.root.spec.selector or { }) != { }) (
-                  k8s.mkResource {
-                    apiVersion = "networking.k8s.io/v1";
-                    kind = "NetworkPolicy";
-                    name = "kix-consumer-${consumer}-${svc.inst}";
-                    namespace = nsResources.${svc.ns};
-                    labels = {
-                      "app.kubernetes.io/managed-by" = "kix";
-                      ${consumerLabel} = consumer;
-                    };
-                    spec = {
-                      podSelector.matchLabels = lib.mapAttrs (_: plain) svc.root.spec.selector;
-                      policyTypes = [ "Ingress" ];
-                      ingress = [
-                        {
-                          from = [ { namespaceSelector.matchLabels.${consumerLabel} = consumer; } ];
-                          ports = map (p: {
-                            port = p.targetPort or p.port;
-                            protocol = p.protocol or "TCP";
-                          }) (svc.root.spec.ports or [ ]);
-                        }
-                      ];
-                    };
-                  }
-                )
-              ) c.services
-            ) consumers
-          );
+      # Describe the ingress each granted Service needs: the consumer's
+      # namespaces carry `consumerLabel`, and the netpol plugin builds the
+      # policy with the cluster's enforcer. A Service without a selector has
+      # no pods to admit traffic to.
+      ingressGrants = lib.concatLists (
+        lib.mapAttrsToList (
+          consumer: c:
+          lib.concatMap (
+            key:
+            let
+              svc = instanceOf consumer key;
+            in
+            lib.optional ((svc.root.kind or "") == "Service" && (svc.root.spec.selector or { }) != { }) {
+              name = "kix-consumer-${consumer}-${svc.inst}";
+              namespace = svc.ns;
+              labels.${consumerLabel} = consumer;
+              selector = lib.mapAttrs (_: plain) svc.root.spec.selector;
+              ports = svc.root.spec.ports or [ ];
+              namespaceLabels.${consumerLabel} = consumer;
+            }
+          ) c.services
+        ) consumers
+      );
 
       interfaceOf = consumer: c: {
         inherit version consumer;
@@ -355,7 +333,7 @@ in
       }
     else
       {
-        resources = ingressPolicies;
+        inherit ingressGrants;
         interfaces = files;
         recordConsumers = lib.mapAttrs (_: file: {
           interface = plain file;

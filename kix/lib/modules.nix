@@ -315,19 +315,6 @@ in
                   a ref does not activate one.
                 '';
               };
-              platformIntents = lib.mkOption {
-                type = lib.types.attrsOf lib.types.anything;
-                default = { };
-                description = ''
-                  Platform connectivity intents for this import instance's
-                  pre-installed pods. Each intent declares enforcer-agnostic
-                  connectivity requirements (same schema as
-                  networkPolicy.platformIntents). When an enforcer is available,
-                  the intents are materialized into CNP resources and injected
-                  as extraDeps on the import's marker. This establishes the
-                  dependency chain: workload → import marker → CNPs → enforcer.
-                '';
-              };
               optional = lib.mkOption {
                 type = lib.types.bool;
                 default = false;

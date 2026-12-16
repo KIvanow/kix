@@ -31,7 +31,7 @@ let
     (edge.targetDeployed or true) || builtins.elem edge.targetNamespace defaultDenyNamespaces;
 in
 {
-  buildWorkloadCnps =
+  workloadPolicies =
     {
       emit,
       instanceName,
@@ -50,7 +50,7 @@ in
       networkPolicyEnforcer ? null,
     }:
     let
-      cnps =
+      policies =
         if networkPolicyEnforcer == null || hostNetwork then
           [ ]
         else
@@ -106,14 +106,14 @@ in
 
             ingressRules = lib.unique (selfIngress ++ intentRules.ingressRules);
 
-            wName = workloadInput.name or (fail "buildWorkloadCnps: workloadInput.name is required");
+            wName = workloadInput.name or (fail "workloadPolicies: workloadInput.name is required");
 
             # Edges from ServiceRef markers or indirect references have
             # `service = null`. When a backing Service resource exists,
             # store-path context still orders the policy after it.
             serviceDeps = builtins.filter (s: s != null) (map (e: e.service) edges);
 
-            egressCnp =
+            egressPolicy =
               if !enforced.egress then
                 null
               else
@@ -127,7 +127,7 @@ in
                   };
                 };
 
-            ingressCnp =
+            ingressPolicy =
               if !enforced.ingress || ingressRules == [ ] then
                 null
               else
@@ -141,7 +141,7 @@ in
                   };
                 };
 
-            callerIngressCnps =
+            callerIngressPolicies =
               if !enforced.ingress then
                 [ ]
               else
@@ -172,15 +172,15 @@ in
           in
           builtins.filter (c: c != null) (
             [
-              egressCnp
-              ingressCnp
+              egressPolicy
+              ingressPolicy
             ]
-            ++ callerIngressCnps
+            ++ callerIngressPolicies
           );
 
     in
     {
-      inherit cnps;
+      inherit policies;
     };
 
   processInstance =
@@ -394,7 +394,7 @@ in
             targetDeployed = !(f.payload.imported or false);
           }) r.absorbedEndpointFacts;
 
-          egressCnp =
+          egressPolicy =
             if !enforced.egress then
               [ ]
             else
@@ -434,7 +434,7 @@ in
                 })
               ];
 
-          callerIngressCnps =
+          callerIngressPolicies =
             if !enforced.ingress then
               [ ]
             else
@@ -460,7 +460,7 @@ in
                 }
               ) (builtins.filter (writesIngressOver defaultDenyNamespaces) crEdges);
         in
-        egressCnp ++ callerIngressCnps
+        egressPolicy ++ callerIngressPolicies
       ) terminatingCrs;
 
       warnings =
@@ -556,4 +556,42 @@ in
           inherit (core) clusterScoped;
         }
       ) networkConfig.platformIntents;
+
+  # Return one ingress policy for each service a platform cluster grants a
+  # consumer. Each grant (`eval/consumers.nix`) gives the policy's `name`,
+  # `namespace`, and `labels`, the Service's pod `selector` and `ports`,
+  # and the `namespaceLabels` every consumer namespace carries.
+  consumerIngressPolicies =
+    {
+      mkResource,
+      grants,
+      nsResources,
+      enforced,
+      networkPolicyEnforcer ? null,
+    }:
+    if networkPolicyEnforcer == null || !enforced.ingress then
+      [ ]
+    else
+      let
+        enforcerApi = networkPolicyEnforcer.netpol;
+      in
+      map (
+        grant:
+        enforcerApi.mkPolicy {
+          inherit mkResource;
+          inherit (grant) selector;
+          ingress = [
+            (enforcerApi.mkNamespaceIngressRule {
+              inherit (grant) namespaceLabels ports;
+            })
+          ];
+          extraArgs = {
+            inherit (grant) name;
+            namespace = nsResources.${grant.namespace};
+            labels = grant.labels // {
+              "app.kubernetes.io/managed-by" = "kix";
+            };
+          };
+        }
+      ) grants;
 }

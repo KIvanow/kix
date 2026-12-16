@@ -661,7 +661,7 @@ in
               serviceName = svc.name;
             };
 
-      # Seal a workload `podWorkload` has shaped and checked: run edge
+      # Seal a workload `checkAndSealWorkload` has checked: run edge
       # analysis and the workload interceptors, merge their pod spec fields
       # and requirements, and seal it with `sealResource`.
       sealWorkload =
@@ -907,44 +907,105 @@ in
             ++ ownWarnings (builtins.concatMap (c: if builtins.isList c then c else [ ]) checks);
         };
 
-      # Build a pod workload of `kind` from `attrs`: shape its pod template,
-      # run the pod checks, and seal it through `sealWorkload`. Every pod
-      # builder is a front end of this one pipeline, and
-      # `core/workload-kinds.nix` gives each kind's differences: where its pod
-      # template sits, whether `spec.selector` claims its pods, whether it
-      # serves, and whether it reruns.
+      # Check and seal pod workload `workload`, a manifest-shaped set of
+      # `kind`, and return it sealed through `sealWorkload`. Every pod builder
+      # ends here: a typed builder after `shapeWorkload`, and
+      # `mkHelmWorkload` with the object the chart rendered. The checks read
+      # the workload as it will be sealed, at the pod template path
+      # `core/workload-kinds.nix` gives for the kind.
       #
-      # A typed builder (`fromChart = false`) shapes the template. It turns
-      # `serviceAccount` into `serviceAccountName`, adds the selector labels
-      # and the cloud identity to the template, writes `spec.selector`, and
-      # labels the workload. A serving kind also gets
-      # `app.kubernetes.io/name`, and a Job gets the rerun rule. A chart
-      # object (`fromChart = true`) is rendered already, so Kix checks and
-      # seals it as the chart wrote it.
+      # Every kind runs the same checks. `checkSelectorSubset` runs when the
+      # workload has `spec.selector.matchLabels`, so a CronJob, and a Job
+      # that lets Kubernetes generate its selector, skip it. `checkDaemonSet`
+      # and `checkSpreadFeasible` find nothing to refuse on a kind that is not
+      # a DaemonSet or has no `spec.replicas`. `checks` holds the checks only
+      # one kind of caller runs, such as those on a builder's own arguments.
       #
-      # Every kind runs the same checks, except where one cannot apply:
-      # - `checkSelectorSubset` needs a selector, so a CronJob skips it.
-      # - A chart object skips `refuseOwnArguments`, because the chart, not a
-      #   builder call, sets `apiVersion` and `kind`. It skips
-      #   `checkNamespacedRefs`, because chart templates name their Secrets and
-      #   ConfigMaps with plain strings; the cross-resource checks resolve
-      #   those names. It checks duplicate names with
-      #   `checkDuplicateNamesChart`, which allows a repeated env name, because
-      #   charts often append overrides and the API server keeps the last.
-      # `checkDaemonSet` and `checkSpreadFeasible` find nothing to refuse on a
-      # kind that is not a DaemonSet or has no `spec.replicas`.
-      podWorkload =
+      # `selector` is the labels that claim the workload's pods, for edge
+      # analysis and the interceptors. It is read lazily, so a workload whose
+      # selector no reader needs builds without one.
+      checkAndSealWorkload =
+        {
+          kind,
+          builder,
+          workload,
+          selector,
+          checks,
+          # The error id a named-port refusal carries, as `{ id = ...; }`, or
+          # `{ }`.
+          namedPortsId,
+          workloadCeiling,
+          workloadCeilingReason,
+          cloudIdentityEgress,
+          fromChart,
+          networkDeps,
+        }:
+        let
+          name = workload.name or workload.metadata.name or "?";
+          spec = workload.spec or { };
+          template = podSpecLib.podTemplateOf workload;
+          templateSpec = template.spec or { };
+        in
+        withChecks
+          (
+            checks
+            ++ [
+              (validators.checkDaemonSet kind)
+              (validators.checkSpreadFeasible {
+                inherit kind name templateSpec;
+                replicas = spec.replicas or null;
+              })
+              (validators.checkPrivileged templateSpec)
+              (validators.checkCriticalPriority templateSpec)
+            ]
+            ++ lib.optional (spec ? selector.matchLabels) (
+              validators.checkSelectorSubset spec.selector.matchLabels (template.metadata.labels or { }) kind
+            )
+            ++ [
+              (validators.checkNamedPorts namedPortsId templateSpec)
+              (validators.checkContainerResources templateSpec)
+              (validators.checkFieldRefs templateSpec)
+            ]
+          )
+          (sealWorkload {
+            inherit
+              selector
+              workloadCeiling
+              workloadCeilingReason
+              cloudIdentityEgress
+              builder
+              fromChart
+              networkDeps
+              ;
+            workloadInput = workload;
+            workloadKind = kind;
+            hostNetwork = templateSpec.hostNetwork or false;
+          });
+
+      # Build a pod workload of `kind` from the arguments `attrs` of typed
+      # builder `builder`, and check and seal it. `core/workload-kinds.nix`
+      # gives each kind's differences: where its pod template sits, whether
+      # `spec.selector` claims its pods, whether it serves, and whether it
+      # reruns.
+      #
+      # Shaping turns `serviceAccount` into `serviceAccountName`, adds the
+      # selector labels and the cloud identity to the template, writes
+      # `spec.selector`, and labels the workload. A serving kind also gets
+      # `app.kubernetes.io/name`, and a Job gets the rerun rule. A builder
+      # call adds three checks a chart object does not run:
+      # `refuseOwnArguments` and the `availability` ceiling read the call's
+      # arguments, and `checkNamespacedRefs` needs the string context of the
+      # names, which chart templates do not have.
+      shapeWorkload =
         {
           kind,
           apiVersion,
-          # The builder the package called, named in errors.
           builder,
-          fromChart ? false,
         }:
         attrs:
         let
-          kindInfo = workloadKinds.kinds.${kind} or { };
-          name = attrs.name or attrs.metadata.name or "?";
+          kindInfo = workloadKinds.kinds.${kind};
+          name = attrs.name or "?";
           hasSelector = kindInfo.selector or false;
           serves = kindInfo.serves or false;
           templatePath = workloadKinds.templatePathOf kind;
@@ -957,40 +1018,32 @@ in
           };
           templateMeta = template.metadata or { };
           rawTemplateSpec = template.spec or { };
-          templateSpec = if fromChart then rawTemplateSpec else _expandServiceAccount rawTemplateSpec;
-          hostNetwork = templateSpec.hostNetwork or false;
+          templateSpec = _expandServiceAccount rawTemplateSpec;
 
           # The labels that claim the workload's pods: `spec.selector` when
-          # the kind has one, and otherwise the template labels. A typed
-          # CronJob without template labels gets the scope's selector labels.
+          # the kind has one, and otherwise the template labels. A CronJob
+          # without template labels gets the scope's selector labels.
           selector =
             if hasSelector && rawSpec ? selector.matchLabels then
               rawSpec.selector.matchLabels
-            else if !fromChart && (kindInfo.selectorRequired or false) then
+            else if kindInfo.selectorRequired or false then
               fail {
                 message = "${kind} '${name}' (built with ${builder}) is missing spec.selector.matchLabels.";
                 fix = "Set `spec.selector.matchLabels = scope.selectorLabels;` in the ${builder} call.";
               }
             else if templateMeta ? labels then
               templateMeta.labels
-            else if !fromChart && !hasSelector then
+            else if !hasSelector then
               selectorLabels
             else
               fail {
-                message = "${kind} '${name}' (built with ${builder}) ${
-                  if hasSelector then "sets neither spec.selector.matchLabels nor" else "does not set"
-                } ${templatePathText}.metadata.labels, so Kix cannot tell which pods are its own.";
-                fix = "Set `${templatePathText}.metadata.labels`${
-                  lib.optionalString (!fromChart) ", for example to `scope.selectorLabels`"
-                }.";
+                message = "${kind} '${name}' (built with ${builder}) sets neither spec.selector.matchLabels nor ${templatePathText}.metadata.labels, so Kix cannot tell which pods are its own.";
+                fix = "Set `${templatePathText}.metadata.labels`, for example to `scope.selectorLabels`.";
               };
 
-          # A chart names its ServiceAccount with a plain string, so only a
-          # typed builder's pod can carry a cloud identity.
           identity = podCloudIdentity {
-            inherit kind;
+            inherit kind rawTemplateSpec;
             subject = "${kind} `${name}`";
-            rawTemplateSpec = if fromChart then { } else rawTemplateSpec;
           };
 
           # Workload labels: `app.kubernetes.io/name` on a serving kind, then
@@ -1004,14 +1057,11 @@ in
           appName = lib.optionalAttrs serves { "app.kubernetes.io/name" = instanceName; };
           workloadLabels = appName // selector // (attrs.labels or { });
           templateLabels =
-            if fromChart then
-              templateMeta.labels or { }
-            else
-              lib.optionalAttrs serves {
-                "app.kubernetes.io/name" = workloadLabels."app.kubernetes.io/name";
-              }
-              // selector
-              // (templateMeta.labels or { });
+            lib.optionalAttrs serves {
+              "app.kubernetes.io/name" = workloadLabels."app.kubernetes.io/name";
+            }
+            // selector
+            // (templateMeta.labels or { });
 
           # Return `obj` with `value` at `path`.
           setAt =
@@ -1046,103 +1096,106 @@ in
           };
 
           workloadCeiling = workloadCeilingOf kind attrs;
-
-          workloadInput =
-            if fromChart then
-              # `networkDeps` goes to edge analysis only, so its store context
-              # does not enter the manifest.
-              removeAttrs attrs [ "networkDeps" ] // { inherit apiVersion kind; }
-            else
-              removeAttrs attrs [
-                "spec"
-                "availability"
-              ]
-              // {
-                inherit apiVersion kind;
-                spec = shapedSpec;
-                labels = workloadLabels;
-              }
-              // lib.optionalAttrs (rerunAnnotations != { } || identity.annotations != { }) {
-                annotations = rerunAnnotations // (attrs.annotations or { }) // identity.annotations;
-              };
-
-          # Typed Jobs and CronJobs gained the named-port check with the
-          # change K1147 names.
-          namedPortsId = lib.optionalAttrs (!fromChart && !serves) { id = "K1147"; };
         in
-        withChecks
-          (
-            lib.optional (!fromChart) (refuseOwnArguments builder (workloadKindFixes builder) attrs)
-            ++ [
-              workloadCeiling
-              (validators.checkDaemonSet kind)
-              (validators.checkSpreadFeasible {
-                inherit kind name templateSpec;
-                replicas = rawSpec.replicas or null;
-              })
-              (validators.checkPrivileged templateSpec)
-              (validators.checkCriticalPriority templateSpec)
+        checkAndSealWorkload {
+          inherit
+            kind
+            builder
+            selector
+            workloadCeiling
+            ;
+          workload =
+            removeAttrs attrs [
+              "spec"
+              "availability"
             ]
-            ++ lib.optional hasSelector (validators.checkSelectorSubset selector templateLabels kind)
-            ++ lib.optional (!fromChart) (validators.checkNamespacedRefs templateSpec)
-            ++ [
-              (validators.checkNamedPorts namedPortsId templateSpec)
-              (validators.checkContainerResources templateSpec)
-              (
-                if fromChart then
-                  validators.checkDuplicateNamesChart templateSpec
-                else
-                  validators.checkDuplicateNames templateSpec
-              )
-              (validators.checkFieldRefs templateSpec)
-            ]
-          )
-          (sealWorkload {
-            inherit
-              workloadInput
-              selector
-              hostNetwork
-              workloadCeiling
-              builder
-              fromChart
-              ;
-            workloadKind = kind;
-            workloadCeilingReason = attrs.availability.reason or null;
-            cloudIdentityEgress = identity.egress;
-            networkDeps = if fromChart then attrs.networkDeps or [ ] else [ ];
-          });
+            // {
+              inherit apiVersion kind;
+              spec = shapedSpec;
+              labels = workloadLabels;
+            }
+            // lib.optionalAttrs (rerunAnnotations != { } || identity.annotations != { }) {
+              annotations = rerunAnnotations // (attrs.annotations or { }) // identity.annotations;
+            };
+          checks = [
+            (refuseOwnArguments builder (workloadKindFixes builder) attrs)
+            workloadCeiling
+            (validators.checkNamespacedRefs templateSpec)
+            (validators.checkDuplicateNames templateSpec)
+          ];
+          # A probe in a Job or a CronJob that names an undeclared port
+          # refuses with K1147, the change record that explains the refusal.
+          namedPortsId = lib.optionalAttrs (!serves) { id = "K1147"; };
+          workloadCeilingReason = attrs.availability.reason or null;
+          cloudIdentityEgress = identity.egress;
+          fromChart = false;
+          networkDeps = [ ];
+        };
 
       mkWorkload =
         apiVersion: kind:
-        podWorkload {
+        shapeWorkload {
           inherit apiVersion kind;
           builder = builderFor.${kind};
         };
 
-      mkJob = podWorkload {
+      mkJob = shapeWorkload {
         apiVersion = "batch/v1";
         kind = "Job";
         builder = builderFor.Job;
       };
 
-      mkCronJob = podWorkload {
+      mkCronJob = shapeWorkload {
         apiVersion = "batch/v1";
         kind = "CronJob";
         builder = builderFor.CronJob;
       };
 
-      # Check and seal a workload a Helm chart rendered.
+      # Check and seal a workload a Helm chart rendered, as the chart wrote
+      # it. It checks duplicate names with `checkDuplicateNamesChart`, which
+      # allows a repeated env name, because charts often append overrides
+      # and the API server keeps the last.
       mkHelmWorkload =
         attrs:
-        podWorkload {
+        let
           kind =
             attrs.kind or (fail {
               message = "mkHelmWorkload: kind is required.";
             });
-          apiVersion = attrs.apiVersion or "apps/v1";
+          hasSelector = workloadKinds.kinds.${kind}.selector or false;
+          spec = attrs.spec or { };
+          template = podSpecLib.podTemplateOf {
+            inherit kind spec;
+          };
+          templatePathText = lib.concatStringsSep "." (workloadKinds.templatePathOf kind);
+        in
+        checkAndSealWorkload {
+          inherit kind;
           builder = "scope.mkHelmWorkload";
+          # `networkDeps` goes to edge analysis only, so its store context
+          # does not enter the manifest.
+          workload = removeAttrs attrs [ "networkDeps" ] // {
+            inherit kind;
+            apiVersion = attrs.apiVersion or "apps/v1";
+          };
+          selector =
+            if hasSelector && spec ? selector.matchLabels then
+              spec.selector.matchLabels
+            else
+              template.metadata.labels or (fail {
+                message =
+                  "mkHelmWorkload (${kind}): "
+                  + lib.optionalString hasSelector "spec.selector.matchLabels or "
+                  + "${templatePathText}.metadata.labels is required.";
+              });
+          checks = [ (validators.checkDuplicateNamesChart (template.spec or { })) ];
+          namedPortsId = { };
+          workloadCeiling = null;
+          workloadCeilingReason = null;
+          cloudIdentityEgress = [ ];
           fromChart = true;
-        } attrs;
+          networkDeps = attrs.networkDeps or [ ];
+        };
 
       mkOptional =
         cond: builder:

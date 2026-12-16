@@ -216,6 +216,40 @@ in
     )
     || throw "a chart Deployment without template labels built";
 
+  # A chart Job with neither a selector nor template labels builds, because
+  # Kubernetes generates its selector and nothing reads it without network
+  # policy. So does one whose selector has only `matchExpressions`.
+  pod-workload-pipeline-chart-job-without-selector-builds =
+    let
+      chartJob =
+        spec:
+        clusterOf [ ] (
+          packageOf (
+            scope:
+            scope.mkHelmWorkload {
+              apiVersion = "batch/v1";
+              kind = "Job";
+              name = "task";
+              inherit spec;
+            }
+          )
+        );
+      template.spec = {
+        restartPolicy = "Never";
+        containers = [ container ];
+      };
+    in
+    (
+      !(evalFails (chartJob {
+        inherit template;
+      }))
+      && !(evalFails (chartJob {
+        inherit template;
+        selector.matchExpressions = [ ];
+      }))
+    )
+    || throw "a chart Job without a selector or template labels failed to build";
+
   # `references` lists every object a pod spec names, with where it sits.
   pod-workload-pipeline-references =
     let

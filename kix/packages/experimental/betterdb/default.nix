@@ -219,7 +219,7 @@ in
     owner = "platform";
     availability = {
       max = "none";
-      reason = "BetterDB runs its pollers, anomaly baselines, and MONITOR captures in every process with no leader election, so a second replica polls the Valkey again and keeps its own history.";
+      reason = "BetterDB runs its pollers, anomaly baselines, and MONITOR captures in each pod without leader election, so a second replica would poll the same server again and keep separate history.";
     };
     warnings.memoryStorage.description = "`storageType` is \"memory\", so BetterDB keeps users, connections, and metric history in memory and loses them on every restart";
   };
@@ -233,8 +233,8 @@ in
     lib.optional (config.storageType == "memory") {
       rule = "memoryStorage";
       option = "storageType";
-      message = "storageType is \"memory\": every restart drops BetterDB's users, connections, and metric history, and the next visitor can register as the owner.";
-      fix = "Set storageType = \"postgres\" and add a PostgreSQL database (such as a stackgres-database instance) in this namespace or connect one with deps.database.";
+      message = "storageType is \"memory\": every restart erases BetterDB's users, connections, and metric history, and the next visitor can register as the owner.";
+      fix = "Set storageType = \"postgres\" and add a PostgreSQL database (such as a stackgres-database instance) in this namespace, or connect one with deps.database.";
     };
 
   options = {
@@ -256,7 +256,7 @@ in
       };
     };
     env = kix.options.env // {
-      description = "Extra environment variables for BetterDB settings. Each value can be a string, a `fieldRef` source, or a `secretKeyRef` source for a Secret managed outside Kix with `kix.untrackedRef`; credential variables such as `BETTERDB_LICENSE_KEY` require a `secretKeyRef`. The package sets the Valkey, database, and secret variables from dependencies. Defaults: `BETTERDB_TELEMETRY`, `CVE_ENABLED`, and `OTEL_INGEST_ENABLED` are `\"false\"`, `AUTH_BROKER_DISABLED` is `\"true\"`, and `AUTH_PUBLIC_URL` matches the route URL.";
+      description = "Extra environment variables for BetterDB settings. Each value can be a string, a `fieldRef` source, or a `secretKeyRef` source naming a Secret managed outside Kix with `kix.untrackedRef`. Credential variables such as `BETTERDB_LICENSE_KEY` require a `secretKeyRef`. The package sets the Valkey, database, and secret variables from dependencies. Defaults: `BETTERDB_TELEMETRY`, `CVE_ENABLED`, and `OTEL_INGEST_ENABLED` are `\"false\"`, `AUTH_BROKER_DISABLED` is `\"true\"`, and `AUTH_PUBLIC_URL` matches the route URL.";
     };
     storageType = lib.mkOption {
       type = lib.types.enum [
@@ -317,7 +317,7 @@ in
             scope.fail {
               dependency = "database";
               message = "storageType is \"postgres\", but no database dependency was found.";
-              fix = "Add a PostgreSQL database (such as a stackgres-database instance) in this namespace or connect one with deps.database, or set storageType = \"memory\" to keep data in memory.";
+              fix = "Add a PostgreSQL database (such as a stackgres-database instance) in this namespace, connect one with deps.database, or set storageType = \"memory\" to keep data in memory.";
             }
           else
             null;

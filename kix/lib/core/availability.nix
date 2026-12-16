@@ -208,8 +208,11 @@ let
     }) topology.failureDomainKeys;
 
   # Resolve an instance's effective availability level from `instanceOverride`
-  # or `clusterDefault`, cap it at `ceiling` (`meta.availability.max`), and
-  # validate it against the cluster's capabilities.
+  # or `clusterDefault`, and cap it at `ceiling` (`meta.availability.max`).
+  # `substrateProblem` is the error for a level the cluster's capabilities
+  # cannot offer, or null. Resolving does not raise it, because an inactive
+  # optional instance deploys nothing. `eval/availability.nix` raises it for
+  # each instance Kix deploys.
   resolve =
     {
       capabilities,
@@ -234,7 +237,7 @@ let
       requested = if instanceOverride != null then instanceOverride else clusterDefault;
       requestedFrom =
         if instanceOverride != null then
-          "instances.${where}.availability"
+          "instances.${builtins.replaceStrings [ "/" ] [ "." ] where}.availability"
         else
           "cluster.availability.default";
       overSubstrate = rank requested > rank sub.level;
@@ -245,23 +248,24 @@ let
           "two or more cluster.capabilities.availabilityZones"
         else
           "cluster.capabilities.multiNode = true";
-      _substrateCheck =
+    in
+    {
+      inherit
+        level
+        requested
+        capped
+        ;
+      substrateProblem =
         if overSubstrate && sub.certain then
-          fail {
-            message = "${where}: ${requestedFrom} = \"${requested}\", which requires ${needs}, and this cluster's capabilities offer at most \"${sub.level}\".";
+          {
+            instance = where;
+            message = "${requestedFrom} is \"${requested}\", which requires ${needs}, but this cluster's capabilities support at most \"${sub.level}\". Kix stopped the build.";
             fix =
               "Lower ${requestedFrom} to \"${sub.level}\" (or lower)."
               + "\nIf this cluster has the required nodes or zones, declare ${needs} in your cluster definition.";
           }
         else
           null;
-    in
-    builtins.seq _substrateCheck {
-      inherit
-        level
-        requested
-        capped
-        ;
       ceiling = packageCeiling;
       ceilingReason = if packageCeiling == null then null else ceilingReason;
       substrate = sub;

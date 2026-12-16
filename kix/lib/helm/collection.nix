@@ -4,7 +4,6 @@
 { lib }:
 
 let
-  inherit (import ../core/error.nix { inherit lib; }) fail;
   helmDag = import ../helm-dag.nix { inherit lib; };
   helpers = import ../eval/helpers.nix { inherit lib; };
 in
@@ -84,7 +83,10 @@ in
               found = find kind name;
             in
             if found == null then
-              fail "importChart: no resource found with kind=${kind} name=${name} in chart ${releaseName}"
+              failChart {
+                message = "importChart (${releaseName}): `get \"${kind}\" \"${name}\"` matched no resource rendered by the chart, so Kix stopped the build.";
+                fix = "Pass the kind and name of a resource the chart renders, or call `find` when the resource is optional (`find` returns `null` if it is missing).";
+              }
             else
               found;
 
@@ -128,7 +130,10 @@ in
               key = "${kind}/${name}";
             in
             if !(builtins.any (r: r.kind == kind && r.name == name) wrappedResources) then
-              fail "importChart: replaceResource: no resource ${key} in chart ${releaseName}"
+              failChart {
+                message = "importChart (${releaseName}): `replaceResource \"${kind}\" \"${name}\"` matched no resource rendered by the chart, so Kix stopped the build.";
+                fix = "Pass the kind and name of a resource the chart renders.";
+              }
             else if needs ? ${key} then
               failChart {
                 message = "importChart (${releaseName}): `needs.\"${key}\"` is set on `importChart`, and `replaceResource` replaces `${key}`. Kix stopped the build because `importChart` entries do not apply to a replacement resource.";

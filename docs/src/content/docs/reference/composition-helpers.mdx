@@ -210,7 +210,7 @@ In `"ingress"` mode, when a `clusterIssuer` dependency is bound, `kix.expose` ap
 
 When a package needs custom routing outside `kix.expose`, use the lower-level builders directly with `scope.mkResource` or `scope.mkCR`:
 - `kix.ingress.fromService { name, host, path ? "/", pathType ? "Prefix", port ? null, className ? null, tls ? [ ], ... } svc` (returns an `Ingress` attribute set for `scope.mkResource`; extra attributes such as `annotations` and `labels` are forwarded)
-- `kix.httpRoute.fromService { name, host, parentRef, path ? "/", pathType ? "PathPrefix", port ? null, timeouts ? null, ... } svc` (returns an `HTTPRoute` attribute set for `scope.mkCR` or `scope.mkResource`)
+- `kix.httpRoute.fromService { name, host, parentRef, path ? "/", pathType ? "Prefix", port ? null, timeouts ? null, ... } svc` (returns an `HTTPRoute` attribute set for `scope.mkCR` or `scope.mkResource`; `pathType` accepts `"Prefix"` or `"PathPrefix"` for `PathPrefix`, `"Exact"`, or `"RegularExpression"`, and any other value fails the build)
 - `kix.httpRoute.fromPaths { name, host, parentRef, timeouts ? null, paths }` where `paths` is a list of `{ path; pathType ? "Prefix"; svc; port ? null; }` (returns an `HTTPRoute` attribute set for `scope.mkCR` or `scope.mkResource`)
 
 ---

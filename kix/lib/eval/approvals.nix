@@ -378,12 +378,12 @@ in
         ++ unusedIn true createdApprove (map (i: i.need) created);
     };
 
-  # Return the error text for an instance whose needs lack approval.
-  # `missing` is the `missing` list `check` returns.
+  # Return the error text for an instance whose needs lack approval. The
+  # error record names the instance, so the text names it only in the
+  # `Set:` line. `missing` is the `missing` list `check` returns.
   missingMessage =
     {
       instance,
-      package,
       missing,
       approve,
       unused ? [ ],
@@ -420,7 +420,7 @@ in
         entriesFor false (map (m: m.need) (builtins.filter (m: m.object != "created pods") missing))
         ++ entriesFor true (map (m: m.need) (builtins.filter (m: m.object == "created pods") missing));
     in
-    "${instance} (${package}) needs cluster approval for ${toString count} setting${
+    "This instance needs cluster approval for ${toString count} setting${
       lib.optionalString (count != 1) "s"
     }, so Kix stopped evaluation:"
     + lib.concatMapStrings objectBlock (lib.unique (map (m: m.object) missing))

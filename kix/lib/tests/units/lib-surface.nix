@@ -128,4 +128,19 @@ in
         };
       }
     )).success;
+
+  # A name the builder defines that is listed only for another set stops
+  # evaluation instead of leaving the set without it.
+  lib-surface-refuses-names-listed-for-other-sets =
+    !(builtins.tryEval (
+      surface.select {
+        audience = "clusters";
+        values = kixlib // {
+          withMounts = 1;
+        };
+        own = {
+          withMounts = 1;
+        };
+      }
+    )).success;
 }

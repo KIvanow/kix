@@ -174,10 +174,11 @@ in
         "hostPath /var/lo"
       ] partial
       && says [
-        "web/app (inline package test) needs cluster approval for 1 setting, so Kix stopped evaluation:"
+        "This instance needs cluster approval for 1 setting, so Kix stopped evaluation:"
         "(no reason given)"
         "Set:  instances.web.app.approve = { hostPath = [ \"/var/log/pods\" { path = \"/var/lib/agent\"; write = true; } ]; };"
       ] none
+      && map (f: f.package or null) none == [ "inline package test" ]
     )
     || throw "host paths: exact ${builtins.toJSON (messages exact)}; read-only ${builtins.toJSON (messages readOnly)}; partial ${builtins.toJSON (messages partial)}; none ${builtins.toJSON (messages none)}";
 
@@ -199,7 +200,7 @@ in
     (
       builtins.length extra == 1
       && says [
-        "`instances.web.app.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:\n  hostPID"
+        "`approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:\n  hostPID"
       ] extra
       && builtins.length allowed == 1
       && says [ "capabilities CHOWN" ] allowed
@@ -312,7 +313,7 @@ in
       builtins.length found == 1
       && says [
         "violates Pod Security level \"restricted\""
-        "relaxed only by instances.web.app.approve"
+        "relaxed only by this instance's `approve`"
       ] found
     )
     || throw "own level: ${builtins.toJSON (messages found)}";

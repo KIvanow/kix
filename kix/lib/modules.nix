@@ -1369,12 +1369,12 @@ in
         internal = true;
         default = _: _: null;
         description = ''
-          Function of type `clusterCtx -> { namespaceName ? null; instanceName ? null; } -> out`
-          returning the `out` of the cluster's network policy enforcer
-          package (for example Cilium), as that instance uses it. Returns
-          `null` when network policy is disabled, when no package provides
-          the enforcer, or when the instance asking is the enforcer itself.
-          `eval/instance.nix` reads this for `scope.networkPolicyEnforcer`.
+          Function `clusterCtx -> { namespaceName ? null; instanceName ? null; } -> out`
+          that returns the `out` of the cluster's network policy enforcer
+          (for example, Cilium) with `netpol` bound to the cluster's DNS peers.
+          Returns `null` when network policy is disabled, when no instance
+          provides the enforcer, or for the enforcer's own instance. Exposed to
+          packages as `scope.networkPolicyEnforcer`.
         '';
       };
       policyKindsFor = lib.mkOption {
@@ -1382,10 +1382,9 @@ in
         internal = true;
         default = _: [ "NetworkPolicy" ];
         description = ''
-          Function of type `clusterCtx -> [ kind ]` returning the policy kinds
-          the scorecard's `security.hasNetworkPolicy` rule accepts as a
-          namespace's network policy: `NetworkPolicy` and the enforcer's
-          `out.netpol.policyKinds`.
+          Function `clusterCtx -> [ kind ]` that returns the resource kinds
+          accepted by `security.hasNetworkPolicy` as a namespace's network
+          policy (`"NetworkPolicy"` plus the enforcer's `out.netpol.policyKinds`).
         '';
       };
     };

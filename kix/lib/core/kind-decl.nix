@@ -626,21 +626,24 @@ rec {
       # A custom resource may pass its own `readiness`, which replaces the
       # kind's rule for that resource. A kind whose ready state depends on the
       # resource's spec, such as a VirtualMachine that should run or stay
-      # stopped, needs one. It goes through the same validation as the kind's.
+      # stopped, needs one. It goes through the same validation as the kind's,
+      # and its errors go through `failHere`, which names the instance that
+      # builds the resource.
       readinessFor =
-        consumer: args:
+        failHere: args:
         if args.readiness or null == null then
           declaration.readiness
         else
-          validateReadiness fail (
-            "${kind} ${builtins.toJSON (args.name or null)}"
-            + lib.optionalString (consumer != null) " in ${consumer}"
-          ) "${group}/${kind}" args.readiness;
+          validateReadiness failHere "${kind} ${
+            builtins.toJSON (args.name or null)
+          }" "${group}/${kind}" args.readiness;
 
+      # Build a custom resource for `consumer`, "ns/instance" or null, whose
+      # errors go through `failHere`.
       crFor =
-        consumer: args:
+        consumer: failHere: args:
         let
-          readiness = readinessFor consumer args;
+          readiness = readinessFor failHere args;
         in
         removeAttrs args [
           "version"
@@ -665,7 +668,7 @@ rec {
           };
         };
 
-      cr = crFor null;
+      cr = crFor null fail;
 
       mkCR =
         consumerScope: args:
@@ -676,7 +679,7 @@ rec {
             else
               null;
           # Name scope.mkCR, the builder the package called, in errors.
-          enriched = crFor consumer args // {
+          enriched = crFor consumer (consumerScope.fail or fail) args // {
             _builder = "scope.mkCR";
           };
         in

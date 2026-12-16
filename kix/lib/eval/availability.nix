@@ -27,7 +27,8 @@ in
 {
   inherit availabilityOf;
 
-  # Return `{ guard, warnings }` for a managed instance. `guard` fails when a
+  # Return `{ guard, warnings }` for a managed instance. `guard` fails when
+  # the cluster's capabilities cannot offer the instance's level, or when a
   # workload runs more than one replica under a `none` ceiling, including a
   # workload that `partsOverlays` changed. `warnings` holds the instance's
   # resolution warnings and a warning for each workload in the root closure
@@ -107,7 +108,13 @@ in
         };
     in
     {
-      guard = if overReplicated == [ ] then null else fail (map overReplicatedMessage overReplicated);
+      guard =
+        let
+          problems =
+            lib.optional (availability.substrateProblem != null) availability.substrateProblem
+            ++ map overReplicatedMessage overReplicated;
+        in
+        if problems == [ ] then null else fail problems;
       warnings = ownWarnings (availability.warnings ++ shortfallWarnings);
     };
 

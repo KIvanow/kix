@@ -768,7 +768,7 @@ A package stops evaluation with `scope.fail` when something it was given cannot 
 _passwordCheck =
   if config.password != null then
     scope.fail {
-      id = "K9503";
+      id = "K0001";
       option = "password";
       message = "password was removed, because it put the password in plain text.";
       fix = "Give the password as the dependency `password`.";
@@ -797,7 +797,7 @@ _passwordCheck =
 Kix shows the error as:
 
 ```text
-[K9503] shop/db: password was removed, because it put the password in plain text.
+[K0001] shop/db: password was removed, because it put the password in plain text.
 Option: password
 Fix: Give the password as the dependency `password`.
 ```

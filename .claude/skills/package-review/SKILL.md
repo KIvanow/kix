@@ -509,7 +509,7 @@ I4 bitnami
 I7 pullPolicy = "Always"
 N1 kind = "\w*NetworkPolicy"
 N2 all-pods|to = "world"
-N5 entities =|k8s:io\.kubernetes\.pod\.namespace|endpointSelector|toEndpoints|fromEndpoints|mkEndpointSelector
+N5 entities =|k8s:io\.kubernetes\.pod\.namespace|endpointSelector|toEndpoints|fromEndpoints
 Mo2 kind = "(ServiceMonitor|PodMonitor|PrometheusRule)"
 Mo4 prometheus\.io/
 Mo5 job=~

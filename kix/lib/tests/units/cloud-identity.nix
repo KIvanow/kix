@@ -37,6 +37,7 @@ let
   evalCaught = helpers.loadCaught ../../eval {
     inherit lib k8s;
     self = ../../../..;
+    kixlib = helpers.loadCaught ../../vocab { inherit lib; };
   };
   k8s = import ../../core { inherit lib; };
   failedOf =
@@ -298,6 +299,7 @@ let
   evalCaughtFull = helpers.loadCaughtFull ../../eval {
     inherit lib k8s;
     self = ../../../..;
+    kixlib = helpers.loadCaughtFull ../../vocab { inherit lib; };
   };
 
   # A package with two credentials dependencies, `primary` and `backup`,

@@ -490,7 +490,7 @@ rec {
 
       # Record every requester of `<ns>/<inst>` for error messages that report an
       # auto-instantiated instance (meta.nix conflictsWith,
-      # hooks.findRoleProvider, and eval/checks/shared-objects.nix).
+      # roles.findRoleProvider, and eval/checks/shared-objects.nix).
       requestersOf = builtins.mapAttrs (_: ps: lib.unique (map (p: p.requester) ps)) (
         builtins.groupBy (p: instKey p.ns p.instName) autoInstanceList
       );

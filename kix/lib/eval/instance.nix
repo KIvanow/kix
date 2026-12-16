@@ -134,8 +134,9 @@ in
       # The cluster's scorecard rules, as `scorecard.rulesBySubject` returns
       # them. The cluster computes them once for all its instances.
       scorecardRules ? scorecard.rulesBySubject ((clusterConfig.scorecard or { }).rules or { }),
-      # Report whether namespace/instance renders. Read by import instances
-      # whose extraDeps may name another instance.
+      # Report whether namespace/instance renders. Only an import reads it,
+      # when its `out` or `extraDeps` name another instance.
+      # `evaluateImportInstance` receives it through `args`.
       isInstanceActive,
       # The package's metadata, read without evaluating the instance. The
       # cluster reads it once for every instance and passes it in.
@@ -179,7 +180,7 @@ in
 
         # The netpol plugin finds the enforcer and binds it to the DNS peers.
         # The enforcer's own instance gets null.
-        _networkPolicyEnforcer = clusterConfig.networkPolicy.enforcerFor clusterCtx {
+        _networkPolicyEnforcer = clusterConfig.networkPolicyEnforcer.outFor clusterCtx {
           inherit namespaceName instanceName;
         };
 

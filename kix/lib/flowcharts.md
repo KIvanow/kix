@@ -283,7 +283,9 @@ its own policies (a firewall can't depend on itself booting).
 
 netpol is a plugin. No file in `eval/` or `scope/` imports it; it registers one
 hook in each of the three phases above and reads a shared `ctx`. The pipeline
-reaches it only through those hooks and the option `networkPolicy.enforcerFor`.
+reaches it only through those hooks and the core options
+`networkPolicyEnforcer.outFor` and `networkPolicyEnforcer.policyKindsFor`, which
+the plugin sets.
 Any future cross-cutting layer plugs in the same way.
 
 ```

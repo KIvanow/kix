@@ -31,6 +31,7 @@ let
   evalCaught = helpers.loadCaught ../../eval {
     inherit lib k8s;
     self = ../../../..;
+    kixlib = helpers.loadCaught ../../vocab { inherit lib; };
   };
   mkClusterCaught =
     modules:
@@ -49,6 +50,7 @@ let
   evalRaw = loadRaw ../../eval {
     inherit lib k8s;
     self = ../../../..;
+    kixlib = loadRaw ../../vocab { inherit lib; };
   };
 
   contractCaught = helpers.caught ../../vocab/contract.nix { inherit lib; };

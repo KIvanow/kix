@@ -4,6 +4,8 @@
 {
   lib,
   k8s,
+  # The package vocabulary, as `kix/lib/default.nix` builds it.
+  kixlib,
   helm ? { },
   # The flake that defines these clusters (its `self`), or null when omitted.
   # Image sources record file paths relative to this flake.
@@ -12,7 +14,6 @@
 
 let
   rbac = import ../vocab/rbac.nix { inherit lib; };
-  kixlib = import ../vocab { inherit lib; };
   meta = import ../meta.nix { inherit lib; };
 
   scorecard = import ../scorecard.nix { inherit lib; };
@@ -20,7 +21,7 @@ let
   helpers = import ./helpers.nix { inherit lib; };
   edgeAnalysis = import ./edges.nix { inherit lib k8s; };
   roles = import ./roles.nix { inherit lib; };
-  hooks = import ./hooks.nix { inherit lib roles; };
+  hooks = import ./hooks.nix { inherit lib; };
   view = import ./view.nix { inherit lib helpers; };
   crd = import ../vocab/crd.nix { inherit lib; };
   scopeMod = import ../scope/default.nix {

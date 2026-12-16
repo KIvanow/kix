@@ -16,6 +16,7 @@ let
       lib
       k8s
       helm
+      kixlib
       self
       ;
   };

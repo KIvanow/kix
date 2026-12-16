@@ -6,10 +6,11 @@
 # scrape and consumer ingress policies, and the checks that an enforcer exists
 # and that every scrape path could be derived.
 #
-# `enforcerFor` is the one lookup of the enforcer, the provider of the
-# `network-policy-enforcer` role. It binds the cluster's DNS peers and gives the
-# enforcer's own instance none. `eval/instance.nix` reads it through the
-# option `networkPolicy.enforcerFor`.
+# `enforcerProviderOf` is the one lookup of the enforcer, the provider of the
+# `network-policy-enforcer` role. `enforcerFor` binds the cluster's DNS peers
+# and gives the enforcer's own instance none. The plugin publishes it and the
+# enforcer's policy kinds through the core options `networkPolicyEnforcer.*`,
+# which `eval/instance.nix` and `eval/cluster.nix` read.
 
 {
   config,
@@ -91,6 +92,16 @@ let
     else
       interface.bindDnsPeers cluster.dnsPeers provider.out;
 
+  # Return the policy kinds that count as a namespace's network policy:
+  # `NetworkPolicy` and the kinds the enforcer applies. The enforcer applies
+  # its kinds whether or not Kix writes policies, so this ignores `enable`.
+  policyKindsFor =
+    cluster:
+    let
+      provider = enforcerProviderOf cluster;
+    in
+    [ "NetworkPolicy" ] ++ (if provider == null then [ ] else provider.out.netpol.policyKinds or [ ]);
+
   # The instances that set the removed `platformIntents` option.
   instancesWithIntents = lib.concatLists (
     lib.mapAttrsToList (
@@ -145,20 +156,6 @@ in
               deny and every derived policy cover. The netpol plugin's policy
               builders take it, and `kix.operandPolicy` reads it through
               `scope.networkPolicyEnforced`.
-            '';
-          };
-          enforcerFor = lib.mkOption {
-            type = lib.types.raw;
-            readOnly = true;
-            internal = true;
-            default = enforcerFor;
-            description = ''
-              Function of type `clusterCtx -> { namespaceName ? null; instanceName ? null; } -> out`
-              returning the `out` of the cluster's network policy enforcer
-              package (for example Cilium), as that instance uses it. Returns
-              `null` when network policy is disabled, when no package provides
-              the enforcer, or when the instance asking is the enforcer itself.
-              `eval/instance.nix` reads this for `scope.networkPolicyEnforcer`.
             '';
           };
           platformNamespaces = lib.mkOption {
@@ -235,6 +232,11 @@ in
 
   config = lib.mkMerge [
     {
+      networkPolicyEnforcer = {
+        outFor = enforcerFor;
+        inherit policyKindsFor;
+      };
+
       hooks.clusterProcessors.netpol-removed = _: {
         checks = [
           (

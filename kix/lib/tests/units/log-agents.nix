@@ -76,6 +76,7 @@ let
   evalCaught = loadCaught ../../eval {
     inherit lib k8s;
     self = ../../../..;
+    kixlib = loadCaught ../../vocab { inherit lib; };
   };
   mkClusterCaught =
     modules:

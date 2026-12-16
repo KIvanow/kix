@@ -68,7 +68,7 @@ flake.nix → mkFlake.nix → default.nix → buildCluster (eval/cluster.nix)
   1. evalModules over modules.nix, which imports the plugin modules
   2. approve-only blocks split off, auto-instantiation (eval/auto.nix), merge
   3. namespaces: real, or a sentinel (`_` prefix) whose records go to cluster.recordNamespace
-  4. resolution index (eval/resolve.nix), roles index (eval/hooks.nix), the dns provider
+  4. resolution index (eval/resolve.nix), roles index (eval/roles.nix), the dns provider
   5. phase 1: call each package with a placeholder scope, find its dependencies,
      resolve each once (`resolutions`), collect config injections
   6. config fixpoint (`instanceEvaluations`): every instance's config, once
@@ -200,7 +200,7 @@ selector unchecked. The egress reaches the netpol interceptor as
 
 **Roles.** `meta.roles` claims a role from the closed list in `eval/roles.nix`
 (`dns`, `network-policy-enforcer`, `cloudIdentity`, and others). A role name is
-also a dependency alias, and `findRoleProvider` (`eval/hooks.nix`) finds the
+also a dependency alias, and `findRoleProvider` (`eval/roles.nix`) finds the
 one provider. The cluster's DNS is the `dns` role's provider, never an
 instance named `dns`.
 
@@ -331,8 +331,8 @@ together.
 | `resolve.nix` | The resolution index, `resolveArg`, phase 1, config injections. |
 | `auto.nix` | Auto-instantiation. |
 | `import.nix` | `kix.mkImport` and import instances. |
-| `roles.nix` | The role registry and binding modes. |
-| `hooks.nix` | Roles index, annotation domain index, and hook collection. |
+| `roles.nix` | The role registry, the roles index, `findRoleProvider`, the `cluster.roles` binding checks, and the annotation domain index. |
+| `hooks.nix` | Hook collection. |
 | `edges.nix` | Edge analysis on facts. |
 | `availability.nix` | The core availability checks. |
 | `validate.nix`, `validate-crds.nix`, `validate-keys.nix` | The numbered cross-resource checks. |
@@ -353,7 +353,7 @@ together.
 | `helm/kinds.nix` | The `kinds` argument and the `crds` handles. |
 | `helm/checks.nix` | The `accept` and `needs` arguments. |
 | `helm/collection.nix` | The collection `importChart` returns. |
-| `plugins/netpol/module.nix` | `networkPolicy.*` options, the netpol hooks, and `enforcerFor`. |
+| `plugins/netpol/module.nix` | `networkPolicy.*` options, the netpol hooks, and the one enforcer lookup, published through `networkPolicyEnforcer.*`. |
 | `plugins/netpol/derive.nix` | Policies from edges. |
 | `plugins/netpol/scrape.nix` | Policies for scrape paths. |
 | `plugins/netpol/interface.nix` | The enforcer contract (`out.netpol`). |

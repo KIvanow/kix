@@ -184,9 +184,10 @@ rec {
   # auto-instantiation places it once per cluster. A package serves the whole
   # cluster when it sets `meta.scope = "cluster"`, claims a role in
   # `meta.roles`, or declares `meta.conflictsWith` on a `cluster:` key.
-  # `meta.scope = "namespace"` wins over a role or a conflict. A package
-  # that sets none of these is used from another namespace only when the
-  # cluster definition names it with `ref`.
+  # `meta.scope = "namespace"` wins over a conflict, and role lookup
+  # refuses it together with a role. A package that sets none of these is
+  # used from another namespace only when the cluster definition names it
+  # with `ref`.
   servesCluster =
     packageMeta:
     let

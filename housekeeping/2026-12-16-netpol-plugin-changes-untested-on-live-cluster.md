@@ -1,3 +1,0 @@
-# 2026-12-16 · `kix/packages/experimental/cilium/netpol-rules.nix`, `kix/lib/plugins/netpol/` · Two results of the network policy plugin rework have only been checked at build time.
-
-Cilium's `mkNamespaceIngressRule` selects source namespaces with `k8s:io.cilium.k8s.namespace.labels.<key>`. No cluster has run a policy built this way, so nobody has seen that Cilium matches it. Separately, nobody has watched a first deploy on kind since workloads lost their old ordering edge on the CoreDNS policies, so it is unconfirmed that the DNS workloads still become Ready. Both need one deploy to a test cluster before anyone relies on them.

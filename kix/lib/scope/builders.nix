@@ -714,8 +714,9 @@ in
               "package"
             else
               null;
-          # The availability plugin reads `ceiling` and `ceilingFrom` after
-          # sealing, so they are set whether or not the builder ceiling caps.
+          # The core availability checks read `ceiling` and `ceilingFrom`
+          # after sealing, so they are set whether or not the builder
+          # ceiling caps.
           workloadAvailability =
             (
               if capped then
@@ -789,6 +790,7 @@ in
           interceptorRequires = builtins.concatMap (r: r.requires or [ ]) interceptorResults;
           interceptorResources = builtins.concatMap (r: r.resources or [ ]) interceptorResults;
           interceptorWarnings = builtins.concatMap (r: r.warnings or [ ]) interceptorResults;
+          interceptorMarks = builtins.foldl' (acc: r: acc // (r.marks or { })) { } interceptorResults;
           # Merge interceptor podSpec fields into the pod spec, at the path
           # `core/workload-kinds.nix` gives for the kind, before sealing so
           # they affect the workload identity. Author fields override
@@ -842,8 +844,12 @@ in
               }) edgeReport.warnings
             );
           _injectedResources = interceptorResources;
+          # Each interceptor's marks under its hook name, which the instance
+          # processor of the same name reads as `ctx.marksOf`.
+          _hookMarks = interceptorMarks;
           rawSelector = selector;
-          # Resolved level used by instance processors after sealing.
+          # The resolved level and ceiling the core availability checks
+          # read after sealing.
           _availability = workloadAvailability;
         };
 

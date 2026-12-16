@@ -50,6 +50,7 @@ let
     ;
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   dnsPeersLib = import ../core/dns-peers.nix { inherit lib; };
+  availabilityChecks = import ./availability.nix { inherit lib; };
   kixKeys = (import ../core/annotations.nix).keys;
   surface = import ../surface.nix { inherit lib; };
   clusterChecks = {
@@ -953,7 +954,8 @@ in
       raisedWarnings =
         clusterDiagnostics.warnings
         ++ map clusterWarning (
-          map (named "library.hookWarning") clusterHookWarnings
+          availabilityChecks.clusterWarnings cfg.cluster
+          ++ map (named "library.hookWarning") clusterHookWarnings
           ++ dnsWarnings
           ++ kubernetesVersionCheck.warnings
         );

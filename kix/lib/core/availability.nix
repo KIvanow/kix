@@ -155,6 +155,28 @@ let
         certain = multiNode != null && zones != null;
       };
 
+  # Return the topology keys to spread pods across, outermost first. A
+  # confirmed single-node cluster has none. A multi-zone cluster spreads by
+  # zone and host, and any other cluster by host.
+  failureDomainKeys =
+    {
+      capabilities,
+      zoneKey,
+      hostKey,
+    }:
+    let
+      zones = capabilities.availabilityZones or null;
+    in
+    if (capabilities.multiNode or null) == false then
+      [ ]
+    else if zones != null && builtins.length zones > 1 then
+      [
+        zoneKey
+        hostKey
+      ]
+    else
+      [ hostKey ];
+
   # Build `topologySpreadConstraints` for pods at `level` selected by
   # `selector` (`matchLabels`). Returns one constraint per failure-domain key
   # in `topology`, or `[ ]` on a single-node cluster. Packages use this for
@@ -271,6 +293,7 @@ in
     atLeast
     pick
     substrate
+    failureDomainKeys
     spreadConstraints
     resolve
     ;

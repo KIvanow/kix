@@ -5107,6 +5107,30 @@ let
       (spreadOf cluster == mine && ofKind "PodDisruptionBudget" (manifests cluster) == [ ])
       || throw "author-written spread was merged with or a PDB was added";
 
+    # Author-written constraints equal to the ones Kix would derive are
+    # still the author's placement, so no PDB is derived.
+    a05-author-placement-equal-to-derived =
+      let
+        derived = spreadOf (mkCluster [
+          multiZone
+          { instances.appns.web.package = mkReplicatedPackage { }; }
+        ]);
+        cluster = mkCluster [
+          multiZone
+          {
+            instances.appns.web.package = mkReplicatedPackage {
+              templateExtra.topologySpreadConstraints = derived;
+            };
+          }
+        ];
+      in
+      (
+        derived != [ ]
+        && spreadOf cluster == derived
+        && ofKind "PodDisruptionBudget" (manifests cluster) == [ ]
+      )
+      || throw "author-written spread equal to the derived spread still got a PDB";
+
     # instances.<ns>.<inst>.availability = "none" with an explicit replica
     # count above one: the count is a request for availability, so the pods
     # still get best-effort spread and a PDB.

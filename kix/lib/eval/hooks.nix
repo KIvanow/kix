@@ -16,6 +16,7 @@ let
       "resources"
       "warnings"
       "podSpec"
+      "marks"
     ];
     instanceProcessors = [
       "resources"
@@ -263,15 +264,26 @@ rec {
               message = "hooks.${channel}.${name} returned unknown result keys: ${builtins.concatStringsSep ", " unknown}.";
               fix = "Return only these keys for this channel: ${builtins.concatStringsSep ", " allowedKeys}.";
             }
+          else if channel == "workloadInterceptors" && result ? marks then
+            result // { marks.${name} = result.marks; }
           else
             result;
+
+      # Give an instance processor `ctx.marksOf`, which returns the marks
+      # its own workload interceptor of the same name left on a resource.
+      withMarks =
+        name: ctx:
+        if channel == "instanceProcessors" then
+          ctx // { marksOf = r: (r._hookMarks or { }).${name} or { }; }
+        else
+          ctx;
 
       registered = lib.mapAttrsToList normalize (config.hooks.${channel} or { });
       sorted = lib.sort (
         a: b: if a.priority != b.priority then a.priority < b.priority else a.name < b.name
       ) registered;
     in
-    map (h: ctx: checkResult h.name (h.fn (withEmit h.name ctx))) sorted;
+    map (h: ctx: checkResult h.name (h.fn (withMarks h.name (withEmit h.name ctx)))) sorted;
 
   # Give hook `name` its own `ctx.emit` from the `emitFor` its caller
   # passes, so every object the hook builds names it in

@@ -18,6 +18,7 @@ let
     inherit lib;
     k8s = import ../../core { inherit lib; };
     self = ../../../..;
+    kixlib = (import ../caught.nix { inherit lib; }).loadCaught ../../vocab { inherit lib; };
   };
   failedOn =
     k8sVersion:

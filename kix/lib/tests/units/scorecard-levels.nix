@@ -21,6 +21,7 @@ let
   evalCaught = helpers.loadCaught ../../eval {
     inherit lib k8s;
     self = ../../../..;
+    kixlib = helpers.loadCaught ../../vocab { inherit lib; };
   };
   scorecard = import ../../scorecard.nix { inherit lib; };
   rules = import ../../rules { inherit lib; };

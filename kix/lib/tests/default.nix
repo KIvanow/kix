@@ -38,7 +38,7 @@ let
   # `self` is this repository, so image sources name files by their path
   # in it, as for a cluster in a consuming flake.
   eval = import ../eval {
-    inherit lib k8s;
+    inherit lib k8s kixlib;
     self = ../../..;
   };
   kixlib = import ../vocab { inherit lib; };

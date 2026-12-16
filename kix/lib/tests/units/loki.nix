@@ -108,6 +108,7 @@ let
   evalCaughtFull = helpers.loadCaughtFull ../../eval {
     inherit lib k8s;
     self = ../../../..;
+    kixlib = helpers.loadCaughtFull ../../vocab { inherit lib; };
   };
   refusalOf =
     args:

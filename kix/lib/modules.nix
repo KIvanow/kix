@@ -1361,6 +1361,35 @@ in
       '';
     };
 
+    # The netpol plugin sets these. Core evaluation reads the network policy
+    # enforcer only through them, so it works without the plugin.
+    networkPolicyEnforcer = {
+      outFor = lib.mkOption {
+        type = lib.types.raw;
+        internal = true;
+        default = _: _: null;
+        description = ''
+          Function of type `clusterCtx -> { namespaceName ? null; instanceName ? null; } -> out`
+          returning the `out` of the cluster's network policy enforcer
+          package (for example Cilium), as that instance uses it. Returns
+          `null` when network policy is disabled, when no package provides
+          the enforcer, or when the instance asking is the enforcer itself.
+          `eval/instance.nix` reads this for `scope.networkPolicyEnforcer`.
+        '';
+      };
+      policyKindsFor = lib.mkOption {
+        type = lib.types.raw;
+        internal = true;
+        default = _: [ "NetworkPolicy" ];
+        description = ''
+          Function of type `clusterCtx -> [ kind ]` returning the policy kinds
+          the scorecard's `security.hasNetworkPolicy` rule accepts as a
+          namespace's network policy: `NetworkPolicy` and the enforcer's
+          `out.netpol.policyKinds`.
+        '';
+      };
+    };
+
     # Each hook is a function `ctx -> result` or `{ priority ? 1000; fn; }`,
     # executed by ascending priority and then by name. Hook return values are
     # shape-checked and unknown keys fail at the call site.

@@ -22,6 +22,7 @@ let
     inherit lib;
     k8s = k8sCaught;
     self = ../../../..;
+    kixlib = helpers.loadCaughtFull ../../vocab { inherit lib; };
   };
   scope = evalCaught.mkScope {
     instanceName = "app";

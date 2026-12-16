@@ -324,7 +324,7 @@ in
 
       # Validate role declarations for every configured instance, including
       # inactive optionals. Role lookup uses the filtered rolesIndex below.
-      rolesIndexAll = hooks.buildRolesIndex {
+      rolesIndexAll = roles.buildRolesIndex {
         instances = mergedInstances;
         inherit peekedMetas;
       };
@@ -335,7 +335,7 @@ in
       # Map annotation domains to declarers. `checks` forces the index, so
       # duplicate or malformed declarations fail even when the scorecard is
       # disabled.
-      annotationDomainIndex = hooks.buildAnnotationDomainIndex {
+      annotationDomainIndex = roles.buildAnnotationDomainIndex {
         instances = resolvableInstances;
         inherit peekedMetas;
       };
@@ -351,7 +351,7 @@ in
       roleProviders = lib.genAttrs roles.roleNames (
         role:
         let
-          lookup = hooks.findRoleProvider {
+          lookup = roles.findRoleProvider {
             inherit role rolesIndex;
             clusterRoles = cfg.cluster.roles;
           };
@@ -380,7 +380,7 @@ in
 
       # Reject exclusive-binding conflicts and duplicate strong providers even
       # when no consumer requests the role.
-      _roleBindingsCheck = hooks.checkRoleBindings {
+      _roleBindingsCheck = roles.checkRoleBindings {
         clusterRoles = cfg.cluster.roles;
         inherit rolesIndex;
       };
@@ -395,7 +395,7 @@ in
       dnsMissing =
         dnsProvider == null
         &&
-          hooks.roleCandidates {
+          roles.roleCandidates {
             role = "dns";
             rolesIndex = rolesIndexAll;
           } == [ ];
@@ -410,7 +410,7 @@ in
         let
           active = dnsProvider;
           inactiveImports = builtins.filter (c: c.isImport) (
-            hooks.roleCandidates {
+            roles.roleCandidates {
               role = "dns";
               rolesIndex = rolesIndexAll;
             }
@@ -716,13 +716,9 @@ in
         else
           [ ];
 
-      # The enforcer's policy kinds reach the namespace rules through the
-      # role lookup, so the rules stay free of any enforcer's vocabulary.
-      networkPolicyKinds =
-        let
-          provider = findRoleProvider "network-policy-enforcer";
-        in
-        [ "NetworkPolicy" ] ++ (if provider == null then [ ] else provider.out.netpol.policyKinds or [ ]);
+      # The netpol plugin gives the enforcer's policy kinds, so the namespace
+      # rules stay free of any enforcer's vocabulary.
+      networkPolicyKinds = cfg.networkPolicyEnforcer.policyKindsFor clusterCtx;
 
       namespaceScorecardFindings =
         if scorecardEnabled then

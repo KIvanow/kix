@@ -277,18 +277,20 @@ let
           };
     };
   # Return the Gateway API path match type for `t`, a `pathType` in the
-  # names an Ingress uses (`Prefix` or `Exact`). `PathPrefix` is accepted
-  # too, so a `paths` entry works with a Gateway or an Ingress.
+  # names an Ingress uses (`Prefix` or `Exact`). The Gateway API names
+  # `PathPrefix` and `RegularExpression` pass too, so an HTTPRoute can use
+  # them. Every helper that writes an HTTPRoute rule maps its `pathType`
+  # through here.
   gatewayPathType =
     fail: caller: t:
     if t == "Prefix" || t == "PathPrefix" then
       "PathPrefix"
-    else if t == "Exact" then
-      "Exact"
+    else if t == "Exact" || t == "RegularExpression" then
+      t
     else
       fail {
-        message = "${caller}: `paths` sets `pathType = \"${toString t}\"`, which Gateway API HTTPRoute rules do not support. Kix stopped the build.";
-        fix = "Set `pathType` on the `paths` entry to \"Prefix\" (the default) or \"Exact\".";
+        message = "${caller}: `pathType = \"${toString t}\"` is not a path type that Gateway API HTTPRoute rules support. Kix stopped the build.";
+        fix = "Set `pathType` to \"Prefix\" (the default), \"Exact\", or \"RegularExpression\".";
       };
 
   # Return an HTTPRoute for `host` and `extraHosts` attached to `parentRef`.
@@ -408,7 +410,7 @@ rec {
         host,
         parentRef,
         path ? "/",
-        pathType ? "PathPrefix",
+        pathType ? "Prefix",
         port ? null,
         # Per-rule Gateway API HTTPRoute timeouts, such as
         # `{ request = "0s"; backendRequest = "0s"; }` to disable timeouts for
@@ -434,7 +436,8 @@ rec {
           ;
         rules = [
           {
-            inherit path pathType;
+            inherit path;
+            pathType = gatewayPathType fail "httpRoute.fromService (${name})" pathType;
             service = svc.out.name;
             port = resolveServicePort fail "httpRoute.fromService" port svc;
           }

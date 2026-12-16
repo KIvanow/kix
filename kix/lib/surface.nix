@@ -121,7 +121,7 @@ in
   # Return the set `audience` sees, taking each value from `values`.
   # `values` holds what the builder defines, and may hold names other sets
   # take from it. `own` lists the names the builder itself defines, which
-  # must all appear in this file.
+  # must all appear in this file for `audience`.
   select =
     {
       audience,
@@ -135,12 +135,24 @@ in
         )
       );
       unlisted = builtins.filter (n: !(audiences ? ${n})) (builtins.attrNames own);
+      # Names the builder defines that this file lists only for other sets.
+      # `values` may hold such names for another set to take, and `own` may
+      # not, because the builder would define them for nothing.
+      elsewhere = builtins.filter (n: audiences ? ${n} && !(builtins.elem audience audiences.${n})) (
+        builtins.attrNames own
+      );
       names = builtins.filter (n: builtins.elem audience audiences.${n}) (builtins.attrNames audiences);
     in
     if unknown != [ ] then
       throw "kix/lib/surface.nix names unknown audience(s): ${lib.concatStringsSep ", " unknown}. Valid audiences: ${lib.concatStringsSep ", " known}."
     else if unlisted != [ ] then
       throw "The `kix` set for ${audience} defines ${lib.concatStringsSep ", " unlisted}, which kix/lib/surface.nix does not list. Add each name to `audiences` in kix/lib/surface.nix, or remove it from that `kix` set."
+    else if elsewhere != [ ] then
+      throw "The `kix` set for ${audience} defines ${lib.concatStringsSep ", " elsewhere}, which kix/lib/surface.nix does not list for ${audience}, so the set would leave ${
+        if builtins.length elsewhere == 1 then "it" else "them"
+      } out. Add ${audience} to each name's entry in `audiences` in kix/lib/surface.nix, or remove ${
+        if builtins.length elsewhere == 1 then "it" else "them"
+      } from that `kix` set."
     else
       lib.genAttrs names (
         n:

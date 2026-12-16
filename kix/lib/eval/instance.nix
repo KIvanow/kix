@@ -30,7 +30,8 @@
 }:
 
 let
-  inherit (import ../core/error.nix { inherit lib; }) fail named;
+  inherit (import ../core/error.nix { inherit lib; }) fail failFor named;
+  mounts = import ../vocab/mounts.nix { inherit lib; };
   approvals = import ./approvals.nix { inherit lib; };
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   kixAnnotations = import ../core/annotations.nix;
@@ -64,8 +65,9 @@ in
   # Return what Kix passes a managed instance's package besides its scope:
   # the instance's resolved `availability`, the cluster's `defaultLimits`,
   # and the package's `kix`, whose `options.resources` follows
-  # `cluster.defaultLimits` and whose availability helpers stop at the
-  # package's ceiling. They need only the package's metadata and the
+  # `cluster.defaultLimits`, whose availability helpers stop at the
+  # package's ceiling, and whose `withMounts` and `withMountsOn` name the
+  # instance in their errors. They need only the package's metadata and the
   # cluster config, so the cluster computes them before phase 1, and phase 1
   # and `evaluateInstance` call the package with the same values.
   packageInputs =
@@ -99,17 +101,23 @@ in
     in
     {
       inherit availability defaultLimits;
-      kix = kixlib // {
-        options = kixlib.options // {
-          inherit (clusterOptions) resources;
-        };
-        availability =
-          kixlib.availability
-          // availabilityLib.underCeiling {
-            inherit (availability) ceiling;
-            inherit where;
+      kix =
+        kixlib
+        // mounts.mountsWith (failFor {
+          instance = where;
+          package = packageLib.idOf instCfg.package;
+        })
+        // {
+          options = kixlib.options // {
+            inherit (clusterOptions) resources;
           };
-      };
+          availability =
+            kixlib.availability
+            // availabilityLib.underCeiling {
+              inherit (availability) ceiling;
+              inherit where;
+            };
+        };
     };
 
   evaluateInstance =

@@ -88,7 +88,7 @@ let
       fail {
         instance = instKey nsName mostPermissive.instName;
         clusterOption = "namespaces.${nsName}.podSecurity";
-        message = "`instances.${nsName}.${mostPermissive.instName}.approve` requires Pod Security level \"${mostPermissive.level}\", but namespace '${nsName}' allows at most \"${declared}\". Kubernetes would reject this instance's pods, so Kix stopped evaluation.";
+        message = "`approve` requires Pod Security level \"${mostPermissive.level}\", but namespace '${nsName}' allows at most \"${declared}\". Kubernetes would reject this instance's pods, so Kix stopped evaluation.";
         fix = "Remove `namespaces.${nsName}.podSecurity`, set it to `\"${mostPermissive.level}\"`, or move '${mostPermissive.instName}' to a namespace that allows `\"${mostPermissive.level}\"`.";
       }
     else if declared != null then
@@ -146,15 +146,15 @@ let
             assertion = false;
             rule = "podSecurity.approve";
             instance = owner;
+            package =
+              let
+                id = packageLib.idOf instCfg.package;
+              in
+              "${if id != null then id else pkgMeta.name or "inline package"}${
+                lib.optionalString ((pkgMeta.version or null) != null) " ${pkgMeta.version}"
+              }";
             message = approvals.missingMessage {
               instance = owner;
-              package =
-                let
-                  id = packageLib.idOf instCfg.package;
-                in
-                "${if id != null then id else pkgMeta.name or "inline package"}${
-                  lib.optionalString ((pkgMeta.version or null) != null) " ${pkgMeta.version}"
-                }";
               inherit (result) missing unused;
               inherit approve;
             };
@@ -164,7 +164,7 @@ let
             rule = "podSecurity.approve";
             instance = owner;
             message =
-              "`instances.${nsName}.${instName}.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:"
+              "`approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:"
               + lib.concatMapStrings (
                 e:
                 "\n  ${lib.optionalString e.created "createdPods."}${e.control}${
@@ -205,7 +205,7 @@ let
                   if byNamespace then
                     "which namespace '${ns}' enforces (${sourceOf ns}). Kubernetes would reject its pods, so Kix stopped evaluation."
                   else
-                    "which applies to this instance's pods (cluster.podSecurity, relaxed only by instances.${nsName}.${instName}.approve). Kix stopped evaluation."
+                    "which applies to this instance's pods (cluster.podSecurity, relaxed only by this instance's `approve`). Kix stopped evaluation."
                 )
                 + " Fix these fields:"
                 + lib.concatMapStrings (v: "\n      ${v.where}: ${v.problem}") found;

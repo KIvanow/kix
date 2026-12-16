@@ -183,10 +183,16 @@ in
         in
         assert
           rawByKindName ? ${fromId}
-          || fail "importChart: extraEdges: no resource ${fromId} in chart ${releaseName}";
+          || failChart {
+            message = "importChart (${releaseName}): `extraEdges` names ${fromId}, which chart ${releaseName} does not render. Kix stopped the build.";
+            fix = "Name the resource in `extraEdges` as `{ kind; name; }` of an object the chart renders.";
+          };
         assert
           rawByKindName ? ${toId}
-          || fail "importChart: extraEdges: no resource ${toId} in chart ${releaseName}";
+          || failChart {
+            message = "importChart (${releaseName}): `extraEdges` names ${toId}, which chart ${releaseName} does not render. Kix stopped the build.";
+            fix = "Name the resource in `extraEdges` as `{ kind; name; }` of an object the chart renders.";
+          };
         {
           from = rawByKindName.${fromId};
           to = rawByKindName.${toId};

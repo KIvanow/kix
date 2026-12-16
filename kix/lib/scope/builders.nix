@@ -573,6 +573,27 @@ in
           cluster = true;
         } args;
 
+      # Return pod spec `templateSpec` unchanged, or fail when its
+      # `serviceAccount` is not a ServiceAccount resource. Kubernetes still
+      # reads a string `serviceAccount` as a deprecated alias of
+      # `serviceAccountName`, so pod specs copied from upstream may carry one.
+      # Kix reads the field as a resource, so a string must stop here with a
+      # fix rather than fail later on an attribute lookup.
+      checkServiceAccountField =
+        subject: templateSpec:
+        let
+          sa = templateSpec.serviceAccount or null;
+        in
+        if sa == null || (builtins.isAttrs sa && sa ? out.name) then
+          templateSpec
+        else
+          fail {
+            message = "${subject} sets `serviceAccount` to ${
+              if builtins.isString sa then "the string \"${sa}\"" else "a ${builtins.typeOf sa}"
+            }. Kix reads `serviceAccount` as a ServiceAccount resource and stopped the build.";
+            fix = "Pass the ServiceAccount resource as `serviceAccount`, such as `serviceAccount = self.sa;`, or set the name as `serviceAccountName`.";
+          };
+
       _expandServiceAccount =
         templateSpec:
         if !(templateSpec ? serviceAccount) then
@@ -989,7 +1010,7 @@ in
             spec = rawSpec;
           };
           templateMeta = template.metadata or { };
-          rawTemplateSpec = template.spec or { };
+          rawTemplateSpec = checkServiceAccountField "${kind} `${name}`" (template.spec or { });
           templateSpec = _expandServiceAccount rawTemplateSpec;
 
           # The labels that claim the workload's pods: `spec.selector` when

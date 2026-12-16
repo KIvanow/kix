@@ -935,19 +935,14 @@ rec {
                 {
                   inherit label;
                   target = kindKey group kind;
-                  value = {
-                    inherit declaredBy;
-                    controllers = [ ];
-                    holdsData = k8s.validateHoldsData {
-                      fail = failChart;
-                      inherit declaredBy group kind;
-                      required = false;
-                    } (declaration.holdsData or null);
-                    replaceOnChange = k8s.validateReplaceOnChange {
-                      fail = failChart;
-                      inherit declaredBy group kind;
-                    } (declaration.replaceOnChange or null);
-                  };
+                  # A chart's kinds declare no controller: each handle's
+                  # custom resources require every chart workload instead.
+                  value = k8s.declareKind {
+                    fail = failChart;
+                    inherit declaredBy group kind;
+                    requireController = false;
+                    requireHoldsData = false;
+                  } declaration;
                 }
             ) kinds;
             # Two keys for one kind, such as `Widget` and `"example.com/Widget"`,
@@ -977,7 +972,10 @@ rec {
           group = builtins.head (lib.splitString "/" apiVersion);
         in
         if lib.hasInfix "/" apiVersion && k8s.facts.isForeignGroup apiVersion then
-          kindDeclarations.${kindKey group (raw.kind or "")} or null
+          let
+            declaration = kindDeclarations.${kindKey group (raw.kind or "")} or null;
+          in
+          if declaration == null then null else k8s.crdRecordOf declaration
         else
           null;
 
@@ -1042,9 +1040,7 @@ rec {
       );
 
       # Check every entry of `kinds`, also those no object uses.
-      kindsChecked = builtins.deepSeq (builtins.mapAttrs (
-        _: d: builtins.seq d.holdsData d.replaceOnChange
-      ) kindDeclarations) true;
+      kindsChecked = builtins.all builtins.isAttrs (builtins.attrValues kindDeclarations);
 
       # Wrap each resource with its DAG-inferred requires. Looking up
       # dependencies in `wrappedResources` by index is safe because Kubernetes
@@ -1166,16 +1162,22 @@ rec {
               null
             else
               let
-                declared = kindDeclarations.${kindKey group crKind} or { };
+                crdLabel = "the chart's CustomResourceDefinition ${crdRes.name} in ${instanceLabel}";
                 builders = k8s.mkCRDBuilders {
                   crdOrRef = crdRes;
+                  declaration =
+                    kindDeclarations.${kindKey group crKind} or (k8s.declareKind {
+                      fail = failChart;
+                      declaredBy = crdLabel;
+                      kind = crKind;
+                      inherit group;
+                      requireController = false;
+                      requireHoldsData = false;
+                    } { });
                   extraRequires = chartWorkloads;
-                  holdsData = declared.holdsData or null;
-                  replaceOnChange = declared.replaceOnChange or null;
-                  kind = crKind;
                   servedVersions = map (v: v.name) (builtins.filter (v: v.served or true) versions);
-                  declaredBy = "the chart's CustomResourceDefinition ${crdRes.name} in ${instanceLabel}";
-                  inherit group version crdScope;
+                  servedBy = crdLabel;
+                  inherit version crdScope;
                 };
                 movedUnderOut = name: {
                   id = "K5888";

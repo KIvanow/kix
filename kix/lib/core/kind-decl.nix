@@ -548,6 +548,29 @@ rec {
       ;
   };
 
+  # Return `{ version; servedVersions; crdScope; }` of a CustomResourceDefinition
+  # `spec`, as `mkCRDBuilders` takes them. `version` is the storage version,
+  # because the served versions are not necessarily listed in stability
+  # order. A spec that marks no version as storage gives its first version,
+  # and a spec with no versions gives null.
+  crdVersionsOf =
+    spec:
+    let
+      versions = spec.versions or [ ];
+      storage = builtins.filter (v: v.storage or false) versions;
+    in
+    {
+      version =
+        if storage != [ ] then
+          (builtins.head storage).name
+        else if versions != [ ] then
+          (builtins.head versions).name
+        else
+          null;
+      servedVersions = map (v: v.name) (builtins.filter (v: v.served or true) versions);
+      crdScope = spec.scope or "Namespaced";
+    };
+
   # Return `{ cr, mkCR }`, the builders for custom resources of the kind
   # that `declaration` (from `declareKind`) describes. `crdOrRef` is the
   # CustomResourceDefinition, or the import marker that stands for one

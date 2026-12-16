@@ -49,7 +49,8 @@ in
     ] == [ ]
     || throw "every name in the package kix set should evaluate";
 
-  # The names that throw are the internals `kix/lib/default.nix` refuses.
+  # The names that throw are the internals `kix/lib/default.nix` refuses,
+  # and `wrapHelmResource`, which `kix/lib/helm.nix` refuses.
   lib-surface-cluster-set-evaluates =
     throwingNames publicKix [ ] == [
       "attachCtxDeep"
@@ -67,6 +68,7 @@ in
       "resolveDeclaredDeps"
       "resolveDepTargets"
       "resourceId"
+      "wrapHelmResource"
     ]
     || throw "only the refused internals in the cluster kix set should throw";
 

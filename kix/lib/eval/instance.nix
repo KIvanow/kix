@@ -193,13 +193,19 @@ in
           inherit (edgeAnalysis) isServiceRef;
           dnsRoot = _dnsRoot;
           edgesFor =
-            workloadInput:
+            {
+              workloadInput,
+              networkDeps,
+              conservative,
+            }:
             edgeAnalysis.analyzeEdges {
-              json = builtins.toJSON workloadInput;
-              # Helm rendering can discard address facts while retaining
-              # resource identity, so treat identity matches as connections.
-              conservative = workloadInput ? _helmNetworkDeps;
-              inherit serviceRegistry serviceRefRegistry serviceIndex;
+              json = builtins.toJSON { inherit workloadInput networkDeps; };
+              inherit
+                conservative
+                serviceRegistry
+                serviceRefRegistry
+                serviceIndex
+                ;
             };
         };
 

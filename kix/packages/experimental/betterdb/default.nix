@@ -156,6 +156,10 @@
 # NetworkPolicy or a CiliumNetworkPolicy for the pods when the instance
 # needs them.
 #
+# Upgrades: BetterDB migrates its PostgreSQL schema when it starts. On
+# kind, 0.60.0 started on the database 0.59.0 left and kept its users, and a
+# plain deploy of 0.59.0 then went back to it the same way.
+#
 # `out`: the Service's `name`, `fqdn`, and `port` (3001), and `version`, the
 # BetterDB version `image.tag` names.
 #
@@ -182,7 +186,7 @@
 }:
 
 let
-  release = "0.59.0";
+  release = "0.60.0";
   name = scope.instanceName;
 
   httpPort = 3001;
@@ -241,7 +245,7 @@ in
     image = kix.options.image {
       repository = "docker.io/betterdb/monitor";
       tag = "${release}-no-ai";
-      digest = "sha256:7fc898a04b87a4b1f40cc6c1a93416280578e18d9afb8bce93787cdfca6f584b";
+      digest = "sha256:281c36d42fbc6e988077d1764f730b384b654ba52e9f0761acf30209ae5ebbc1";
       description = "The BetterDB Monitor image. The `-no-ai` variant has no AI assistant and no local model.";
     };
     # The upstream chart's defaults (charts/betterdb-monitor/values.yaml).

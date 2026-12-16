@@ -388,6 +388,27 @@ in
     (map (w: w.rule) inMemory == [ "memoryStorage" ] && inPostgres == [ ])
     || throw "betterdb memoryStorage warnings: ${builtins.toJSON inMemory}";
 
+  # TRUST_PROXY is set only when the UI is routed, and env can override it.
+  betterdb-trust-proxy-when-routed =
+    let
+      host = "betterdb.example.com";
+      routed = envOf (clusterWith {
+        config.ingress.host = host;
+      });
+      overridden = envOf (clusterWith {
+        config = {
+          ingress.host = host;
+          env.TRUST_PROXY = "10.0.0.0/8";
+        };
+      });
+    in
+    (
+      routed.TRUST_PROXY == "true"
+      && !((envOf base) ? TRUST_PROXY)
+      && overridden.TRUST_PROXY == "10.0.0.0/8"
+    )
+    || throw "betterdb TRUST_PROXY: ${builtins.toJSON routed}";
+
   # The UI is routed only when the instance names a host.
   betterdb-route-needs-host =
     let

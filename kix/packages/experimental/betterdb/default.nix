@@ -99,6 +99,14 @@
 # on. /ingest/ forwards browser requests to PostHog without a login; the
 # package opens no egress for it.
 #
+# With `ingress.host` set, the package sets TRUST_PROXY = "true", so
+# BetterDB rate-limits sign-in by the client address the ingress controller
+# forwards rather than by the controller's own address. The derived network
+# policy admits only the ingress controller and Prometheus to the pod. On a
+# cluster with no network policy enforcer, another pod could reach BetterDB
+# directly and forge that address to escape the rate limit; set
+# `env.TRUST_PROXY` to the controller's addresses there.
+#
 # BetterDB runs one replica. Its pollers, anomaly baselines, and MONITOR
 # capture sessions live in each process, with no leader election, so a
 # second pod polls the same Valkey again and keeps its own history
@@ -226,7 +234,7 @@ in
       rule = "memoryStorage";
       option = "storageType";
       message = "storageType is \"memory\": every restart drops BetterDB's users, connections, and metric history, and the next visitor can register as the owner.";
-      fix = "Set storageType = \"postgres\" and wire a PostgreSQL database that honours kix.contracts.postgresDatabase, such as a stackgres-database instance.";
+      fix = "Set storageType = \"postgres\" and add a PostgreSQL database (such as a stackgres-database instance) in this namespace or connect one with deps.database.";
     };
 
   options = {
@@ -248,7 +256,7 @@ in
       };
     };
     env = kix.options.env // {
-      description = "Extra environment variables for BetterDB settings the package does not set: a string, a `fieldRef` source, or a `secretKeyRef` source naming a Secret managed outside Kix with `kix.untrackedRef`. The Valkey, database, and secrets are wired by the package. Credential variables, such as BETTERDB_LICENSE_KEY, take a secretKeyRef, not a literal string. BETTERDB_TELEMETRY, CVE_ENABLED, and OTEL_INGEST_ENABLED default to \"false\", AUTH_BROKER_DISABLED to \"true\", and AUTH_PUBLIC_URL to the route's URL.";
+      description = "Extra environment variables for BetterDB settings. Each value can be a string, a `fieldRef` source, or a `secretKeyRef` source for a Secret managed outside Kix with `kix.untrackedRef`; credential variables such as `BETTERDB_LICENSE_KEY` require a `secretKeyRef`. The package sets the Valkey, database, and secret variables from dependencies. Defaults: `BETTERDB_TELEMETRY`, `CVE_ENABLED`, and `OTEL_INGEST_ENABLED` are `\"false\"`, `AUTH_BROKER_DISABLED` is `\"true\"`, and `AUTH_PUBLIC_URL` matches the route URL.";
     };
     storageType = lib.mkOption {
       type = lib.types.enum [
@@ -256,7 +264,7 @@ in
         "memory"
       ];
       default = "postgres";
-      description = "Where BetterDB keeps users, connections, and metric history: \"postgres\" in the database dependency, which it then requires, or \"memory\", lost on every restart, with no database dependency. The image's SQLite backend is not built into the `-no-ai` image.";
+      description = "Where BetterDB stores users, connections, and metric history. `\"postgres\"` uses the `database` dependency (required when selected). `\"memory\"` requires no database, but loses all data on every restart. The `-no-ai` image does not include SQLite.";
     };
     ingress = kix.options.ingress;
     metrics = kix.options.monitor;
@@ -302,14 +310,14 @@ in
           if !postgres && routed then
             scope.fail {
               option = "ingress.host";
-              message = "ingress.host routes the UI while storageType is \"memory\": every restart empties BetterDB's user list, and the next visitor to the route can register as its owner.";
-              fix = "Set storageType = \"postgres\" and wire a database, or remove ingress.host and reach the UI through kubectl port-forward.";
+              message = "ingress.host cannot route the UI when storageType is \"memory\": every restart erases BetterDB's user list, and the next visitor could register as the owner.";
+              fix = "Set storageType = \"postgres\" and connect a database, or remove ingress.host and open the UI with kubectl port-forward.";
             }
           else if postgres && database == null then
             scope.fail {
               dependency = "database";
-              message = "storageType is \"postgres\" but no database dependency resolved.";
-              fix = "Add a PostgreSQL database that honours kix.contracts.postgresDatabase (such as a stackgres-database instance) in this namespace or wire it with deps.database, or set storageType = \"memory\" to keep BetterDB's data in memory.";
+              message = "storageType is \"postgres\", but no database dependency was found.";
+              fix = "Add a PostgreSQL database (such as a stackgres-database instance) in this namespace or connect one with deps.database, or set storageType = \"memory\" to keep data in memory.";
             }
           else
             null;
@@ -324,8 +332,8 @@ in
           if literalCredentials != [ ] then
             scope.fail {
               option = "env";
-              message = "env sets ${lib.concatStringsSep ", " literalCredentials} to a literal string, which would land in Kix's local store and the rendered Deployment.";
-              fix = "Pass a secretKeyRef source to a Secret managed outside Kix (kix.untrackedRef).";
+              message = "env sets ${lib.concatStringsSep ", " literalCredentials} to a plain string, which would expose credentials in Kix's local store and the rendered Deployment.";
+              fix = "Set each variable to a secretKeyRef referencing a Secret managed outside Kix (with kix.untrackedRef).";
             }
           else
             null;
@@ -350,6 +358,12 @@ in
               # Null when nothing routes to the instance; BetterDB then
               # leaves session cookies without the Secure flag.
               AUTH_PUBLIC_URL = self.exposure.urlOrNull;
+              # Behind the route every request comes from the ingress
+              # controller, so without this all users share one sign-in
+              # rate-limit bucket. The derived policy admits only the
+              # controller and Prometheus to the pod, which is the case
+              # config/trust-proxy.ts upstream names for "true".
+              TRUST_PROXY = if routed then "true" else null;
             };
             owned = [
               {
@@ -378,7 +392,7 @@ in
                 ]
                 ++ lib.optional (!sentinel) "SENTINEL_AUTO_REGISTER_NODES";
                 from = "the redis dependency";
-                fix = "Wire a different Valkey through deps.redis instead.";
+                fix = "Connect a different Valkey or Redis server with deps.redis instead.";
               }
               (
                 if postgres then
@@ -400,7 +414,7 @@ in
                       "STORAGE_SQLITE_FILEPATH"
                     ];
                     from = "the database dependency";
-                    fix = "Wire a different database through deps.database instead.";
+                    fix = "Connect a different database with deps.database instead.";
                   }
                 else
                   {
@@ -411,7 +425,7 @@ in
                       "STORAGE_SQLITE_FILEPATH"
                     ];
                     from = "storageType = \"memory\"";
-                    fix = "Set storageType = \"postgres\" and wire a database instead.";
+                    fix = "Set storageType = \"postgres\" and connect a database instead.";
                   }
               )
               {
@@ -420,12 +434,12 @@ in
                 # (self-hosted-agent.module.ts upstream).
                 names = [ "SESSION_SECRET" ];
                 from = "the authSecret dependency";
-                fix = "Wire a different secret through deps.authSecret instead.";
+                fix = "Connect a different secret with deps.authSecret instead.";
               }
               {
                 vars.ENCRYPTION_KEY = ek.out.keyRef "key";
                 from = "the encryptionKey dependency";
-                fix = "Wire a different secret through deps.encryptionKey instead.";
+                fix = "Connect a different secret with deps.encryptionKey instead.";
               }
               {
                 vars = {
@@ -438,16 +452,16 @@ in
               }
               {
                 names = [ "CLOUD_MODE" ];
-                reason = "it switches BetterDB to the auth of its hosted service";
+                reason = "it switches BetterDB to its hosted-service authentication";
               }
               {
                 names = lib.optional routed "WORKSPACE_DISABLED";
-                reason = "ingress.host routes the UI, and WORKSPACE_DISABLED turns its sign-in off";
+                reason = "ingress.host routes the UI publicly, and WORKSPACE_DISABLED disables sign-in";
                 fix = "Remove WORKSPACE_DISABLED from env, or remove ingress.host.";
               }
               {
                 names = lib.optional scraped "PROMETHEUS_METRICS_TOKEN";
-                reason = "the ServiceMonitor scrapes without a token, so BetterDB would refuse every scrape";
+                reason = "the ServiceMonitor scrapes without a token, so BetterDB would reject every scrape";
                 fix = "Remove PROMETHEUS_METRICS_TOKEN from env, or set metrics.enabled = false.";
               }
             ];
@@ -618,7 +632,7 @@ in
               "for" = "10m";
               severity = "warning";
               summary = "BetterDB has not polled any connection.";
-              description = "${instance} is up but has no connection to poll for 10 minutes. It connects to the Valkey from its environment only at start: check its logs for the connection error, and restart the pod once the Valkey is reachable.";
+              description = "${instance} is up, but has not polled any connection for 10 minutes. BetterDB only connects to its configured Valkey at startup: check the pod logs for connection errors, and restart the pod once the Valkey is reachable.";
             };
           };
       } args

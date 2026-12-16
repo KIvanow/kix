@@ -3,7 +3,8 @@
 #
 # The betterdb namespace runs a standalone valkey (one pod) and a BetterDB
 # with every optional dependency: a stackgres-database for its storage,
-# prometheus-operator for the ServiceMonitor and alerts, and an
+# prometheus-operator for the ServiceMonitor and alerts, which a Prometheus
+# server in `monitoring` scrapes and evaluates, and an
 # ingress-nginx route on betterdb.localtest.me, a name that resolves to
 # 127.0.0.1. The route serves plain http, so AUTH_PUBLIC_URL is an http URL
 # and session cookies are not marked Secure.
@@ -17,6 +18,9 @@
 # Kind:    scripts/kind-for-test.sh betterdb
 # Reach:   kubectl -n ingress-system port-forward svc/ingress-nginx 8080:80
 #          curl -H 'Host: betterdb.localtest.me' localhost:8080/api/health/live
+# Scrape:  kubectl -n monitoring port-forward svc/prometheus 9090:9090
+#          curl 'localhost:9090/api/v1/targets?state=active'
+#          (both BetterDB targets up; the rules list the BetterDB alerts)
 
 { kix, packages }:
 
@@ -49,59 +53,76 @@ kix.buildCluster {
     (approvals.cilium { })
     kix.flavors.kind
 
-    {
-      availablePackages = packages;
-      networkPolicy.enable = true;
+    (
+      { ref, ... }:
+      let
+        # The operator and the server both answer `prometheus`; the monitor
+        # kinds come from the operator.
+        operator = ref.monitoring.prometheus-operator;
+      in
+      {
+        availablePackages = packages;
+        networkPolicy.enable = true;
 
-      # kind runs with the default CNI disabled; the managed cilium
-      # instance fills the cni role, as homelab-kind does.
-      cluster.roles.cni = {
-        binding = "absent";
-        provider = null;
-      };
-      instances.kube-system.cilium.package = packages.experimental.cilium;
-
-      instances.ingress-system.ingress-nginx.package = packages.experimental.ingress-nginx;
-      instances.monitoring.prometheus-operator.package = packages.experimental.prometheus-operator;
-
-      # The operator is cluster-wide; one instance serves every namespace.
-      instances.stackgres-system.stackgres-operator.package = packages.experimental.stackgres-operator;
-
-      instances.betterdb = secrets // {
-        betterdb = {
-          package = packages.experimental.betterdb;
-          config.ingress.host = "betterdb.localtest.me";
+        # kind runs with the default CNI disabled; the managed cilium
+        # instance fills the cni role, as homelab-kind does.
+        cluster.roles.cni = {
+          binding = "absent";
+          provider = null;
         };
-        valkey.package = packages.valkey;
-        # StackGres and CloudNativePG both answer `postgres`; this optional
-        # instance picks StackGres for the database below.
-        stackgres-cluster = {
-          package = packages.experimental.stackgres-cluster;
-          optional = true;
+        instances.kube-system.cilium.package = packages.experimental.cilium;
+
+        instances.ingress-system.ingress-nginx.package = packages.experimental.ingress-nginx;
+        instances.monitoring = {
+          prometheus-operator.package = packages.experimental.prometheus-operator;
+          prometheus.package = packages.experimental.prometheus;
         };
-        database.package = packages.experimental.stackgres-database;
-        # A SOPS source lets stackgres-database render the role's password
-        # in the cluster's namespace for its bootstrap Job too.
-        database-password = {
-          package = packages.secret;
-          aliases = [ "password" ];
-          config = {
-            source = ./dev-secrets/betterdb-db.sops.yaml;
-            keys = [ "password" ];
+
+        # The operator is cluster-wide; one instance serves every namespace.
+        instances.stackgres-system.stackgres-operator.package = packages.experimental.stackgres-operator;
+
+        instances.betterdb = secrets // {
+          betterdb = {
+            package = packages.experimental.betterdb;
+            config.ingress.host = "betterdb.localtest.me";
+            deps.prometheus = operator;
+          };
+          valkey = {
+            package = packages.valkey;
+            deps.prometheus = operator;
+          };
+          # StackGres and CloudNativePG both answer `postgres`; this optional
+          # instance picks StackGres for the database below.
+          stackgres-cluster = {
+            package = packages.experimental.stackgres-cluster;
+            optional = true;
+          };
+          database.package = packages.experimental.stackgres-database;
+          # A SOPS source lets stackgres-database render the role's password
+          # in the cluster's namespace for its bootstrap Job too.
+          database-password = {
+            package = packages.secret;
+            aliases = [ "password" ];
+            config = {
+              source = ./dev-secrets/betterdb-db.sops.yaml;
+              keys = [ "password" ];
+            };
           };
         };
-      };
 
-      instances.betterdb-sentinel = secrets // {
-        betterdb = {
-          package = packages.experimental.betterdb;
-          config.storageType = "memory";
+        instances.betterdb-sentinel = secrets // {
+          betterdb = {
+            package = packages.experimental.betterdb;
+            config.storageType = "memory";
+            deps.prometheus = operator;
+          };
+          valkey = {
+            package = packages.valkey;
+            config.sentinel.enabled = true;
+            deps.prometheus = operator;
+          };
         };
-        valkey = {
-          package = packages.valkey;
-          config.sentinel.enabled = true;
-        };
-      };
-    }
+      }
+    )
   ];
 }

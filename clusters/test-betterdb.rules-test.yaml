@@ -75,5 +75,5 @@ tests:
           - exp_labels: { severity: warning, namespace: betterdb, service: betterdb }
             exp_annotations:
               summary: "BetterDB has not polled any connection."
-              description: "BetterDB betterdb/betterdb is up but has no connection to poll for 10 minutes. It connects to the Valkey from its environment only at start: check its logs for the connection error, and restart the pod once the Valkey is reachable."
+              description: "BetterDB betterdb/betterdb is up, but has not polled any connection for 10 minutes. BetterDB only connects to its configured Valkey at startup: check the pod logs for connection errors, and restart the pod once the Valkey is reachable."
       - { eval_time: 15m, alertname: BetterDBDown, exp_alerts: [] }

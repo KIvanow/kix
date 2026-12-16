@@ -94,9 +94,7 @@ in
 
       scopeMkResource =
         args:
-        builtins.seq (checkNotRawWorkload args) (
-          sealResource (args._crd.builder or "scope.mkResource") args
-        );
+        builtins.seq (checkNotRawWorkload args) (sealResource (args._builder or "scope.mkResource") args);
 
       # Fail when `args` sets `kix.run/derived-by`, through `annotations` or
       # through `extra`. Only a hook's emitter writes it.
@@ -481,6 +479,7 @@ in
             removeAttrs sealedArgs [
               "labels"
               "_cloudIdentity"
+              "_builder"
               "accept"
               "needs"
             ]
@@ -554,21 +553,23 @@ in
           )
         );
 
-      # Prefer the cluster's "group/Kind" override to behavior passed through
-      # a typed CRD builder. The override also covers untyped custom resources.
+      # Prefer the cluster's "group/Kind" override, then the resource's own
+      # `factBehavior`, then the one its kind record declares. The override
+      # also covers untyped custom resources.
       resolveFactBehavior =
         args:
         let
           apiVersion = args.apiVersion or "";
           group = if lib.hasInfix "/" apiVersion then builtins.head (lib.splitString "/" apiVersion) else "";
           key = "${group}/${args.kind or ""}";
+          own = args.factBehavior or null;
         in
-        factBehaviorOverrides.${key} or (args.factBehavior or null);
+        factBehaviorOverrides.${key} or (if own != null then own else args._crd.factBehavior or null);
 
       scopeMkClusterResource =
         args:
         sealWith {
-          builder = args._crd.builder or "scope.mkClusterResource";
+          builder = args._builder or "scope.mkClusterResource";
           cluster = true;
         } args;
 
@@ -595,64 +596,6 @@ in
                   serviceAccountNamespace = saNs;
                 };
             };
-
-      # Return how the cloud identity of the ServiceAccount that pod spec
-      # `rawTemplateSpec` names shapes a workload of `kind`, called `subject`
-      # in errors: `metadata`, a function that adds the pod labels the
-      # mechanism needs and a `checksum/cloud-identity` annotation to the pod
-      # template metadata, the workload `annotations`, and the credential
-      # `egress` rules. Without an identity it changes nothing.
-      #
-      # A cloud's webhook gives credentials to a pod only when the pod starts,
-      # so the stamp makes a changed identity roll the pods. The workload
-      # annotation tells the deploy which environment variables the platform
-      # adds to each container. Only a serving kind carries it, because a
-      # changed annotation makes the deploy run a Job again. A pod with
-      # `hostNetwork: true` on a platform that does not serve such pods would
-      # run with the node's credentials, so it is refused.
-      podCloudIdentity =
-        {
-          kind,
-          subject,
-          rawTemplateSpec,
-        }:
-        let
-          sa = rawTemplateSpec.serviceAccount or null;
-          identity = if sa == null then null else sa._build.cloudIdentity or null;
-        in
-        if identity == null then
-          {
-            metadata = m: m;
-            annotations = { };
-            egress = [ ];
-          }
-        else
-          {
-            metadata =
-              m:
-              if (rawTemplateSpec.hostNetwork or false) && !identity.servesHostNetwork then
-                fail {
-                  id = "K2669";
-                  message = "${subject} sets `hostNetwork: true` and uses ServiceAccount `${sa.out.name}`, which has a cloud identity${
-                    lib.optionalString (identity.dependency != null) " from `deps.${identity.dependency}`"
-                  }. ${identity.description} does not grant cloud identities to host-network pods, so they would run with the node's credentials. Kix rejected ${subject}.";
-                  fix = "Use a separate ServiceAccount without a cloud identity, or remove `hostNetwork: true`.";
-                }
-              else
-                m
-                // {
-                  labels = (m.labels or { }) // identity.podLabels;
-                  annotations = (m.annotations or { }) // {
-                    "checksum/cloud-identity" = identity.stamp;
-                  };
-                };
-            annotations =
-              lib.optionalAttrs ((workloadKinds.kinds.${kind}.serves or false) && identity.podCheck != null)
-                {
-                  ${kixKeys.cloudIdentityEnv} = builtins.toJSON identity.podCheck;
-                };
-            inherit (identity) egress;
-          };
 
       _expandHeadlessService =
         spec:
@@ -697,7 +640,7 @@ in
           # Why the workload cannot run above `workloadCeiling`, or null.
           workloadCeilingReason,
           # Credential egress of the pod's cloud identity
-          # (`podCloudIdentity`).
+          # (`cloudIdentityLib.forPod`).
           cloudIdentityEgress,
           # Builder the package called, named in errors about its arguments.
           builder,
@@ -1070,13 +1013,16 @@ in
                 fix = "Set `${templatePathText}.metadata.labels` (for example, to `scope.selectorLabels`).";
               };
 
-          identity = podCloudIdentity {
-            inherit kind rawTemplateSpec;
+          identity = cloudIdentityLib.forPod {
+            inherit fail kind rawTemplateSpec;
             subject = "${kind} `${name}`";
           };
 
           # Workload labels: `app.kubernetes.io/name` on a serving kind, then
-          # the selector labels, then the author's. A selector that follows
+          # the selector labels, then the author's. The name label is there
+          # for the `governance.labelStandards` rule, which checks serving
+          # kinds only. Jobs and CronJobs go without it, so they build as they
+          # did before the label was added. A selector that follows
           # upstream (`app`, `name`) lacks `app.kubernetes.io/name`, so it
           # defaults to the instance name. The template gets the workload's
           # `app.kubernetes.io/name`, the selector labels, and then the labels

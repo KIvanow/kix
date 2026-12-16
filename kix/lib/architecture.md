@@ -174,6 +174,30 @@ A hook builds objects only through `ctx.emit`, which writes
 annotation. A hook may read `workloadInput` and settled outer data, and must
 not force the resource under construction.
 
+**Cluster checks.** The owner of an option checks it. The files in
+`eval/checks/` and the inline checks in `buildCluster` check core options:
+instances, pins, `deps`, `ref`, `extraDeps`, roles, namespaces,
+`cluster.factBehavior`, `holdsData`, shared objects, and `k8sVersion`. They
+stay in core and `buildCluster` runs them. A plugin checks its own options
+in the `checks` of its `clusterProcessors` hook. A check whose failure would
+make later evaluation fail or mislead, such as a pin or `ref` naming no
+instance, a wrong `deps` key, a role binding, or a malformed option, throws
+from the ordered `checks` list, so the user sees the cause first. Plugin
+checks run in that list after the core ones. A check of a cluster that
+otherwise builds, such as quotas, Pod Security, `holdsData`, shared objects,
+the cross-resource and scorecard findings, or `k8sVersion`, returns failed
+assertions, and one error lists them all.
+
+**Cloud identity stays in the builders.** The per-cloud part lives in the
+provider of the `cloudIdentity` role. `render` and `forPod` in
+`vocab/cloud-identity.nix` turn it into generic facts that `sealWith` and the
+workload builders apply: ServiceAccount annotations, pod labels, a restart
+stamp, and credential egress. `workloadInterceptors` changes only the pod
+spec. The builders add the pod labels before `checkSelectorSubset`, and the
+interceptors run after it, so an interceptor that set labels could break the
+selector unchecked. The egress reaches the netpol interceptor as
+`ctx.cloudIdentityEgress`, and one hook cannot pass data to another.
+
 **Roles.** `meta.roles` claims a role from the closed list in `eval/roles.nix`
 (`dns`, `network-policy-enforcer`, `cloudIdentity`, and others). A role name is
 also a dependency alias, and `findRoleProvider` (`eval/hooks.nix`) finds the

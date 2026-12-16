@@ -3,10 +3,11 @@
 # Library code reads a pod template only through `podTemplateOf` and
 # `podSpecOf`, so every check agrees on where a Pod and a CronJob keep theirs.
 # It reads the Secrets, ConfigMaps, PersistentVolumeClaims, and
-# ServiceAccount a pod spec names only through `references` and `reads`, so
-# the builder checks, the cross-resource checks, the Helm ordering, and the
-# Job rerun hash agree about every pod. A `name` keeps its string context, so
-# a caller can tell which Kix resource it came from.
+# ServiceAccount a pod spec names only through `references`, `reads`, and
+# `serviceAccountOf`, so the builder checks, the cross-resource checks, the
+# network policy, the Helm ordering, and the Job rerun hash agree about every
+# pod. A `name` keeps its string context, so a caller can tell which Kix
+# resource it came from.
 { lib }:
 
 let
@@ -82,6 +83,13 @@ rec {
       s = scan podSpec;
     in
     s.reads ++ s.objects;
+
+  # Return the name of the ServiceAccount pods of `podSpec` run as. A pod
+  # spec that names none runs as its namespace's `default` ServiceAccount.
+  serviceAccountOf =
+    podSpec:
+    (lib.findFirst (r: r.source == "serviceAccountName") { name = "default"; } (scan podSpec).objects)
+    .name;
 
   scan =
     podSpec:

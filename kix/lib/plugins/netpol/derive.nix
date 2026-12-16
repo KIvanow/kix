@@ -21,7 +21,7 @@ let
     isService
     ;
   inherit (import ../../core/markers.nix { inherit lib; }) isProvidedLoadBalancerClass;
-  inherit (import ../../core/pod-spec.nix { inherit lib; }) podSpecOf podTemplateOf;
+  inherit (import ../../core/pod-spec.nix { inherit lib; }) podSpecOf podTemplateOf serviceAccountOf;
   inherit (import ./interface.nix { inherit lib; }) checkEntities checkIntentEntities;
 
   # Return whether Kix may write an ingress policy over the target of
@@ -241,7 +241,7 @@ in
       workloadNeedsApiserver =
         w:
         let
-          saName = (podSpecOf w.rawManifest).serviceAccountName or "default";
+          saName = serviceAccountOf (podSpecOf w.rawManifest);
           wNs = w.rawManifest.metadata.namespace or null;
         in
         wNs != null && builtins.elem "${wNs}/${saName}" boundSAKeys;

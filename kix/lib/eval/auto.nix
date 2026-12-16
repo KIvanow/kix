@@ -521,11 +521,6 @@ rec {
         in
         if declared then r else instanceLabel r (requestersOf.${r} or null);
 
-      # Reject availablePackages entries that must run once per cluster when
-      # demands place them in multiple namespaces. A fixed namespace on the
-      # availablePackages entry or autoNamespace places every copy in one
-      # namespace, so only packages placed in their requester's namespace can
-      # spread across namespaces.
       # Return how a cluster definition names the package of
       # availablePackages entry `name`.
       packageSpelling =
@@ -556,7 +551,10 @@ rec {
       # Refuse a package that runs once per cluster when demands would place
       # it in several namespaces. The refusal stops evaluation at once,
       # because the copies in each namespace would otherwise raise their own
-      # conflict and duplicate-resource errors, which hide the cause.
+      # conflict and duplicate-resource errors, which hide the cause. A fixed
+      # namespace on the availablePackages entry or autoNamespace places every
+      # copy in one namespace, so only a package placed in its requester's
+      # namespace can spread across namespaces.
       spreadRefusals = builtins.concatMap (
         name:
         let

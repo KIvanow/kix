@@ -1115,9 +1115,10 @@ in
 
           # Put the selector labels under the template's own labels, as
           # mkWorkload does. Without `spec.selector` the selector is the
-          # template labels, and the merge changes nothing. The cross-resource
-          # selector check refuses a template label that gives a selector key
-          # another value.
+          # template labels, and the merge changes nothing. Unlike mkWorkload,
+          # mkJob runs no `checkSelectorSubset`. A template label that gives a
+          # selector key another value wins, and Kubernetes rejects the Job at
+          # apply.
           effectiveTemplateLabels = selector // (templateMeta.labels or { });
 
           finalSpec =

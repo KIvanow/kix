@@ -383,8 +383,9 @@ in
         nsName: nsInsts: lib.filterAttrs (instName: _: isActive nsName instName) nsInsts
       ) mergedInstances;
 
-      # Record the active instances that requested an auto-instantiated
-      # instance, or null for explicitly declared instances.
+      # Build each resolvable instance's binding facts (name, aliases, scope,
+      # whether it is an import, and why it was activated) without forcing the
+      # instance fixpoint. `buildResolutionIndex` reads them.
       staticMeta = lib.mapAttrs (
         nsName: nsInsts:
         lib.mapAttrs (
@@ -1202,8 +1203,8 @@ in
       // lib.optionalAttrs _nameFromFlakeKey { nameFromFlakeKey = true; };
 
       # Surface namespace and cluster scorecard findings here because no
-      # instance owns them. Warnings trace during evaluation; error findings
-      # become build assertions.
+      # instance owns them. Their error findings become build assertions.
+      # Every finding also reaches the CLI through `scorecardReport`.
       crossScorecardDiag = scorecard.scorecardToWarnings (
         namespaceScorecardFindings ++ clusterScorecardFindings ++ unusedExceptionFindings
       );

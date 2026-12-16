@@ -1011,9 +1011,9 @@ in
                       type = lib.types.bool;
                       default = true;
                       description = ''
-                        Whether to honor package `accept` entries and
-                        `meta.unsafe` grants for this rule. Set `false` to
-                        report those findings anyway.
+                        Whether to honor package `accept` entries for this
+                        rule. Set to `false` to report findings even when a
+                        package accepts them.
                       '';
                     };
                   };
@@ -1093,8 +1093,8 @@ in
               multiple entries match a finding, the one with the most specific
               target wins (`container`, `object`, `instance`, `namespace`, then
               `owner`); ties go to an exact `rule` name over a `*` pattern. A
-              matching exception overrides `levels`, package `accept` entries,
-              and `meta.unsafe` grants.
+              matching exception overrides `levels` and package `accept`
+              entries.
             '';
           };
           # The two options that `levels`, `exceptions`, and
@@ -1325,18 +1325,27 @@ in
         type = lib.types.attrsOf lib.types.raw;
         default = { };
         description = ''
-          Named workload interceptors, run inside scope.mkDeployment/
-          mkStatefulSet/mkDaemonSet/mkJob/mkHelmWorkload BEFORE
-          builtins.toFile seals the workload.
-          fn :: ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; }
-          `requires` is spliced into the workload pre-seal (earlier-wave
-          guarantee); `resources` ride the `_injectedResources` sideband
-          into the instance's part resources. Interceptors read the raw
-          workload input and outer-fixpoint data only. They must never
-          force the resource under construction. Resource emission goes
-          through ctx.emit (sealing capability only), not the authoring
-          scope. Every resource `ctx.emit` builds sets the
-          derived-by annotation (`kixKeys.derivedBy`) to the hook's name.
+          Hooks that run on each workload inside `scope.mkDeployment`,
+          `mkStatefulSet`, `mkDaemonSet`, `mkJob`, `mkCronJob`, and
+          `mkHelmWorkload` before Kix seals the workload manifest. Each entry
+          is a function
+          `ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; podSpec ? { }; }`
+          (or `{ priority ? 1000; fn; }`).
+
+          `requires` entries are added to the workload's `requires` before
+          sealing, so they deploy before the workload. `podSpec` fields are
+          merged into `spec.template.spec`; fields already set on the workload
+          take precedence, and earlier interceptors override later ones.
+          `resources` are attached via `_injectedResources` and added to the
+          instance's resources without making the workload depend on them.
+          `warnings` are reported on the instance as `library.hookWarning`.
+
+          An interceptor receives only `ctx` (the unsealed workload input,
+          cluster metadata, and instance metadata) and must not evaluate the
+          workload under construction, which would cause infinite recursion.
+          Build companion resources with `ctx.emit` (`mkResource`,
+          `mkClusterResource`, and `inNamespace`), which sets the derived-by
+          annotation (`kixKeys.derivedBy`) to the hook's name.
         '';
       };
       instanceProcessors = lib.mkOption {

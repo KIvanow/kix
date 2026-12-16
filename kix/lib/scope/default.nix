@@ -230,32 +230,34 @@ rec {
         # objects it does not build. Not part of the package-authoring API.
         _checkAccept = builders.checkAccept;
 
-        # Attach the ordering and endpoint-fact string context of `passengers`
-        # (implicit resource dependencies) to `value`.
+        # Attach the ordering and endpoint-fact string context of `prerequisites`
+        # (resources the consumer must also wait for) to `value`.
         augmentEdge =
-          passengers: value:
+          prerequisites: value:
           let
             extraCtx = builtins.foldl' (
               acc: p:
               acc
               // (if builtins.isAttrs p && p ? outPath then builtins.getContext "${p}" else { })
               // (builtins.foldl' (a: fc: a // fc) { } (builtins.attrValues (p.factTokens or { })))
-            ) { } passengers;
+            ) { } prerequisites;
           in
           builtins.appendContext (toString value) extraCtx;
 
         augmentAllEdges =
-          passengers: outAttrs:
-          lib.mapAttrs (_: v: if builtins.isString v then scopeObj.augmentEdge passengers v else v) outAttrs;
+          prerequisites: outAttrs:
+          lib.mapAttrs (
+            _: v: if builtins.isString v then scopeObj.augmentEdge prerequisites v else v
+          ) outAttrs;
 
-        # Re-export `dep.out` with the string context of `passengers` (additional
+        # Re-export `dep.out` with the string context of `prerequisites` (additional
         # resources the consumer must wait for) attached to every string value.
         # Also include any ServiceRef markers from `dep.raw` so network policy
         # analysis sees the target Service on the re-exporting package.
         forwardEdges =
-          dep: passengers:
+          dep: prerequisites:
           let
-            augmented = scopeObj.augmentAllEdges passengers (dep.out or { });
+            augmented = scopeObj.augmentAllEdges prerequisites (dep.out or { });
             depRaw = dep.raw or { };
             typed = builtins.filter (v: (v._type or "") == "k8s-resource") (
               collectTypedAttrs {

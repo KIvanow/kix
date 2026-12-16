@@ -1,8 +1,10 @@
 # Built-in scorecard rules for architecture and dependency injection.
 #
-# These rules find operator annotations without matching dependencies, Service
-# selectors detached from workloads, internal Service names without dependency
-# context, and uses of declared unsafe grants.
+# These rules find operator annotations without matching dependencies,
+# controllers not ordered after their CRDs, untracked references, selectors and
+# labels that overlap between workloads or Services, Service and monitor
+# selectors detached from their targets, and internal Service names or cluster
+# domains written as literals.
 
 { lib }:
 

@@ -1,3 +1,0 @@
-# 2026-12-16 · `cli/kix-core/src/eval/library_error.rs`, `cli/kix-cli/tests/plugin_test.rs` · Tests and docs still use the names of refusals Kix has dropped.
-
-`K9503`, the refusal for the removed database `password` option, is the sample id in `library_error.rs` tests, in `docs/src/content/docs/reference/package-anatomy.mdx`, and in the package-authoring skill, although no package raises it any more. `plugin_test.rs` and the unit test in `cli/kix-cli/src/plugin.rs` still clear and check `KIX_OUTPUT`, a variable Kix no longer reads or refuses. A reader takes these as live ids and live variables. Examples should use a made-up id, and the tests can drop the variable.

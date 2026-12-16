@@ -444,7 +444,7 @@ deploy says where it was observed. Operators add
 
 Raise an error a person must fix with `scope.fail`, never a bare `throw`.
 Give `message` (what is wrong), `fix` (what to change), and, when they
-apply, `id` (the change record id of a removed option, such as `"K9503"`),
+apply, `id` (the change record id of a removed option, such as `"K0001"`),
 `option`, `dependency`, or `clusterOption`. `option` is a path in the
 instance's `config` without the `config.` prefix (`"tls.secretName"`),
 `dependency` is a name in its `deps` (`"database"`), and `clusterOption` is

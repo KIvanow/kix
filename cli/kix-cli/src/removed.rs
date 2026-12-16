@@ -21,8 +21,9 @@ pub const FLAGS: &[RemovedFlag] = &[];
 pub struct Removed {
     /// The old form as the user would type it, such as `kix gc --hard`.
     pub old: &'static str,
-    /// The form that replaces it, such as `kix gc --full-scan`, or "" when
-    /// nothing does. Kix puts its own version in place of [`RUNNING`].
+    /// The form that replaces it, such as `kix gc --full-scan`. Every removal
+    /// names one, because the refusal must tell the user what to type
+    /// instead. Kix puts its own version in place of [`RUNNING`].
     pub new: &'static str,
     /// The id of the change record that removed it, such as `K1234`.
     pub id: &'static str,
@@ -63,39 +64,30 @@ impl Removed {
         format!("[{}] `{}` was removed.", self.id, self.old)
     }
 
-    /// Return what to type instead and why, or an empty string when the
-    /// removal has no replacement and no note.
+    /// Return what to type instead, followed by the note when there is one.
     fn advice(&self) -> String {
         let new = self
             .new
             .replace(RUNNING, &kix::version::running().release());
-        let mut advice = Vec::new();
-        if !new.is_empty() {
-            advice.push(format!("Use `{new}` instead."));
+        let advice = format!("Use `{new}` instead.");
+        if self.note.is_empty() {
+            advice
+        } else {
+            format!("{advice} {}", self.note)
         }
-        if !self.note.is_empty() {
-            advice.push(self.note.to_string());
-        }
-        advice.join(" ")
     }
 
     /// Return the refusal as one line, for tests that quote it.
     #[cfg(test)]
     pub fn message(&self) -> String {
-        match self.advice() {
-            advice if advice.is_empty() => self.headline(),
-            advice => format!("{} {advice}", self.headline()),
-        }
+        format!("{} {}", self.headline(), self.advice())
     }
 
     /// Return the error for a command line Kix no longer accepts. It prints
     /// like other refusals of what the user typed, with the advice under
     /// `help:`.
     pub fn refusal(&self) -> miette::Report {
-        match self.advice() {
-            advice if advice.is_empty() => miette::miette!("{}", self.headline()),
-            advice => miette::miette!(help = advice, "{}", self.headline()),
-        }
+        miette::miette!(help = self.advice(), "{}", self.headline())
     }
 }
 
@@ -305,6 +297,18 @@ mod tests {
         let mut gc = command();
         let gc = gc.find_subcommand_mut("gc").expect("gc");
         assert!(!gc.render_long_help().to_string().contains("everything"));
+    }
+
+    /// A refusal must say what to type instead.
+    #[test]
+    fn every_real_removal_names_a_replacement() {
+        let removals = super::COMMANDS
+            .iter()
+            .map(|c| &c.removed)
+            .chain(super::FLAGS.iter().map(|f| &f.removed));
+        for r in removals {
+            assert!(!r.new.trim().is_empty(), "{} names no replacement", r.old);
+        }
     }
 
     /// A stub must not shadow a live command or flag.

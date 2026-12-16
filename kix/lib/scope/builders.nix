@@ -1385,82 +1385,36 @@ in
               (builtins.head crdSpec.versions).name;
           servedVersions = map (v: v.name) (builtins.filter (v: v.served or true) crdSpec.versions);
           crdScope = crdSpec.scope or "Namespaced";
-          factBehavior =
-            if attrs ? factBehavior && attrs.factBehavior != null then
-              k8s.facts.validateBehavior fail "mkCRD ${instanceName}" "${group}/${crKind}" attrs.factBehavior
-            else
-              null;
-          # Force validation below so malformed declarations fail while
-          # evaluating the CRD-owning package, even if no CR is built.
-          readiness = k8s.validateReadiness fail "mkCRD ${instanceName}" "${group}/${crKind}" (
-            attrs.readiness or null
-          );
-          declaredBy = "scope.mkCRD ${plural}.${group} in ${namespaceName}/${instanceName}";
-          crRequires = k8s.validateCrRequires fail declaredBy "${group}/${crKind}" (attrs.crRequires or [ ]);
-          controllers =
-            if attrs ? controller then
-              k8s.validateController fail declaredBy "${group}/${crKind}" attrs.controller
-            else
-              k8s.missingController fail declaredBy "${group}/${crKind}";
-
-          holdsData = k8s.validateHoldsData {
-            inherit fail;
-            inherit declaredBy group;
+          declaration = k8s.declareKind {
+            inherit fail group;
             kind = crKind;
-            required = true;
-          } (attrs.holdsData or null);
-
-          replaceOnChange = k8s.validateReplaceOnChange {
-            inherit fail;
-            inherit declaredBy group;
-            kind = crKind;
-          } (attrs.replaceOnChange or null);
-
-          unknownArguments = k8s.refuseUnknownCrdArguments {
             site = "scope.mkCRD";
-            declares = "${group}/${crKind}";
+            declaredBy = "scope.mkCRD ${plural}.${group} in ${namespaceName}/${instanceName}";
             accepted = k8s.mkCRDArguments;
-            args = attrs;
-          };
+          } attrs;
 
-          crdResource = builtins.seq unknownArguments (
-            builtins.seq replaceOnChange (
-              builtins.seq holdsData (
-                builtins.seq readiness (
-                  builtins.seq crRequires (
-                    builtins.seq controllers (scopeMkClusterResource {
-                      apiVersion = "apiextensions.k8s.io/v1";
-                      kind = "CustomResourceDefinition";
-                      name = "${plural}.${group}";
-                      inherit labels;
-                      ownership = attrs.ownership or { };
-                      extra = {
-                        spec = crdSpec;
-                      }
-                      // lib.optionalAttrs (annotations != { }) {
-                        metadata = { inherit annotations; };
-                      };
-                    })
-                  )
-                )
-              )
-            )
-          );
+          crdResource = builtins.seq declaration (scopeMkClusterResource {
+            apiVersion = "apiextensions.k8s.io/v1";
+            kind = "CustomResourceDefinition";
+            name = "${plural}.${group}";
+            inherit labels;
+            ownership = attrs.ownership or { };
+            extra = {
+              spec = crdSpec;
+            }
+            // lib.optionalAttrs (annotations != { }) {
+              metadata = { inherit annotations; };
+            };
+          });
 
           crdBuilders = k8s.mkCRDBuilders {
             crdOrRef = crdResource;
-            group = group;
-            kind = crKind;
-            inherit declaredBy crRequires controllers;
             inherit
+              declaration
               version
               servedVersions
               crdScope
-              factBehavior
-              readiness
               ;
-            usesAtLeast = attrs.usesAtLeast or null;
-            inherit holdsData replaceOnChange;
           };
         in
         crdResource
@@ -1475,8 +1429,7 @@ in
 
       mkCRDRef = k8s.mkCRDRefHandle {
         mkResource = scopeMkResource;
-        inherit instanceName namespaceName;
-        failHere = fail;
+        inherit instanceName namespaceName fail;
       };
 
       mkCR = crd: args: crd.out.mkCR scopeObj args;

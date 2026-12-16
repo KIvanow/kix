@@ -1387,7 +1387,8 @@ in
           `warnings` are reported on the instance as `library.hookWarning`.
           `marks` is kept on the sealed workload under the hook's name, and
           the instance processor of the same name reads it with
-          `ctx.marksOf`.
+          `ctx.marksOf`. Marks pass between one plugin's interceptor and
+          processor only. No other hook can read them.
 
           An interceptor receives only `ctx` (the unsealed workload input,
           cluster metadata, and instance metadata) and must not evaluate the

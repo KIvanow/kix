@@ -264,6 +264,11 @@ rec {
               message = "hooks.${channel}.${name} returned unknown result keys: ${builtins.concatStringsSep ", " unknown}.";
               fix = "Return only these keys for this channel: ${builtins.concatStringsSep ", " allowedKeys}.";
             }
+          else if channel == "workloadInterceptors" && result ? marks && !(builtins.isAttrs result.marks) then
+            fail {
+              message = "hooks.${channel}.${name} returned marks of type ${builtins.typeOf result.marks}.";
+              fix = "Return marks as an attribute set, or leave the key out.";
+            }
           else if channel == "workloadInterceptors" && result ? marks then
             result // { marks.${name} = result.marks; }
           else

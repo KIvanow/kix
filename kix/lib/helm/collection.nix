@@ -51,7 +51,7 @@ in
             r:
             r
             // lib.optionalAttrs (replacedAccept != [ ]) {
-              _build = r._build // {
+              _build = (r._build or { }) // {
                 acceptAbsent = (r._build.acceptAbsent or [ ]) ++ replacedAccept;
               };
             }

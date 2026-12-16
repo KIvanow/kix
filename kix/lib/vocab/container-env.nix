@@ -111,13 +111,13 @@ let
             if builtins.isAttrs entry then
               reservations.entryProblem [ "vars" "names" ] entry
             else
-              "has type ${builtins.typeOf entry}; expected an attribute set";
+              "has type ${builtins.typeOf entry} instead of an attribute set";
         in
         lib.optional (problem != null) (
           reservations.invalidEntry {
             helper = "mergeEnv";
             inherit entry problem;
-            fix = "Pass each entry of `owned` as `{ vars ? { ... }; names ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`.";
+            fix = "Write each `owned` entry as an attribute set that sets either `from` or `reason` (never both) and only the optional attributes `vars`, `names`, `fix`, and `id`.";
           }
           # Earlier releases did not check entries, so the refusal carries
           # the change record's id.

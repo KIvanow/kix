@@ -242,9 +242,9 @@ let
             inherit entry problem;
             fix =
               if isAttrs then
-                "Pass each entry as `{ defaults = { ... }; }` or `{ flags ? { ... }; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`."
+                "Write each `args` entry as `{ defaults = { ... }; }`, or as an attribute set that sets either `from` or `reason` (never both) and only the optional attributes `flags` (an attribute set), `names`, `families`, `fix`, and `id`."
               else
-                "Pass each entry as a flag string, `{ defaults = [ ... ]; }`, or `{ flags ? [ ... ]; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`.";
+                "Write each `args` entry as a flag string, `{ defaults = { ... }; }`, or an attribute set that sets either `from` or `reason` (never both) and only the optional attributes `flags` (a list), `names`, `families`, `fix`, and `id`.";
           }
         )
       ) args;

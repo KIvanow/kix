@@ -30,7 +30,7 @@ let
         lib.concatMapStringsSep ", " (k: "`${k}`") unknown
       }"
     else if entry ? reason && entry ? from then
-      "sets both `reason` and `from` (choose one)"
+      "sets both `reason` and `from`"
     else if !(entry ? reason) && !(entry ? from) then
       "is missing `reason` or `from`"
     else
@@ -49,7 +49,7 @@ let
     {
       message = "kix.${helper} received an invalid entry ${
         builtins.toJSON (if builtins.isFunction entry then "<function>" else entry)
-      }: it ${problem}.";
+      }: it ${problem}. Kix stopped the build.";
       inherit fix;
     };
 

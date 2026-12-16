@@ -1353,7 +1353,7 @@ in
           }
         ];
         "is missing `reason` or `from`" = firstMessage [ { vars.A = "1"; } ];
-        "has type string; expected an attribute set" = firstMessage [ "A" ];
+        "has type string instead of an attribute set" = firstMessage [ "A" ];
       };
       wrong = lib.filterAttrs (expected: got: !lib.hasInfix expected got) cases;
       ids = map (r: r.id or null) (

@@ -287,8 +287,8 @@ let
       "Exact"
     else
       fail {
-        message = "${caller}: pathType \"${toString t}\" has no Gateway API equivalent.";
-        fix = "Use Prefix or Exact.";
+        message = "${caller}: `paths` sets `pathType = \"${toString t}\"`, which Gateway API HTTPRoute rules do not support. Kix stopped the build.";
+        fix = "Set `pathType` on the `paths` entry to \"Prefix\" (the default) or \"Exact\".";
       };
 
   # Return an HTTPRoute for `host` and `extraHosts` attached to `parentRef`.
@@ -620,8 +620,8 @@ rec {
           builtins.fromJSON (builtins.unsafeDiscardStringContext backendSvc.out.port)
         else
           scope.fail {
-            message = "kix.expose: the `paths` entry for Service part '${p.service}' omits `port`, and that Service does not set `out.port`, so Kix cannot determine the backend port and stopped the build.";
-            fix = "Specify `port` explicitly.";
+            message = "kix.expose: the `paths` entry for Service part '${p.service}' omits `port`, and that Service does not set `out.port`. Kix stopped the build because it cannot determine the backend port.";
+            fix = "Set `port = <number>;` on the `paths` entry, or set `outputs.port` on the Service.";
           };
 
       multiPathRules =

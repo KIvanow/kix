@@ -248,13 +248,23 @@ in
             ) (rawDepsMap.${helmDag.resourceId raw} or [ ]);
           in
           builtins.deepSeq absentAccept (
-            wrapObject {
-              resource = raw;
-              inherit requires;
-            }
-            # Every object carries the entries for objects the chart did not
-            # render, so the instance sees them whichever objects it ships.
-            // lib.optionalAttrs (absentAccept != [ ]) { _acceptAbsent = absentAccept; }
+            (
+              let
+                wrapped = wrapObject {
+                  resource = raw;
+                  inherit requires;
+                };
+              in
+              # Every object carries the entries for objects the chart did
+              # not render, so the instance sees them whichever objects it
+              # ships.
+              wrapped
+              // lib.optionalAttrs (absentAccept != [ ]) {
+                _build = wrapped._build // {
+                  acceptAbsent = absentAccept;
+                };
+              }
+            )
           )
         ) patchedResources;
 

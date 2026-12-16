@@ -401,7 +401,7 @@ let
   };
 
   # Two packages that hold the same resource built outside any scope, so it
-  # carries no `_builtBy`.
+  # carries no `_build.builtBy`.
   holderPackage = shared: name: {
     build =
       { self, scope, ... }:
@@ -2027,7 +2027,7 @@ in
     else
       true;
 
-  # A resource with no `_builtBy` that two instances hold is listed under
+  # A resource with no `_build.builtBy` that two instances hold is listed under
   # the first holder by `<namespace>/<instance>`, so its owner does not
   # depend on store-path order either.
   v20-package-index-lists-an-unbuilt-shared-resource-once =

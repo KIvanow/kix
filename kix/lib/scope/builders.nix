@@ -43,7 +43,7 @@ in
       # into another namespace: `namespace -> hook name -> emitter`.
       emitInNamespace,
       # `<namespace>/<instance>` of the instance this scope builds for. Every
-      # sealed resource carries it as `_builtBy`, outside the manifest, so the
+      # sealed resource carries it as `_build.builtBy`, outside the manifest, so the
       # cluster can list a resource that several instances hold under the one
       # that built it.
       builtBy,
@@ -490,37 +490,38 @@ in
                         outPath = builtins.seq (checkNeedsAgainst res.rawManifest) res.outPath;
                       }
                       // {
-                        _builtBy = builtBy;
-                        # The reasons the builder call gave in `needs`,
-                        # outside the manifest. `eval/instance.nix` joins
-                        # them to the controls read from the pods.
-                        _needs = needs;
-                        # The checked `accept` entries of the builder call,
-                        # outside the manifest. `eval/instance.nix` matches
-                        # them against the object's scorecard findings.
-                        _accept = accepted;
-                        # The pod labels, restart stamp, credential egress,
-                        # and the mechanism's facts about pods of a
-                        # ServiceAccount bound with
-                        # `kix.cloudIdentity.use`, or null. The workload
-                        # pipeline reads it from the pod's ServiceAccount,
-                        # outside the manifest.
-                        _cloudIdentity =
-                          if identity == null then
-                            null
-                          else
-                            {
-                              # The dependency that holds the identity, or null.
-                              inherit (identity) dependency;
-                              inherit (rendered)
-                                podLabels
-                                stamp
-                                egress
-                                podCheck
-                                servesHostNetwork
-                                description
-                                ;
-                            };
+                        _build = res._build // {
+                          inherit builtBy;
+                          # The reasons the builder call gave in `needs`.
+                          # `eval/instance.nix` joins them to the controls
+                          # read from the pods.
+                          inherit needs;
+                          # The checked `accept` entries of the builder
+                          # call. `eval/instance.nix` matches them against
+                          # the object's scorecard findings.
+                          accept = accepted;
+                          # The pod labels, restart stamp, credential
+                          # egress, and the mechanism's facts about pods of
+                          # a ServiceAccount bound with
+                          # `kix.cloudIdentity.use`, or null. The workload
+                          # pipeline reads it from the pod's ServiceAccount.
+                          cloudIdentity =
+                            if identity == null then
+                              null
+                            else
+                              {
+                                # The dependency that holds the identity, or null.
+                                inherit (identity) dependency;
+                                inherit (rendered)
+                                  podLabels
+                                  stamp
+                                  egress
+                                  podCheck
+                                  servesHostNetwork
+                                  description
+                                  ;
+                              };
+                        };
                         # Warnings raised while building the resource, outside the
                         # manifest. `eval/instance.nix` collects them from the
                         # instance's parts into its warnings.
@@ -597,7 +598,7 @@ in
         }:
         let
           sa = rawTemplateSpec.serviceAccount or null;
-          identity = if sa == null then null else sa._cloudIdentity or null;
+          identity = if sa == null then null else sa._build.cloudIdentity or null;
         in
         if identity == null then
           {
@@ -714,8 +715,9 @@ in
               "package"
             else
               null;
-          # The availability plugin reads `ceiling` and `ceilingFrom` after
-          # sealing, so they are set whether or not the builder ceiling caps.
+          # The core availability checks read `ceiling` and `ceilingFrom`
+          # after sealing, so they are set whether or not the builder
+          # ceiling caps.
           workloadAvailability =
             (
               if capped then
@@ -789,6 +791,7 @@ in
           interceptorRequires = builtins.concatMap (r: r.requires or [ ]) interceptorResults;
           interceptorResources = builtins.concatMap (r: r.resources or [ ]) interceptorResults;
           interceptorWarnings = builtins.concatMap (r: r.warnings or [ ]) interceptorResults;
+          interceptorMarks = builtins.foldl' (acc: r: acc // (r.marks or { })) { } interceptorResults;
           # Merge interceptor podSpec fields into the pod spec, at the path
           # `core/workload-kinds.nix` gives for the kind, before sealing so
           # they affect the workload identity. Author fields override
@@ -827,7 +830,7 @@ in
         # not force edge analysis. Edge analysis may traverse a dependency
         # whose Service selector reads this workload's rawSelector, causing
         # recursion. The instance reads `_warnings` after the parts fixpoint,
-        # as it reads `_injectedResources`.
+        # as it reads `_build.injectedResources`.
         workload
         // {
           _warnings =
@@ -841,10 +844,16 @@ in
                 inherit message;
               }) edgeReport.warnings
             );
-          _injectedResources = interceptorResources;
           rawSelector = selector;
-          # Resolved level used by instance processors after sealing.
-          _availability = workloadAvailability;
+          _build = workload._build // {
+            injectedResources = interceptorResources;
+            # Each interceptor's marks under its hook name, which the
+            # instance processor of the same name reads as `ctx.marksOf`.
+            hookMarks = interceptorMarks;
+            # The resolved level and ceiling the core availability checks
+            # read after sealing.
+            availability = workloadAvailability;
+          };
         };
 
       # Validate the `availability` argument of a workload builder and return its

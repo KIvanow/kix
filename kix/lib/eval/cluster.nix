@@ -50,6 +50,7 @@ let
     ;
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   dnsPeersLib = import ../core/dns-peers.nix { inherit lib; };
+  availabilityChecks = import ./availability.nix { inherit lib; };
   kixKeys = (import ../core/annotations.nix).keys;
   surface = import ../surface.nix { inherit lib; };
   clusterChecks = {
@@ -637,7 +638,7 @@ in
           r:
           let
             holders = holdersOf.${outPathKey r} or [ ];
-            builder = r._builtBy or null;
+            builder = r._build.builtBy or null;
             owner = if builder != null && builtins.elem builder holders then builder else builtins.head holders;
           in
           holders == [ ] || owner == instKeyOf inst
@@ -953,7 +954,8 @@ in
       raisedWarnings =
         clusterDiagnostics.warnings
         ++ map clusterWarning (
-          map (named "library.hookWarning") clusterHookWarnings
+          availabilityChecks.clusterWarnings cfg.cluster
+          ++ map (named "library.hookWarning") clusterHookWarnings
           ++ dnsWarnings
           ++ kubernetesVersionCheck.warnings
         );

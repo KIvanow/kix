@@ -27,7 +27,7 @@ rec {
   ];
 
   # Return the key `<namespace>/<instance>` that names an instance in
-  # indexes, in a resource's `_builtBy`, and in messages.
+  # indexes, in a resource's `_build.builtBy`, and in messages.
   instKey = ns: inst: "${ns}/${inst}";
 
   # Return the key of an evaluated instance, read from its `_meta`.

@@ -351,15 +351,14 @@ in
         else
           builtins.filter (
             r:
-            ((r.factBehavior or null) != null)
-            && (r.factBehavior.endpoint or "") == "terminate"
-            && (r.absorbedEndpointFacts or [ ]) != [ ]
+            (r._build.kind.factBehavior.endpoint or "") == "terminate"
+            && (r._build.kind.absorbedFacts or [ ]) != [ ]
           ) allPartResources;
 
       operandPolicies = builtins.concatMap (
         r:
         let
-          beh = r.factBehavior;
+          beh = r._build.kind.factBehavior;
           operandSelector =
             if builtins.isFunction beh.podSelector then beh.podSelector r.rawManifest else beh.podSelector;
           crNamespace = core.nsOf r;
@@ -392,7 +391,7 @@ in
             targetSelector = f.payload.selector;
             targetNamespace = f.payload.namespace;
             targetDeployed = !(f.payload.imported or false);
-          }) r.absorbedEndpointFacts;
+          }) r._build.kind.absorbedFacts;
 
           egressPolicy =
             if !enforced.egress then

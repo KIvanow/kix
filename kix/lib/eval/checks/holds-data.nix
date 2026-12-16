@@ -19,7 +19,7 @@ let
       undeclared = builtins.filter (
         r:
         r ? rawManifest
-        && (r.declaredHoldsData or null) == null
+        && (r._build.kind.holdsData or null) == null
         && k8s.facts.isForeignGroup (plain r.apiVersion)
       ) (helpers.instancePartResources inst);
       byKind = builtins.groupBy (r: "${groupOf (plain r.apiVersion)}/${plain r.kind}") undeclared;
@@ -29,8 +29,10 @@ let
       let
         kind = plain (builtins.head rs).kind;
         names = builtins.concatStringsSep ", " (map (r: plain r.rawManifest.metadata.name) rs);
-        declarations = lib.unique (builtins.filter (d: d != null) (map (r: r.crdDeclaredBy or null) rs));
-        raw = builtins.filter (r: (r.crdDeclaredBy or null) == null) rs;
+        declarations = lib.unique (
+          builtins.filter (d: d != null) (map (r: r._build.kind.declaredBy or null) rs)
+        );
+        raw = builtins.filter (r: (r._build.kind.declaredBy or null) == null) rs;
         answer = "true when deleting a ${kind} loses data (a database, a storage pool), false when it does not (monitoring, certificates, policy, configuration)";
       in
       {

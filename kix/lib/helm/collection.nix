@@ -39,9 +39,9 @@ in
           # each as an unused acceptance.
           replacedAccept = builtins.concatMap (
             r:
-            lib.optional (isReplaced r && (r._accept or [ ]) != [ ]) {
+            lib.optional (isReplaced r && (r._build.accept or [ ]) != [ ]) {
               inherit (r) kind name;
-              accept = r._accept;
+              inherit (r._build) accept;
               absent = true;
               replaced = true;
             }
@@ -51,7 +51,9 @@ in
             r:
             r
             // lib.optionalAttrs (replacedAccept != [ ]) {
-              _acceptAbsent = (r._acceptAbsent or [ ]) ++ replacedAccept;
+              _build = (r._build or { }) // {
+                acceptAbsent = (r._build.acceptAbsent or [ ]) ++ replacedAccept;
+              };
             }
           ) ((builtins.filter (r: !(isReplaced r)) wrappedResources) ++ (builtins.attrValues replacements));
 

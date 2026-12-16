@@ -38,6 +38,7 @@ let
     ;
   inherit (import_) evaluateImportInstance;
   availabilityLib = import ../core/availability.nix { inherit lib; };
+  availabilityChecks = import ./availability.nix { inherit lib; };
   packageLib = import ../core/package.nix { inherit lib; };
   dnsPeersLib = import ../core/dns-peers.nix { inherit lib; };
 in
@@ -65,9 +66,7 @@ in
       # ceiling and substrate capabilities.
       availability = availabilityLib.resolve {
         capabilities = clusterConfig.cluster.capabilities or { };
-        clusterDefault =
-          clusterConfig.cluster.availability.default
-            or (availabilityLib.substrate (clusterConfig.cluster.capabilities or { })).level;
+        clusterDefault = clusterConfig.cluster.availability.default;
         instanceOverride = instCfg.availability or null;
         ceiling = availabilityLib.ceilingOfMeta {
           value = peekedPackageMeta.availability or null;
@@ -361,7 +360,7 @@ in
 
         # Collect resources that workload interceptors attached before sealing.
         _scopeInjectedResources = builtins.concatMap (
-          r: r._injectedResources or [ ]
+          r: r._build.injectedResources or [ ]
         ) _partResourcesFromParts;
 
         # Name a warning of this instance's package.
@@ -513,6 +512,15 @@ in
           forwardReachable = r: builtins.hasAttr (pathKey r) forwardPaths;
         };
         processorResults = map (p: p processorCtx) instanceProcessors;
+        availabilityResult = availabilityChecks.instanceChecks {
+          inherit
+            availability
+            namespaceName
+            instanceName
+            allPartResources
+            ;
+          inherit (processorCtx) forwardReachable;
+        };
         processorResources = builtins.concatMap (r: r.resources or [ ]) processorResults;
         processorWarnings = builtins.concatMap (r: r.warnings or [ ]) processorResults;
 
@@ -571,7 +579,7 @@ in
           {
             kind = resource.kind;
             name = resource.metadata.name or null;
-            accept = r._accept or [ ];
+            accept = r._build.accept or [ ];
             findings = scorecard.evaluateManifestRules {
               rules = scorecardRules;
               inherit
@@ -582,7 +590,7 @@ in
                 ;
               meta = packageMeta;
               settings = scorecardConfig;
-              accept = r._accept or [ ];
+              accept = r._build.accept or [ ];
               keepOff = true;
               acceptedSecretSources = clusterConfig.cluster.secrets.accept or null;
               inherit defaultLimits;
@@ -599,7 +607,7 @@ in
               kind = r.rawManifest.kind;
               name = r.rawManifest.metadata.name or null;
               needs = approvals.needsOf r.rawManifest;
-              reasons = r._needs or { };
+              reasons = r._build.needs or { };
             }) (builtins.filter (r: (r.rawManifest or { }) ? kind) shippedResources)
           );
           createdPods = builtins.foldl' (acc: m: lib.recursiveUpdate acc m.needs) { } createdPodMarkers;
@@ -616,7 +624,7 @@ in
 
         # Entries of a chart's `accept` for objects the chart did not render.
         scorecardAbsentObjects = map (o: o // { findings = [ ]; }) (
-          lib.unique (builtins.concatMap (r: r._acceptAbsent or [ ]) shippedResources)
+          lib.unique (builtins.concatMap (r: r._build.acceptAbsent or [ ]) shippedResources)
         );
 
         scorecardPackageFindings = scorecard.evaluatePackageRules {
@@ -838,6 +846,7 @@ in
                 "Post-hook ${res r} does not depend on root or any resource that root requires, so Kix can apply ${res r} before the package's resources are ready."
                 "Reference root or one of its dependencies from ${res r}, or add one to requires on ${res r}."
             ) postHookWarnings)
+            availabilityResult.warnings
             (map (named "library.hookWarning") processorWarnings)
             _resourceWarnings
             folderContentWarnings
@@ -874,43 +883,47 @@ in
         };
 
       in
+      # Force the availability guard with the warnings, so that a workload
+      # over its ceiling fails every build that reads this instance.
       builtins.seq diagnostics.evaluateWarnings (
-        let
-          view' = mkPackageView {
-            inherit (scope') fail;
-            inherit
-              parts
-              instanceName
-              namespaceName
-              packageMeta
-              packageInstance
-              evaluatedConfig
-              ;
-            version = instanceVersion;
-            rootOut = (rootRes.out or { }) // packageOut;
-            deployRoot = rootRes;
-            aliases = if (instCfg.aliases or null) == null then [ ] else instCfg.aliases;
-          };
-        in
-        view'
-        // {
-          _depLinks = directDepLinks;
-          _hookResources = _scopeInjectedResources ++ processorResources;
-          _scorecardFindings = scorecardFindings;
-          _podNeeds = podNeeds;
-          # `{ ns; labels; }` for pods the instance declares with
-          # `scope.createdPods`, in the namespace of the scope that declared
-          # them. Selectors may match them as they match a rendered pod
-          # template.
-          _createdPodLabels = map (m: {
-            ns = m.namespace;
-            inherit (m) labels;
-          }) (builtins.filter (m: m.labels != { }) createdPodMarkers);
-          _diagnostics = {
-            warnings = diagnostics.allWarnings;
-            assertions = diagnostics.allAssertions;
-            inherit (diagnostics) failedAssertions;
-          };
-        }
+        builtins.seq availabilityResult.guard (
+          let
+            view' = mkPackageView {
+              inherit (scope') fail;
+              inherit
+                parts
+                instanceName
+                namespaceName
+                packageMeta
+                packageInstance
+                evaluatedConfig
+                ;
+              version = instanceVersion;
+              rootOut = (rootRes.out or { }) // packageOut;
+              deployRoot = rootRes;
+              aliases = if (instCfg.aliases or null) == null then [ ] else instCfg.aliases;
+            };
+          in
+          view'
+          // {
+            _depLinks = directDepLinks;
+            _hookResources = _scopeInjectedResources ++ processorResources;
+            _scorecardFindings = scorecardFindings;
+            _podNeeds = podNeeds;
+            # `{ ns; labels; }` for pods the instance declares with
+            # `scope.createdPods`, in the namespace of the scope that declared
+            # them. Selectors may match them as they match a rendered pod
+            # template.
+            _createdPodLabels = map (m: {
+              ns = m.namespace;
+              inherit (m) labels;
+            }) (builtins.filter (m: m.labels != { }) createdPodMarkers);
+            _diagnostics = {
+              warnings = diagnostics.allWarnings;
+              assertions = diagnostics.allAssertions;
+              inherit (diagnostics) failedAssertions;
+            };
+          }
+        )
       );
 }

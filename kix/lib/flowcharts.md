@@ -172,7 +172,7 @@ everything on, *then* seals exactly once.
                                             │
      Plugins may also want to EMIT sibling resources (the netpol CRs themselves),
      which are NOT dependencies of the workload. Those ride a sideband:
-        workload._injectedResources = [...]
+        workload._build.injectedResources = [...]
      drained later (§8), because they must not re-enter the fixpoint that is
      still busy building this very workload. The plugin seals them with
      ctx.emit, which writes kix.run/derived-by; check 12 reads that, not the

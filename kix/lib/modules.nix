@@ -1,9 +1,10 @@
 # NixOS module options consumed by buildCluster.
 
-{ lib, ... }:
+{ config, lib, ... }:
 let
   versions = import ./core/version.nix { inherit lib; };
   errors = import ./core/error.nix { inherit lib; };
+  avail = import ./core/availability.nix { inherit lib; };
   defaultLimits = import ./core/default-limits.nix;
 
   scorecardLevel = lib.types.enum [
@@ -277,6 +278,16 @@ in
               version = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;
                 default = null;
+              };
+              availability = lib.mkOption {
+                type = lib.types.nullOr (lib.types.enum avail.levels);
+                default = null;
+                description = ''
+                  Override cluster.availability.default for this instance. May
+                  exceed the cluster default up to what the substrate allows.
+                  "none" is the operator's escape hatch for a workload whose
+                  replicas are not about availability.
+                '';
               };
               labelStyle = lib.mkOption {
                 type = lib.types.enum [
@@ -571,6 +582,67 @@ in
         roles (kix/lib/eval/roles.nix). Managed packages never declare
         binding modes. A managed instance is strong by nature; modes exist
         only for the environment's claim on a role.
+      '';
+    };
+
+    cluster.availability = {
+      default = lib.mkOption {
+        type = lib.types.enum avail.levels;
+        description = ''
+          The largest failure a workload must survive without downtime,
+          cluster-wide: "none" (downtime on any failure or update is
+          accepted), "pod" (a pod crash or rolling update), "node" (the loss
+          of one node), "zone" (the loss of one zone). Derived from
+          cluster.capabilities when unset: multiNode = false gives "none",
+          two or more availabilityZones give "zone", otherwise "node".
+          Packages map the level onto their replica counts and quorums; the
+          compiler derives topology spread and a PodDisruptionBudget for
+          every workload above one replica. A level the substrate cannot
+          honour is an error. Per-instance override:
+          instances.<ns>.<inst>.availability. The "Availability levels"
+          page of the Kix docs explains the levels.
+        '';
+      };
+      substrate = lib.mkOption {
+        type = lib.types.enum avail.levels;
+        readOnly = true;
+        description = ''
+          The largest level this cluster's capabilities can honour, and the
+          default for cluster.availability.default.
+        '';
+      };
+    };
+
+    cluster.topology.zoneKey = lib.mkOption {
+      type = lib.types.str;
+      default = "topology.kubernetes.io/zone";
+      description = ''
+        The node label whose value names the availability zone. Cloud
+        controllers set the well-known default; a cluster whose nodes are
+        using custom labels (racks, hypervisor hosts, no cloud controller)
+        names its own label here. A flavor may set it with mkDefault.
+      '';
+    };
+
+    cluster.topology.hostKey = lib.mkOption {
+      type = lib.types.str;
+      default = "kubernetes.io/hostname";
+      description = ''
+        The node label whose value names the node. The kubelet sets the
+        well-known default on every node, so this rarely changes.
+      '';
+    };
+
+    cluster.topology.failureDomainKeys = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      readOnly = true;
+      description = ''
+        The topology keys a pod should be spread across on this cluster,
+        outermost first. Computed from cluster.capabilities: zones declared
+        and more than one gives [ zoneKey, hostKey ]; otherwise [ hostKey ];
+        multiNode = false gives [ ]. Packages whose pods are rendered by an
+        operator read this (clusterConfig.cluster.topology.failureDomainKeys)
+        instead of naming a key.
       '';
     };
 
@@ -1301,7 +1373,7 @@ in
           `mkStatefulSet`, `mkDaemonSet`, `mkJob`, `mkCronJob`, and
           `mkHelmWorkload` before Kix seals the workload manifest. Each entry
           is a function
-          `ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; podSpec ? { }; }`
+          `ctx -> { requires ? [ ]; resources ? [ ]; warnings ? [ ]; podSpec ? { }; marks ? { }; }`
           (or `{ priority ? 1000; fn; }`).
 
           `requires` entries are added to the workload's `requires` before
@@ -1310,9 +1382,13 @@ in
           `spec.jobTemplate.spec.template.spec` on a CronJob); fields already
           set on the workload
           take precedence, and earlier interceptors override later ones.
-          `resources` are attached via `_injectedResources` and added to the
+          `resources` are attached via `_build.injectedResources` and added to the
           instance's resources without making the workload depend on them.
           `warnings` are reported on the instance as `library.hookWarning`.
+          `marks` is kept on the sealed workload under the hook's name, and
+          the instance processor of the same name reads it with
+          `ctx.marksOf`. Marks pass between one plugin's interceptor and
+          processor only. No other hook can read them.
 
           An interceptor receives only `ctx` (the unsealed workload input,
           cluster metadata, and instance metadata) and must not evaluate the
@@ -1329,6 +1405,8 @@ in
           Named per-instance processors, run after the instance's parts
           fixpoint settles.
           fn :: ctx -> { resources ? [ ]; warnings ? [ ]; }
+          `ctx.marksOf resource` returns the marks that the workload
+          interceptor of the same name left on a workload, or `{ }`.
           Returned resources join the instance's owned resource set and its
           PackageInstance inverse deps. Resource emission goes through
           `ctx.emit`, which sets the derived-by annotation (`kixKeys.derivedBy`) to the
@@ -1351,6 +1429,15 @@ in
           cluster result is returned.
         '';
       };
+    };
+  };
+
+  config = {
+    cluster.availability.default = lib.mkDefault config.cluster.availability.substrate;
+    cluster.availability.substrate = (avail.substrate config.cluster.capabilities).level;
+    cluster.topology.failureDomainKeys = avail.failureDomainKeys {
+      inherit (config.cluster) capabilities;
+      inherit (config.cluster.topology) zoneKey hostKey;
     };
   };
 }

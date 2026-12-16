@@ -274,7 +274,7 @@ in
   netpol-clouds-namespace-ingress-rule =
     let
       args = {
-        namespaceLabels."kix.run/consumer" = "acme";
+        namespaceLabels."example.com/consumer" = "acme";
         ports = [
           {
             port = 5432;
@@ -299,7 +299,7 @@ in
     in
     (
       standard == {
-        from = [ { namespaceSelector.matchLabels."kix.run/consumer" = "acme"; } ];
+        from = [ { namespaceSelector.matchLabels."example.com/consumer" = "acme"; } ];
         ports = [
           {
             port = 5433;
@@ -311,7 +311,7 @@ in
         cilium.mkNamespaceIngressRule args == {
           fromEndpoints = [
             {
-              matchLabels."k8s:io.cilium.k8s.namespace.labels.kix.run/consumer" = "acme";
+              matchLabels."k8s:io.cilium.k8s.namespace.labels.example.com/consumer" = "acme";
               matchExpressions = [
                 {
                   key = "k8s:io.kubernetes.pod.namespace";

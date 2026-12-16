@@ -300,22 +300,23 @@ rec {
       storeReferences ? [ ],
       extra ? { },
       clusterDomain ? "cluster.local",
-      # Per-kind endpoint fact behavior from the CRD declaration or
-      # `cluster.factBehavior`. Null falls back to `facts.conducts`.
+      # Endpoint fact behavior of this object, which replaces the one in
+      # `_crd`. Null falls back to `_crd`, then to `facts.conducts`.
       factBehavior ? null,
-      # Function `cr: { <ResourceQuota key> = <quantity>; }` from the CRD
-      # declaration, or null. `buildCluster` calls it on the rendered manifest
-      # to check namespace ResourceQuotas.
+      # Function `cr: { <ResourceQuota key> = <quantity>; }`, which replaces
+      # the one in `_crd`, or null. `buildCluster` calls it on the rendered
+      # manifest to check namespace ResourceQuotas.
       usesAtLeast ? null,
-      # Set only by the typed CRD builders (`cr` and `mkCR`) and by
-      # `importChart` for the kinds it declares, not by packages:
-      # `{ declaredBy; holdsData; controllers; replaceOnChange; }`, the
-      # declaration the kind comes from, its `holdsData` (a boolean, a
-      # function of the manifest, or null), the workloads that handle it,
-      # and the fields whose change makes a deploy replace the object
-      # (`validateReplaceOnChange`). `holdsData` is written as `kix.run/holds-data` (see
-      # `holdsDataOf`), and each controller as a `controller:` entry of
-      # `kix.run/depends-on`.
+      # The kind record (`crdRecordOf`), set only by the typed CRD builders
+      # (`cr` and `mkCR`) and by `importChart` for the kinds it declares, not
+      # by packages: `{ declaredBy; holdsData; controllers; replaceOnChange;
+      # factBehavior; usesAtLeast; }`. It holds the declaration the kind
+      # comes from, its `holdsData` (a boolean, a function of the manifest,
+      # or null), the workloads that handle it, the fields whose change makes
+      # a deploy replace the object (`validateReplaceOnChange`), and the
+      # kind's endpoint fact behavior and least quota use. `holdsData` is
+      # written as `kix.run/holds-data` (see `holdsDataOf`), and each
+      # controller as a `controller:` entry of `kix.run/depends-on`.
       _crd ? null,
       # Field paths (`ownership.cede = [ "spec.versions" "webhooks[*].rules" ]`)
       # that another controller takes over after creation. When a subsequent
@@ -333,6 +334,8 @@ rec {
       # caller that has no spec leaves the argument out.
       hasSpec = args ? spec;
       kindHoldsData = if _crd == null then null else _crd.holdsData;
+      behavior = if factBehavior != null then factBehavior else _crd.factBehavior or null;
+      leastUse = if usesAtLeast != null then usesAtLeast else _crd.usesAtLeast or null;
       # A kind may answer per object, with a function of the manifest.
       holdsData =
         if !builtins.isFunction kindHoldsData then
@@ -619,10 +622,7 @@ rec {
       # when an output is accessed. That can recurse when a Service's name
       # appears in a webhook config and the Service requires its consumer.
       _conducts =
-        if factBehavior != null then
-          (factBehavior.endpoint or "conduct") == "conduct"
-        else
-          facts.conducts kind;
+        if behavior != null then (behavior.endpoint or "conduct") == "conduct" else facts.conducts kind;
 
       _forwardedFactCtx =
         if _conducts then (facts.partitionCtx (builtins.getContext manifestJson)).facts else { };
@@ -631,7 +631,7 @@ rec {
       # policies for pods selected by a terminating CR's podSelector.
       # Keep this lazy until the processor reads it.
       _absorbedEndpointFacts =
-        if factBehavior != null && (factBehavior.endpoint or "") == "terminate" then
+        if behavior != null && (behavior.endpoint or "") == "terminate" then
           facts.factsOfKind "endpoint" manifestJson
         else
           [ ];
@@ -641,7 +641,7 @@ rec {
       # controller's pods connect to it.
       _undeclaredCrWarning =
         if
-          factBehavior == null
+          behavior == null
           && facts.isForeignGroup apiVersion
           && facts.factsOfKind "endpoint" manifestJson != [ ]
         then
@@ -791,7 +791,8 @@ rec {
           # The netpol instance processor uses podSelector and absorbed
           # endpoint facts to derive policies for pods created by custom
           # controllers.
-          inherit factBehavior usesAtLeast;
+          factBehavior = behavior;
+          usesAtLeast = leastUse;
           absorbedFacts = _absorbedEndpointFacts;
           # The `holdsData` this object was built with (the kind's
           # declaration, or null) and the declaration it came from (null when

@@ -537,14 +537,17 @@ rec {
       declaration.controllers
     ];
 
-  # Return the part of a kind declaration that each custom resource of the
-  # kind passes to `mkResource` as `_crd`.
+  # Return the kind record that each custom resource of the kind passes to
+  # `mkResource` as `_crd`: the facts of `declaration` that the resource
+  # reads.
   crdRecordOf = declaration: {
     inherit (declaration)
       declaredBy
       controllers
       holdsData
       replaceOnChange
+      factBehavior
+      usesAtLeast
       ;
   };
 
@@ -653,8 +656,6 @@ rec {
             ++ [ crdOrRef ]
             ++ extraRequires;
         }
-        // lib.optionalAttrs (declaration.factBehavior != null) { inherit (declaration) factBehavior; }
-        // lib.optionalAttrs (declaration.usesAtLeast != null) { inherit (declaration) usesAtLeast; }
         // {
           _crd = crdRecordOf declaration;
         }
@@ -674,12 +675,9 @@ rec {
               "${consumerScope.namespaceName}/${consumerScope.instanceName}"
             else
               null;
-          crArgs = crFor consumer args;
           # Name scope.mkCR, the builder the package called, in errors.
-          enriched = crArgs // {
-            _crd = crArgs._crd // {
-              builder = "scope.mkCR";
-            };
+          enriched = crFor consumer args // {
+            _builder = "scope.mkCR";
           };
         in
         if crdScope == "Cluster" then

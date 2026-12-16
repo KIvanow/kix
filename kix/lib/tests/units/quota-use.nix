@@ -88,7 +88,7 @@ let
     in
     q.useOf {
       inherit manifest;
-      declared = (handle.out.cr { }).usesAtLeast;
+      declared = (handle.out.cr { })._crd.usesAtLeast;
     };
 
   cr = spec: {

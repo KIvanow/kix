@@ -359,9 +359,10 @@ instance that satisfies it. Ambiguity is a link error, never a silent pick.
        an environment-owned "exclusive" role) = LINK ERROR.
 ```
 
-This is why §4's `dnsDeps` can find "the DNS root" with no wiring: `dns` is a
-role, the role name is an alias, the alias resolves to CoreDNS's instance, and
-its `root` resource is the thing every talking workload waits on.
+This is why §4's `dnsDeps` can find "the DNS root" with no wiring. The cluster
+looks up the provider of the `dns` role once, such as CoreDNS's instance, and
+its `root` resource is the thing every talking workload waits on. An instance
+named `dns` that does not claim the role is not the cluster's DNS.
 
 ---
 

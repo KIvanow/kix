@@ -134,30 +134,18 @@ rec {
     go 0 attrs;
 
   # Return the resources rendered from an instance's parts, excluding its
-  # PackageInstance and hook resources. Managed instances store their parts
-  # under `raw` because top-level keys expose only the package's `out`
-  # interface. Exclude `root` because it aliases a named part.
+  # PackageInstance and hook resources. Both view shapes keep the parts
+  # under `raw`, which is empty for an import. Exclude `root` because it
+  # aliases a named part.
   instancePartResources =
     inst:
-    let
-      raw =
-        inst.raw or (removeAttrs inst [
-          "_type"
-          "_meta"
-          "_packageInstance"
-          "_diagnostics"
-          "_isImport"
-          "root"
-          "out"
-        ]);
-    in
     builtins.filter (v: (v._type or "") == "k8s-resource") (
       collectTypedAttrs {
         excludeKeys = [
           "root"
           "meta"
         ];
-      } raw
+      } inst.raw
     );
 
   knownFolders = {

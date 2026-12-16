@@ -17,13 +17,14 @@
   buildResolutionIndex,
   callPackagePhase1,
   discoverBuildDeps,
-  resolveDepTargets,
+  resolveDeps,
   buildConfigInjections,
   checkRefTargets,
   checkDepsKeys,
   evaluateInstanceModules,
   instancePinsLib,
   evaluateInstance,
+  packageInputs,
   mkImport,
   checkExtraDeps,
   consumersMod,
@@ -343,13 +344,9 @@ in
         else
           lookup
           // {
-            # The provider's root resource, which a consumer depends on to be
-            # deployed after it. An import's root is its marker.
-            root =
-              let
-                provider = clusterInstances.${lookup.ns}.${lookup.inst};
-              in
-              if provider ? raw then provider.raw.root.resource or provider.raw.root else provider.root;
+            # The resource a consumer orders after: the provider's main
+            # resource, or an import's marker.
+            root = clusterInstances.${lookup.ns}.${lookup.inst}._deployRoot;
             # The provider's metadata, which reading does not evaluate the
             # instance (`core/dns-peers.nix` reads `dnsPeers` from it).
             meta = peekedMetas.${lookup.ns}.${lookup.inst};
@@ -371,27 +368,20 @@ in
         inherit rolesIndex;
       };
 
-      # Collect every name and alias of inactive optional instances.
-      # `evaluateInstance` checks this set when resolving the implicit `dns`
-      # dependency so an inactive optional DNS import suppresses missing-DNS
-      # warnings when the environment provides DNS.
-      inactiveOptionalKeys = builtins.listToAttrs (
-        builtins.concatMap (
-          nsName:
-          builtins.concatMap (
-            instName:
-            lib.optionals (!(isActive nsName instName)) (
-              map (k: lib.nameValuePair k true) (
-                [ instName ]
-                ++ meta.effectiveAliases {
-                  instanceAliases = mergedInstances.${nsName}.${instName}.aliases or null;
-                  packageMeta = peekedMetas.${nsName}.${instName};
-                }
-              )
-            )
-          ) (builtins.attrNames mergedInstances.${nsName})
-        ) (builtins.attrNames mergedInstances)
-      );
+      # The cluster's DNS: the active provider of the `dns` role, or null.
+      # Workloads that reach a Service order after its `root`.
+      dnsProvider = findRoleProvider "dns";
+
+      # Report missing DNS when no instance claims the `dns` role. An
+      # inactive claimant, such as a flavour's platform-dns import, declares
+      # DNS that workloads do not order on.
+      dnsMissing =
+        dnsProvider == null
+        &&
+          hooks.roleCandidates {
+            role = "dns";
+            rolesIndex = rolesIndexAll;
+          } == [ ];
 
       # Where pods send DNS queries, from the `meta.dnsPeers` of the `dns`
       # role's active provider. Without one, an import that claims the role
@@ -401,7 +391,7 @@ in
       # nothing.
       dnsPeerSource =
         let
-          active = findRoleProvider "dns";
+          active = dnsProvider;
           inactiveImports = builtins.filter (c: c.isImport) (
             hooks.roleCandidates {
               role = "dns";
@@ -423,7 +413,7 @@ in
         inherit
           scorecardEnabled
           findRoleProvider
-          inactiveOptionalKeys
+          dnsProvider
           realNsNames
           deployedNsNames
           ;
@@ -433,50 +423,71 @@ in
       instanceProcessors = hooks.collectHooks cfg "instanceProcessors";
       clusterProcessors = hooks.collectHooks cfg "clusterProcessors";
 
-      # Bind `ref` pointers in phase 1. Any other explicit `deps` value binds
-      # its dependency directly. Phase 1 records only that it is bound,
-      # because the value may come from the instance fixpoint, and a direct
-      # value receives no config injections. An inactive optional instance
-      # deploys nothing, so it resolves no dependency and injects no config.
+      # The availability and package `kix` of each managed instance. They
+      # read only peeked metadata and the cluster config, so phase 1 and the
+      # instance call the package with the same values.
+      instanceInputs = lib.mapAttrs (
+        nsName:
+        lib.mapAttrs (
+          instName: instCfg:
+          packageInputs {
+            instanceName = instName;
+            namespaceName = nsName;
+            inherit instCfg;
+            clusterConfig = cfg;
+            peekedPackageMeta = peekedMetas.${nsName}.${instName};
+          }
+        )
+      ) mergedInstances;
+
+      # Call each package with a placeholder scope, find the dependencies
+      # its `build` takes, and resolve each once. `resolutions` holds the
+      # `resolveArg` records, which the config injections and the instance
+      # read. A `ref` binds through the index, and any other explicit `deps`
+      # value binds directly and receives no config injections. Resolution is
+      # lazy, and only an active instance's records are read: an inactive
+      # optional instance deploys nothing, so it injects no config.
       phase1Instances = lib.mapAttrs (
         nsName: nsInsts:
         lib.mapAttrs (
           instName: instCfg:
           if isImportAt nsName instName then
             {
+              active = isActive nsName instName;
               discoveredDeps = { };
               depsEnrichment = { };
-              resolvedTargets = { };
+              resolutions = { };
               packageOptions = { };
               packageConfig = { };
             }
           else
             let
+              inputs = instanceInputs.${nsName}.${instName};
               raw = callPackagePhase1 {
                 package = instCfg.package;
                 scope = {
                   instanceName = instName;
                   namespaceName = nsName;
                 };
+                availability = inputs.availability.level;
+                inherit (inputs) kix;
+                instance = instKey nsName instName;
               };
               discoveredDeps = discoverBuildDeps raw.build;
               depsEnrichment = raw.deps or { };
-              resolvedTargets =
-                if isActive nsName instName then
-                  resolveDepTargets {
-                    declaredDeps = discoveredDeps;
-                    inherit resolutionIndex depsEnrichment;
-                    namespace = nsName;
-                    requester = instKey nsName instName;
-                    addedFor = instCfg._autoInstantiatedFor or [ ];
-                    requesterName = instName;
-                    explicitOverrides = instCfg.deps or { };
-                  }
-                else
-                  lib.mapAttrs (_: _: { found = false; }) discoveredDeps;
             in
             {
-              inherit discoveredDeps depsEnrichment resolvedTargets;
+              active = isActive nsName instName;
+              inherit discoveredDeps depsEnrichment;
+              resolutions = resolveDeps {
+                declaredDeps = discoveredDeps;
+                inherit resolutionIndex depsEnrichment;
+                namespace = nsName;
+                requester = instKey nsName instName;
+                addedFor = instCfg._autoInstantiatedFor or [ ];
+                requesterName = instName;
+                explicitOverrides = instCfg.deps or { };
+              };
               packageOptions = raw.options or { };
               packageConfig = raw.config or { };
             }
@@ -502,9 +513,10 @@ in
 
       configsOf = lib.mapAttrs (_: lib.mapAttrs (_: e: e.config));
 
-      # Resolve consumer-to-dependency config injections in a config-only
-      # fixpoint so they do not depend on full instance views. The options
-      # are kept for `imageSources`.
+      # Evaluate every instance's config once, in a config-only fixpoint, so
+      # that consumer-to-dependency config injections do not depend on full
+      # instance views. The instance reads its config from here, and
+      # `imageSources` reads the options.
       instanceEvaluations = lib.fix (
         selfEval:
         lib.mapAttrs (
@@ -531,10 +543,6 @@ in
         ) mergedInstances
       );
 
-      instanceConfigs = configsOf instanceEvaluations;
-
-      resolveInjections = resolveInjectionsAgainst instanceConfigs;
-
       # Evaluate full instance views after every injected config is an attrset.
       clusterInstances = lib.fix (
         self:
@@ -560,11 +568,12 @@ in
               clusterConfig = cfg;
               inherit resolutionIndex;
               globalPartsOverlays = cfg.globalPartsOverlays;
-              configInjections = resolveInjections nsName instName;
-              instancePins = instancePinsOf nsName instName;
               inherit workloadInterceptors instanceProcessors clusterCtx;
               inherit annotationDomainIndex factBehaviorOverrides scorecardRules;
               peekedPackageMeta = peekedMetas.${nsName}.${instName};
+              inputs = instanceInputs.${nsName}.${instName};
+              phase1 = phase1Instances.${nsName}.${instName};
+              evaluatedConfig = instanceEvaluations.${nsName}.${instName}.config;
               isInstanceActive = isActive;
             }
           ) nsInsts
@@ -993,11 +1002,13 @@ in
 
       # Report missing DNS once for the cluster, however many instances
       # lack it.
-      dnsWarnings = lib.optional (builtins.any (inst: inst._dnsMissing or false) allInstancesList) {
-        rule = "library.noDnsInstance";
-        message = "cluster '${name}' has no DNS instance, so Kix will not wait for DNS to be ready before deploying workloads.";
-        fix = "If the cluster already runs DNS, add a cluster flavor (kix.flavors.<name>) to modules, or import the DNS workload with kix.mkImport (setting kind, apiVersion, roles = [ \"dns\" ], out.name, and out.fqdn). To deploy CoreDNS with Kix, add a packages.experimental.coredns instance.";
-      };
+      dnsWarnings =
+        lib.optional (dnsMissing && builtins.any (inst: !(inst._isImport or false)) allInstancesList)
+          {
+            rule = "library.noDnsInstance";
+            message = "cluster '${name}' has no DNS instance, so Kix will not wait for DNS to be ready before deploying workloads.";
+            fix = "If the cluster already runs DNS, add a cluster flavor (kix.flavors.<name>) to modules, or import the DNS workload with kix.mkImport (setting kind, apiVersion, roles = [ \"dns\" ], out.name, and out.fqdn). To deploy CoreDNS with Kix, add a packages.experimental.coredns instance.";
+          };
 
       # The platform whose interface file supplied `k8sVersion`, or null when
       # the definition writes it or nothing sets it. `kix.interface` sets the

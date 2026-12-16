@@ -106,14 +106,14 @@ let
       buildResolutionIndex
       callPackagePhase1
       discoverBuildDeps
-      resolveDepTargets
+      resolveDeps
       buildConfigInjections
       checkRefTargets
       checkDepsKeys
       evaluateInstanceModules
       instancePinsLib
       ;
-    inherit (instance) evaluateInstance;
+    inherit (instance) evaluateInstance packageInputs;
     inherit (import_) mkImport checkExtraDeps;
     inherit consumersMod;
   };
@@ -150,8 +150,6 @@ in
     callPackagePhase1
     buildEntriesOf
     discoverBuildDeps
-    resolveDeclaredDeps
-    resolveDepTargets
     buildConfigInjections
     mkLocked
     systemArgNames

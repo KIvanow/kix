@@ -134,8 +134,8 @@ let
   dnsPackage = {
     meta = {
       version = "test";
-      # Every namespace resolves the implicit `dns` dependency to it.
-      scope = "cluster";
+      # The cluster's DNS: workloads order after its root.
+      roles = [ "dns" ];
     };
     build =
       { self, scope, ... }:

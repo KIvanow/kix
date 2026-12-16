@@ -1,0 +1,5 @@
++++
+kind = "fixed"
+library = ["scope.mkJob", "scope.mkHelmWorkload", "scope.mkClusterResource", "hooks.workloadInterceptors"]
++++
+A Job built with `scope.mkJob` whose pod template label gives a `spec.selector.matchLabels` key another value now fails the build, as a Deployment does, instead of failing when Kubernetes rejects it at deploy. A workload from a Helm chart whose `spec.selector.matchLabels` its pod template labels do not carry now fails the build for the same reason. A `hooks.workloadInterceptors` hook can now return a `podSpec` for a CronJob, and Kix merges it into `spec.jobTemplate.spec.template.spec`. Before, the build failed with an error about a missing `template` attribute, because Kix looked for the pod template at `spec.template`. The built-in hooks return no `podSpec` for CronJobs. A cluster-scoped custom resource whose kind ends endpoint connections, such as an External Secrets `ClusterSecretStore`, now deploys after the cluster's DNS provider, as a namespaced one already did.

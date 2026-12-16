@@ -223,6 +223,17 @@ rec {
         ns: selector: builtins.any (w: nsOf w == ns && selectorMatches selector (getPodLabels w)) workloads;
 
       getPodSpec = podSpecReader.podSpecOf;
+      # Return the objects of `kind` that workload `w`'s pod spec names and
+      # `keep` accepts, one per name and source.
+      referencesOf =
+        kind: keep: w:
+        lib.unique (
+          map (ref: { inherit (ref) name source; }) (
+            builtins.filter (ref: ref.kind == kind && ref.subPath == null && keep ref) (
+              podSpecReader.references (getPodSpec w)
+            )
+          )
+        );
       getPodLabels = r: (podSpecReader.podTemplateOf r).metadata.labels or { };
 
       selectorMatches = labelSelector.matches;
@@ -415,23 +426,25 @@ rec {
       saFailures = builtins.concatMap (
         w:
         let
-          podSpec = getPodSpec w;
-          saName = podSpec.serviceAccountName or null;
           ns = w.metadata.namespace or "cluster-scoped";
         in
-        if saName == null || saName == "default" then
-          [ ]
-        else if hasResource "ServiceAccount" ns saName then
-          [ ]
-        else
-          [
-            {
-              message = "${w.kind} ${ns}/${w.metadata.name} sets serviceAccountName '${saName}', which no ServiceAccount in namespace '${ns}' creates.";
-              fix =
-                "Check '${saName}' for a typo, or add the ServiceAccount to the package and set serviceAccount = self.<part>; on the workload."
-                + "\nIf something outside Kix creates '${saName}', set serviceAccountName = kix.untrackedRef \"${saName}\"; or declare a kix.mkImport instance.";
-            }
-          ]
+        builtins.concatMap (
+          ref:
+          let
+            saName = ref.name;
+          in
+          if saName == "default" || hasResource "ServiceAccount" ns saName then
+            [ ]
+          else
+            [
+              {
+                message = "${w.kind} ${ns}/${w.metadata.name} sets serviceAccountName '${saName}', which no ServiceAccount in namespace '${ns}' creates.";
+                fix =
+                  "Check '${saName}' for a typo, or add the ServiceAccount to the package and set serviceAccount = self.<part>; on the workload."
+                  + "\nIf something outside Kix creates '${saName}', set serviceAccountName = kix.untrackedRef \"${saName}\"; or declare a kix.mkImport instance.";
+              }
+            ]
+        ) (referencesOf "ServiceAccount" (_: true) w)
       ) workloads;
 
       # --- 2. RoleBinding/ClusterRoleBinding roleRef ---
@@ -474,20 +487,14 @@ rec {
       volumeRefFailures = builtins.concatMap (
         w:
         let
-          podSpec = getPodSpec w;
-          volumes =
-            let
-              v = podSpec.volumes or [ ];
-            in
-            if v == null then [ ] else v;
           ns = w.metadata.namespace or "cluster-scoped";
         in
         builtins.concatMap (
-          vol:
+          ref:
           let
-            cmName = vol.configMap.name or null;
+            cmName = ref.name;
           in
-          if cmName != null && !(hasResource "ConfigMap" ns cmName) then
+          if !(hasResource "ConfigMap" ns cmName) then
             [
               {
                 message = "${w.kind} ${ns}/${w.metadata.name} mounts ConfigMap '${cmName}', which no resource in namespace '${ns}' creates.";
@@ -498,7 +505,7 @@ rec {
             ]
           else
             [ ]
-        ) volumes
+        ) (referencesOf "ConfigMap" (ref: ref.source == "volume") w)
       ) workloads;
 
       # --- 4. Service selector -> workload label matching ---
@@ -1074,11 +1081,11 @@ rec {
           ns = nsOf w;
         in
         builtins.concatMap (
-          vol:
+          ref:
           let
-            claim = vol.persistentVolumeClaim.claimName or null;
+            claim = ref.name;
           in
-          if claim == null || hasResource "PersistentVolumeClaim" ns claim then
+          if hasResource "PersistentVolumeClaim" ns claim then
             [ ]
           else
             [
@@ -1089,7 +1096,7 @@ rec {
                   + "\nIf an operator or the environment creates '${claim}', wrap the name in kix.untrackedRef \"${claim}\" (with by = <creator> when a resource in this build creates it) or declare a kix.mkImport instance.";
               }
             ]
-        ) (listOr ((getPodSpec w).volumes or [ ]))
+        ) (referencesOf "PersistentVolumeClaim" (_: true) w)
       ) workloads;
 
       # --- 20. StorageClass references ---

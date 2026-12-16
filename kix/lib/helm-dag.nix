@@ -51,20 +51,17 @@ rec {
 
       saEdges = builtins.concatMap (
         r:
-        let
-          saName = (podSpecOf r).serviceAccountName or null;
-          saKey = "ServiceAccount/${saName}";
-        in
-        if saName != null && byKindName ? ${saKey} then
-          [
-            {
-              from = r;
-              to = byKindName.${saKey};
-              type = "uses-sa";
-            }
-          ]
-        else
-          [ ]
+        builtins.concatMap (
+          ref:
+          let
+            saKey = "ServiceAccount/${ref.name}";
+          in
+          lib.optional (ref.kind == "ServiceAccount" && byKindName ? ${saKey}) {
+            from = r;
+            to = byKindName.${saKey};
+            type = "uses-sa";
+          }
+        ) (podSpec.references (podSpecOf r))
       ) workloads;
 
       volumeEdges = builtins.concatMap (

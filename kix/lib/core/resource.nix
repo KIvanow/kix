@@ -508,32 +508,11 @@ rec {
       # creates itself. Names passed as args or env values are not checked.
       _selfRequiredCheck =
         let
-          lst = util.listOr;
-          required =
-            obj: field: if obj.${field} or null == null || obj.optional or false then [ ] else [ obj.${field} ];
-          podSpec = podSpecReader.podSpecOf rawManifest;
-          containers = lst (podSpec.containers or [ ]) ++ lst (podSpec.initContainers or [ ]);
-          volumeRefs = builtins.concatMap (
-            v:
-            required (v.secret or { }) "secretName"
-            ++ required (v.configMap or { }) "name"
-            ++ required (v.persistentVolumeClaim or { }) "claimName"
-            ++ builtins.concatMap (
-              src: required (src.secret or { }) "name" ++ required (src.configMap or { }) "name"
-            ) (lst (v.projected.sources or [ ]))
-          ) (lst (podSpec.volumes or [ ]));
-          envRefs = builtins.concatMap (
-            c:
-            builtins.concatMap (
-              e:
-              required (e.valueFrom.secretKeyRef or { }) "name"
-              ++ required (e.valueFrom.configMapKeyRef or { }) "name"
-            ) (lst (c.env or [ ]))
-            ++ builtins.concatMap (
-              ef: required (ef.secretRef or { }) "name" ++ required (ef.configMapRef or { }) "name"
-            ) (lst (c.envFrom or [ ]))
-          ) containers;
-          refs = volumeRefs ++ envRefs ++ required podSpec "serviceAccountName";
+          refs = map (ref: ref.name) (
+            builtins.filter (ref: !ref.optional) (
+              podSpecReader.references (podSpecReader.podSpecOf rawManifest)
+            )
+          );
           selfRequired = builtins.concatMap markers.selfCreatedNames (builtins.filter builtins.isString refs);
         in
         if !(workloadKinds.isPodKind { inherit apiVersion kind; }) || selfRequired == [ ] then

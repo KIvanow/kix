@@ -1,6 +1,6 @@
 # Fail the build when the minimum usage in a namespace exceeds any of its
 # unscoped ResourceQuotas, or when a container leaves unset a CPU or memory
-# value one of them limits (`vocab/quota-use.nix`). Checked quotas include
+# value one of them limits (`eval/quota.nix`). Checked quotas include
 # `namespaces.<ns>.resourceQuota` (or the quota from a consumer's platform
 # interface) and any ResourceQuota rendered by an instance in the namespace
 # without `scopes` or `scopeSelector`.
@@ -8,7 +8,7 @@
 
 let
   inherit (import ../../core/util.nix { inherit lib; }) plain;
-  quotaCheck = import ../../vocab/quota-use.nix { inherit lib; };
+  quotaCheck = import ../quota.nix { inherit lib; };
 in
 {
   # The namespaces the cluster renders, without sentinel namespaces.
@@ -101,7 +101,4 @@ let
       }
     );
 in
-map (message: {
-  assertion = false;
-  message = "kix: ${message}";
-}) (builtins.concatMap ofNamespace realNsNames)
+map (refusal: { assertion = false; } // refusal) (builtins.concatMap ofNamespace realNsNames)

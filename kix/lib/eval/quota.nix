@@ -1,45 +1,41 @@
-# Compute the minimum resource usage of a namespace's workloads and compare it
-# against the namespace's ResourceQuotas. `buildCluster` fails the build when
-# the minimum usage exceeds a quota, or when a container leaves unset a CPU or
-# memory value a quota limits, because Kubernetes admission will reject some
-# of those objects at deploy time.
+# Compare the least use of a namespace's objects against the namespace's
+# ResourceQuotas. `buildCluster` fails the build when the least use exceeds a
+# quota, or when a container leaves unset a CPU or memory value a quota
+# limits, because Kubernetes admission will reject some of those objects at
+# deploy time. `eval/checks/quota.nix` collects each namespace's quotas and
+# objects and calls `refusals` and `unsetRefusals`.
 #
-# Usage is an attrset keyed by the same names a ResourceQuota's `spec.hard`
-# uses: `pods`, `requests.cpu`, `limits.memory`, `requests.storage`,
-# `persistentvolumeclaims`, `services`, `count/<resource>.<group>`, and so on.
-# Values are integers: millicores for CPU, and base units (bytes or counts)
-# for everything else. A key that is missing counts as zero.
-#
-# Built-in workload kinds with a known minimum pod count are included
-# automatically, counted by their pods and containers only. Custom resources
-# are included when their CRD declares `usesAtLeast` (via `scope.mkCRD` or
-# `scope.mkCRDRef`): a function from the custom resource to its usage, keyed
-# as above. Values may be integers or quantity strings (`"20Gi"`, `"500m"`).
-# Packages build that usage with `kix.usage` (`ofPod`, `times`, `add`).
+# Usage is keyed and valued as `vocab/usage.nix` describes. Built-in workload
+# kinds with a known minimum pod count are included automatically, counted by
+# their pods and containers only. Custom resources are included when their CRD
+# declares `usesAtLeast` (via `scope.mkCRD` or `scope.mkCRDRef`): a function
+# from the custom resource to its usage, which packages build with
+# `kix.usage`.
 #
 # A refusal also lists what it could not count, so the reader knows the real
 # usage may be higher: DaemonSets and CronJobs by name, and custom resources
 # without `usesAtLeast` grouped by kind. A kind whose `usesAtLeast` returns
 # `{ }` runs nothing and is left out of the message.
+#
+# Both refusal functions return error records (`core/error.nix`) with the id
+# of the change that introduced the check.
 { lib }:
 
 let
-  inherit (import ../core/error.nix { inherit lib; }) fail;
-  quantity = import ./quantity.nix { inherit lib; };
-
   inherit (import ../core/util.nix { inherit lib; }) listOr plain;
   workloadKinds = import ../core/workload-kinds.nix { inherit lib; };
   podSpec = import ../core/pod-spec.nix { inherit lib; };
+  usage = import ../vocab/usage.nix { inherit lib; };
+  inherit (usage)
+    isCpu
+    parse
+    normalize
+    ofPodSpec
+    sum
+    times
+    ;
 
-  isCpu = name: name == "cpu" || lib.hasSuffix ".cpu" name;
-
-  # Parse a Kubernetes quantity into an integer, or return null if unparseable.
-  parse =
-    name: q:
-    let
-      parsed = builtins.tryEval (quantity.parse (if isCpu name then "cpu" else "memory") q);
-    in
-    if parsed.success then parsed.value else null;
+  id = "K9285";
 
   # Parse an integer field, returning `default` when it is null or non-numeric
   # (for example, when a Helm chart renders `replicas: null`).
@@ -55,59 +51,7 @@ let
     else
       default;
 
-  # Convert a container's `resources` attrset into quota usage metrics.
-  # Kubernetes defaults an omitted request to the resource's limit.
-  ofResources =
-    resources:
-    let
-      limits = resources.limits or { };
-      requests = limits // (resources.requests or { });
-      prefixed =
-        prefix: values:
-        lib.filterAttrs (_: v: v != null) (
-          lib.mapAttrs' (name: v: lib.nameValuePair "${prefix}.${name}" (parse name v)) values
-        );
-    in
-    prefixed "requests" requests // prefixed "limits" limits;
-
-  sum = lib.foldl' (
-    acc: u:
-    lib.zipAttrsWith (_: builtins.foldl' builtins.add 0) [
-      acc
-      u
-    ]
-  ) { };
-
-  # Sum the resource usage of a single pod's regular containers. Init
-  # containers are omitted so this lower bound never exceeds what Kubernetes
-  # charges (the greater of the regular container sum and the largest init
-  # container).
-  ofPodSpec =
-    spec:
-    sum (map (c: ofResources (c.resources or { })) (listOr (spec.containers or [ ]))) // { pods = 1; };
-
-  # Multiply every value of a usage by `n`.
-  times = n: use: lib.mapAttrs (_: v: v * n) (normalize use);
-
   ofPods = n: spec: times n (ofPodSpec spec);
-
-  # Turn a declared usage into integers: parse quantity strings, and drop
-  # keys whose value is null (unknown, so counted as zero).
-  normalize =
-    use:
-    lib.mapAttrs (
-      key: v:
-      if builtins.isInt v then
-        v
-      else
-        let
-          parsed = parse key v;
-        in
-        if parsed == null then
-          fail "kix: usage ${key} = ${builtins.toJSON v} is not a Kubernetes quantity"
-        else
-          parsed
-    ) (lib.filterAttrs (_: v: v != null) use);
 
   # Keys that count objects rather than measure a resource. Their values
   # print as plain numbers.
@@ -131,23 +75,7 @@ let
   inherit (workloadKinds) podKinds;
 in
 rec {
-  inherit ofPodSpec sum podKinds;
-
-  # Helpers for a CRD's `usesAtLeast`, exposed to packages as `kix.usage`.
-  helpers = {
-    # One pod's usage from its regular containers (a list of containers, or
-    # a pod spec with `containers`). Applies Kubernetes' rule that a
-    # container's missing request counts as its limit, and sets `pods = 1`.
-    ofPod =
-      containersOrSpec:
-      ofPodSpec (
-        if builtins.isList containersOrSpec then { containers = containersOrSpec; } else containersOrSpec
-      );
-    # Multiply a usage by a number of pods or copies.
-    inherit times;
-    # Add a list of usages together.
-    add = uses: sum (map normalize uses);
-  };
+  inherit podKinds;
 
   # Return the minimum quota usage of `manifest`, or null when the kind cannot
   # be counted statically (DaemonSet, CronJob, or a custom resource without
@@ -263,7 +191,7 @@ rec {
     else
       "usage is only known at deploy time";
 
-  # Return one error message per CPU or memory value a quota in `quotas`
+  # Return one error record per CPU or memory value a quota in `quotas`
   # (`{ name; hard; }`) limits and a container in `resources` leaves unset.
   # Kubernetes' quota admission refuses a pod unless each of its containers
   # and init containers sets every one of `requests.cpu`, `requests.memory`,
@@ -377,7 +305,7 @@ rec {
             builtins.filter (c: !(sets key (c.resources or { }))) containers
           );
 
-      messageFor =
+      refusalFor =
         key: entries:
         let
           unset = builtins.concatMap (unsetIn key) workloads;
@@ -390,37 +318,33 @@ rec {
           noDefaultLimit = p.isLimit && (defaultLimits.${p.resource} or "package") == "none";
           defaultField = if p.isLimit then "default" else "defaultRequest";
         in
-        lib.optional (unset != [ ]) (
-          builtins.concatStringsSep "\n" (
+        lib.optional (unset != [ ]) {
+          inherit id;
+          message = builtins.concatStringsSep "\n" (
             [
-              "[K9285] ResourceQuota ${quotaNames} in namespace \"${namespace}\" caps ${lib.concatStringsSep " and " spelled}, but these containers have no ${p.resource} ${what}:"
+              "ResourceQuota ${quotaNames} in namespace \"${namespace}\" caps ${lib.concatStringsSep " and " spelled}, but these containers have no ${p.resource} ${what}:"
             ]
-            ++ map (u: "    ${u}") unset
+            ++ map (u: "  ${u}") unset
             ++ [
-              ""
-              "  Kubernetes rejects pods in this namespace unless every container sets a ${p.resource} ${what}, so Kix stopped the build."
+              "Kubernetes rejects pods in this namespace unless every container sets a ${p.resource} ${what}, so Kix stopped the build."
             ]
-            ++ lib.optional noDefaultLimit "  Note: `cluster.defaultLimits.${p.resource} = \"none\"` removes default ${p.resource} limits from packages."
-            ++ [
-              ""
-              (
-                "  To fix this, set a ${p.resource} ${what} on each listed container"
-                +
-                  lib.optionalString (limitRangeOption != null)
-                    ", set a default with ${limitRangeOption} (using `type = \"Container\"` and `${defaultField}.${p.resource}`)"
-                + ", or remove ${lib.concatStringsSep " and " spelled} from the quota."
-              )
-            ]
-          )
-        );
+            ++ lib.optional noDefaultLimit "Note: `cluster.defaultLimits.${p.resource} = \"none\"` removes default ${p.resource} limits from packages."
+          );
+          fix =
+            "Set a ${p.resource} ${what} on each listed container"
+            +
+              lib.optionalString (limitRangeOption != null)
+                ", set a default with ${limitRangeOption} (using `type = \"Container\"` and `${defaultField}.${p.resource}`)"
+            + ", or remove ${lib.concatStringsSep " and " spelled} from the quota.";
+        };
     in
     builtins.concatLists (
-      lib.mapAttrsToList (key: entries: lib.optionals (!defaulted key) (messageFor key entries)) (
+      lib.mapAttrsToList (key: entries: lib.optionals (!defaulted key) (refusalFor key entries)) (
         builtins.groupBy (e: e.key) limited
       )
     );
 
-  # Return one error message per quota key in `quotas` (`{ name; hard; }`)
+  # Return one error record per quota key in `quotas` (`{ name; hard; }`)
   # that the minimum usage of `resources` and `customResources`
   # (`{ manifest; usesAtLeast; }`) exceeds. Each message lists the objects
   # that make up the total and the objects Kix could not count.
@@ -495,22 +419,22 @@ rec {
       notCountedLinesFor =
         key:
         lib.optionals (rejectedBy key == "pods") (
-          map (f: "    ${f.name}: ${uncountedReason f.kind}") notCountedBuiltin
+          map (f: "  ${f.name}: ${uncountedReason f.kind}") notCountedBuiltin
         )
         ++ lib.optional (customGroups != [ ]) (
           if rejectedBy key == "pods" then
-            "    ${customGroupNames}: pod usage is not declared by their packages (most custom resources create no pods, but Kix cannot verify this)"
+            "  ${customGroupNames}: pod usage is not declared by their packages (most custom resources create no pods, but Kix cannot verify this)"
           else
-            "    ${customGroupNames}: usage is not declared by their packages (Kix cannot verify what they use)"
+            "  ${customGroupNames}: usage is not declared by their packages (Kix cannot verify what they use)"
         );
 
-      messageFor =
+      refusalFor =
         quota: key: hard: used:
         let
           charged = chargedKey key;
           contributing = builtins.filter (f: (f.use.${charged} or 0) > 0) counted;
           notCountedLines = notCountedLinesFor key;
-          fix =
+          less =
             if key == "pods" then
               "run fewer pods"
             else if isCount key then
@@ -518,26 +442,21 @@ rec {
             else
               "use less ${key}";
         in
-        builtins.concatStringsSep "\n" (
-          [
-            "[K9285] namespace \"${namespace}\" exceeds ResourceQuota \"${quota.name}\" for ${key} (uses at least ${format key used}, limit is ${plain hard})"
-            "  Kubernetes will reject ${rejectedBy key} over this limit at deploy time."
-            ""
-            "  Counted (${amount key used}):"
-          ]
-          ++ map (f: "    ${f.name}: ${amount key f.use.${charged}}") contributing
-          ++ lib.optionals (notCountedLines != [ ]) (
+        {
+          inherit id;
+          message = builtins.concatStringsSep "\n" (
             [
-              ""
-              "  Not counted (actual usage may be higher):"
+              "namespace \"${namespace}\" exceeds ResourceQuota \"${quota.name}\" for ${key} (uses at least ${format key used}, limit is ${plain hard})"
+              "Kubernetes will reject ${rejectedBy key} over this limit at deploy time."
+              "Counted (${amount key used}):"
             ]
-            ++ notCountedLines
-          )
-          ++ [
-            ""
-            "  To fix this, raise the ${key} limit in \"${quota.name}\" or ${fix} in namespace \"${namespace}\"."
-          ]
-        );
+            ++ map (f: "  ${f.name}: ${amount key f.use.${charged}}") contributing
+            ++ lib.optionals (notCountedLines != [ ]) (
+              [ "Not counted (actual usage may be higher):" ] ++ notCountedLines
+            )
+          );
+          fix = "Raise the ${key} limit in \"${quota.name}\" or ${less} in namespace \"${namespace}\".";
+        };
 
       overOf =
         quota:
@@ -547,7 +466,7 @@ rec {
             let
               c = compare total key hard;
             in
-            if c != null && c.used > c.limit then messageFor quota key hard c.used else null
+            if c != null && c.used > c.limit then refusalFor quota key hard c.used else null
           ) quota.hard
         );
     in

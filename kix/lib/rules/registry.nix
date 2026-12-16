@@ -58,7 +58,6 @@ let
     (warning "metricsApiUnverified" "A workload requires `metrics.k8s.io` while `cluster.roles.metricsApi.binding` is unset")
     (warning "loadBalancerUnverified" "A Service sets `type = \"LoadBalancer\"` while `cluster.roles.loadBalancer.binding` is unset")
     (warning "hostNetworkUnfiltered" "A workload uses `hostNetwork`, so network policies do not filter its traffic")
-    (warning "helmConnectionsUnverified" "Kix may not detect every connection between workloads in a Helm chart")
     (warning "scrapeTargetsUnread" "A Prometheus or VictoriaMetrics scraper selects targets Kix does not read")
     (warning "scrapeTargetPartlyIsolated" "Another ingress policy isolates only a subset of pods in a scrape target")
     (warning "scrapeTargetUnreachable" "Kix writes no network policy rule that lets a monitoring server reach a scrape target")
@@ -181,6 +180,10 @@ rec {
       "reliability.volumeHasSource" = {
         id = "K4515";
         now = "The always-on check `validation.volumeHasSource` now refuses a volume with no source, and no setting changes it.";
+      };
+      "library.helmConnectionsUnverified" = {
+        id = "K9719";
+        now = "Kix no longer gives this warning. It counts every Service a chart workload names as a connection instead.";
       };
     };
 

@@ -1,0 +1,3 @@
+# 2026-12-16 · `kix/lib/core/kind-decl.nix`, `kix/lib/core/resource.nix` · A custom resource's kind facts reach `mkResource` as three separate arguments, and the builder name rides along in one of them.
+
+`crFor` passes the kind declaration to `mkResource` as `factBehavior`, `usesAtLeast`, and a record of the rest (`declaredBy`, `holdsData`, `controllers`, `replaceOnChange`). `mkCR` then adds `builder = "scope.mkCR"` to that record so errors name the right builder, and `scope/builders.nix` reads it back from there. The facts come from one declaration but travel in three places, so a new kind fact has to choose one, and the builder name is not a kind fact at all. One kind record, with the builder passed on its own, would make the path plain.

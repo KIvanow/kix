@@ -1,0 +1,3 @@
+# 2026-12-16 · `kix/lib/eval/cluster.nix`, `kix/lib/eval/hooks.nix` · A `dns` claimant with `meta.scope = "namespace"` becomes the DNS that every workload in the cluster orders after.
+
+`dnsProvider` is `findRoleProvider "dns"`, and roles are cluster-wide. `findRoleProvider` does not read `meta.scope`, so a package limited to its own namespace that claims `dns` still orders workloads in every namespace, and its `meta.dnsPeers` shape every namespace's policies. Either the role lookup should refuse a namespace-scoped claimant for a cluster-wide role, or the ordering should stay inside its namespace.

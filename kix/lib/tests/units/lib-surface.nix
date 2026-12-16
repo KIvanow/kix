@@ -30,8 +30,54 @@ let
     mkImport = "mkImport";
     interface = "interface";
   };
+  # Return the names of `set` whose value throws when forced, apart from
+  # `refused`. `surface.select` only finds a listed but undefined name when
+  # something reads it, so this test reads them all.
+  throwingNames =
+    set: refused:
+    builtins.filter (
+      n: !(builtins.elem n refused) && !(builtins.tryEval (builtins.seq set.${n} true)).success
+    ) (builtins.attrNames set);
 in
 {
+  lib-surface-package-set-evaluates =
+    throwingNames (import ../../vocab/default.nix { inherit lib; }) [
+      "mkEnv"
+      "envRefs"
+      "envOrder"
+      "gatewayPathType"
+    ] == [ ]
+    || throw "every name in the package kix set should evaluate";
+
+  # The names that throw are the internals `kix/lib/default.nix` refuses.
+  lib-surface-cluster-set-evaluates =
+    throwingNames publicKix [ ] == [
+      "attachCtxDeep"
+      "buildConfigInjections"
+      "buildResolutionIndex"
+      "discoverBuildDeps"
+      "evaluateImportInstance"
+      "evaluateInstance"
+      "helmTemplateDerivation"
+      "isClusterScopedKind"
+      "mkActivation"
+      "mkImportResource"
+      "mkManifest"
+      "mkPackageInstance"
+      "resolveDeclaredDeps"
+      "resolveDepTargets"
+      "resourceId"
+    ]
+    || throw "only the refused internals in the cluster kix set should throw";
+
+  lib-surface-refuses-unknown-audience =
+    !(builtins.tryEval (
+      surface.select {
+        audience = "cluster";
+        values = { };
+      }
+    )).success;
+
   lib-surface-package-refusals =
     map refusalId [
       "mkEnv"

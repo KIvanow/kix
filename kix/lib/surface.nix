@@ -14,11 +14,12 @@
 let
   packages = [ "packages" ];
   clusters = [ "clusters" ];
-  everywhere = [
+  known = [
     "packages"
     "clusters"
     "modules"
   ];
+  everywhere = known;
 
   audiences = {
     # The library version and the version comparisons.
@@ -128,10 +129,17 @@ in
       own ? values,
     }:
     let
+      unknown = lib.unique (
+        builtins.filter (a: !(builtins.elem a known)) (
+          [ audience ] ++ lib.concatLists (builtins.attrValues audiences)
+        )
+      );
       unlisted = builtins.filter (n: !(audiences ? ${n})) (builtins.attrNames own);
       names = builtins.filter (n: builtins.elem audience audiences.${n}) (builtins.attrNames audiences);
     in
-    if unlisted != [ ] then
+    if unknown != [ ] then
+      throw "kix/lib/surface.nix names the audience ${lib.concatStringsSep ", " unknown}. The audiences are ${lib.concatStringsSep ", " known}."
+    else if unlisted != [ ] then
       throw "The `kix` set for ${audience} defines ${lib.concatStringsSep ", " unlisted}, which kix/lib/surface.nix does not list. Add each name to `audiences` in kix/lib/surface.nix, or remove it from that `kix` set."
     else
       lib.genAttrs names (

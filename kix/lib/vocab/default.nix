@@ -29,6 +29,8 @@ let
 
   # Refuse the names packages could read in an earlier release. The
   # refusals sit outside `surface.nix`, which lists only working names.
+  # They are still attributes of the set, so `kix ? mkEnv` is true, and
+  # forcing every value of the set throws.
   removed = {
     mkEnv = errors.fail {
       id = "K0603";

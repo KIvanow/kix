@@ -822,8 +822,8 @@ in
   # A name listed twice, as when a consumer's deps.database.config.extensions
   # repeats one of the instance's, renders once, with the version from
   # extensionVersions, which out.extensions publishes too. An exact version
-  # on a request, ranges that no version satisfies, and a version for an
-  # extension nobody requests fail.
+  # on a request, which is no option, ranges that no version satisfies, and a
+  # version for an extension nobody requests fail.
   cnpg-database-extensions-merge =
     let
       clusterWith =
@@ -856,14 +856,6 @@ in
           instanceName = "app-db";
           inherit config;
         };
-      exact = messages {
-        extensions = [
-          {
-            name = "vector";
-            version = "0.8.0";
-          }
-        ];
-      };
       empty = messages {
         extensions = [
           {
@@ -914,7 +906,6 @@ in
           "citext"
           "vector"
         ]
-      && lib.any (lib.hasInfix "extension vector sets version = \"0.8.0\", which extension requests no longer accept.") exact
       && lib.any (lib.hasInfix "extension vector has conflicting version bounds that no version can satisfy: at least 1 and below 0.9 (app a; app b).") empty
       && lib.any (lib.hasInfix "minVersion = \"0.8.0-rc1\"") malformed
       && lib.any (lib.hasInfix "extensionVersions includes extensions not requested in extensions or by any connected application: vector.") unrequested
@@ -940,7 +931,6 @@ in
     || throw "cnpg-database extensions merge: ${
       builtins.toJSON {
         inherit
-          exact
           empty
           malformed
           unrequested

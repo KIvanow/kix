@@ -132,7 +132,7 @@ deps.database = kix.contracts.postgresDatabase.helpers.requestExtensions [
 ];
 ```
 
-`requestExtensions` sets `config.extensions` and `assertions` on `deps.database`. Each entry is either an extension name (any version accepted) or an attribute set with `name` and optional `minVersion` (inclusive), `belowVersion` (exclusive), and `source` (included in version-mismatch errors). Write version bounds as dot-separated numbers, such as `"0.3"` or `"1.1.1"`; setting an exact `version` stops the build with `[K5355]`. When multiple requests name the same extension, Kix intersects their ranges. The returned `assertions` run `kix.contracts.postgresDatabase.assertions` and, when the database publishes `out.extensions`, stop the build if a requested extension is missing or if a published `version` falls outside the accepted range.
+`requestExtensions` sets `config.extensions` and `assertions` on `deps.database`. Each entry is either an extension name (any version accepted) or an attribute set with `name` and optional `minVersion` (inclusive), `belowVersion` (exclusive), and `source` (included in version-mismatch errors). Write version bounds as dot-separated numbers, such as `"0.3"` or `"1.1.1"`. A request takes no exact `version`. When multiple requests name the same extension, Kix intersects their ranges. The returned `assertions` run `kix.contracts.postgresDatabase.assertions` and, when the database publishes `out.extensions`, stop the build if a requested extension is missing or if a published `version` falls outside the accepted range.
 
 When Kix checks version ranges depends on the database provider:
 
@@ -178,7 +178,6 @@ Until the pods restart with the new image, PostgreSQL does not have the new upda
 | `kix.contracts.redis.fields.credentials.keys` | `[ "password" ]` | Required key names when `out.credentials` is present. |
 | `kix.contracts.redis.helpers.usesSentinel` | `dep -> bool` | Returns `true` when `dep.out.sentinel` is non-null. |
 | `kix.contracts.redis.helpers.requirePlaintext` | `scope -> dep -> dep` | Fails through `scope.fail` (with `dependency = "redis"`) if `dep.out.tls` is `true`; otherwise returns `dep`. Used by `harbor` and `immich`, which do not support Redis over TLS (`n8n` supports `tls = true`). |
-| `kix.contracts.redis.helpers.renamedFrom` | `{ name = "valkey"; id; }` | The name this dependency had in earlier releases. `harbor`, `immich`, and `n8n` set it as [`deps.redis.renamedFrom`](/docs/reference/package-anatomy/#enriching-dependencies-with-depsarg), so the error for a missing `redis` dependency says that it was named `valkey`. |
 
 ### Importing an external Redis server
 

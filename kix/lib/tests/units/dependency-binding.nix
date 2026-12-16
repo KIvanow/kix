@@ -240,13 +240,13 @@ in
           discoveredDeps.redis.optional = true;
           depsEnrichment.redis.renamedFrom = {
             name = "valkey";
-            id = "K9191";
+            id = "K0001";
           };
         };
       };
     in
     lib.hasInfix
-      "[K9191] a/app: instances.a.app.deps.valkey uses a dependency name that this package renamed to 'redis', so Kix rejected it."
+      "[K0001] a/app: instances.a.app.deps.valkey uses a dependency name that this package renamed to 'redis', so Kix rejected it."
       (result.thrown or "")
     || throw "renamed deps key: ${builtins.toJSON result}";
 

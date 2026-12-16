@@ -55,13 +55,6 @@ mkContract {
   inherit fields;
 
   helpers = {
-    # The name consumers took this contract under before `redis`, for a
-    # consumer's `deps.redis.renamedFrom`.
-    renamedFrom = {
-      name = "valkey";
-      id = "K9191";
-    };
-
     # Return whether the server behind `dep` publishes Sentinel.
     usesSentinel = dep: (dep.out.sentinel or null) != null;
 

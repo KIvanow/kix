@@ -144,7 +144,15 @@ pub fn run(args: &DiffArgs, ctx: &mut CommandContext) -> Result<Exit> {
         (Some(path), _, _) => Baseline::FromBundle(path),
         (None, Some(from), _) => Baseline::From(from),
         (None, None, Some(_)) => Baseline::Empty,
-        (None, None, None) => return Err(crate::removed::DIFF_WITHOUT_BASELINE.refusal()),
+        (None, None, None) => {
+            return Err(miette!(
+                help = format!(
+                    "Pass `--from`, `--from-bundle`, or `--bundle`. To compare the build with the live cluster, run `kix plan {} --read-only`.",
+                    args.cluster
+                ),
+                "`kix diff` needs a build to compare against."
+            ));
+        }
     };
     compare(
         &Comparison {

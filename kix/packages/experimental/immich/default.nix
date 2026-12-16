@@ -198,10 +198,7 @@ in
   deps = {
     database = kix.contracts.postgresDatabase.helpers.requestExtensions requiredExtensions;
 
-    redis = {
-      assertions = kix.contracts.redis.assertions;
-      renamedFrom = kix.contracts.redis.helpers.renamedFrom;
-    };
+    redis.assertions = kix.contracts.redis.assertions;
 
     storage.warnings =
       dep:

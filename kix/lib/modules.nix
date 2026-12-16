@@ -1321,7 +1321,9 @@ in
 
           `requires` entries are added to the workload's `requires` before
           sealing, so they deploy before the workload. `podSpec` fields are
-          merged into `spec.template.spec`; fields already set on the workload
+          merged into the pod spec (`spec.template.spec`, or
+          `spec.jobTemplate.spec.template.spec` on a CronJob); fields already
+          set on the workload
           take precedence, and earlier interceptors override later ones.
           `resources` are attached via `_injectedResources` and added to the
           instance's resources without making the workload depend on them.

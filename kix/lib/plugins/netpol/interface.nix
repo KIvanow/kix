@@ -33,7 +33,7 @@ let
 
     mkCallerIngressRule = "{ callerSelector, callerNamespace, ports } -> rule. ingress from pods matching callerSelector in callerNamespace (or any namespace when callerNamespace is null)";
 
-    mkNamespaceIngressRule = "{ namespaceLabels, ports } -> rule. ingress from every pod in the namespaces whose labels include namespaceLabels, on these pod ports (Service ports, whose `targetPort` is read)";
+    mkNamespaceIngressRule = "{ namespaceLabels, ports } -> rule. allow ingress from pods in namespaces matching namespaceLabels on the given Service ports (using each port's targetPort)";
 
     translateIntentRules = "{ intents } -> { egressRules, ingressRules }. translate intent rules to native enforcer rules";
 

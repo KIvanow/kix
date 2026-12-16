@@ -87,10 +87,10 @@ volumes:
   emptyDir: {}
 ```
 
-The always-on validation check `validation.volumeHasSource` backs this up for
-the volume case. A volume that would render without a source stops the build,
-with a message naming the workload, the volume, and the fix, because the
-Kubernetes API server would reject it.
+For pod volumes, the always-on validation check `validation.volumeHasSource`
+catches accidental collapse at build time. If a volume would render without a
+source (which the Kubernetes API server rejects), Kix stops the build and
+names the workload, the volume, and the fix.
 
 :::note[Reference]
 See [`kix.keep`](/docs/reference/resources-and-out/#keep) for exact semantics,

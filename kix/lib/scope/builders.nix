@@ -1057,7 +1057,7 @@ in
               rawSpec.selector.matchLabels
             else if kindInfo.selectorRequired or false then
               fail {
-                message = "${kind} '${name}' (built with ${builder}) is missing spec.selector.matchLabels.";
+                message = "${kind} '${name}' (built with ${builder}) is missing spec.selector.matchLabels, which Kubernetes requires. Kix rejected this workload.";
                 fix = "Set `spec.selector.matchLabels = scope.selectorLabels;` in the ${builder} call.";
               }
             else if templateMeta ? labels then
@@ -1066,8 +1066,8 @@ in
               selectorLabels
             else
               fail {
-                message = "${kind} '${name}' (built with ${builder}) sets neither spec.selector.matchLabels nor ${templatePathText}.metadata.labels, so Kix cannot tell which pods are its own.";
-                fix = "Set `${templatePathText}.metadata.labels`, for example to `scope.selectorLabels`.";
+                message = "${kind} '${name}' (built with ${builder}) sets neither spec.selector.matchLabels nor ${templatePathText}.metadata.labels, so Kix cannot identify its pods and rejected this workload.";
+                fix = "Set `${templatePathText}.metadata.labels` (for example, to `scope.selectorLabels`).";
               };
 
           identity = podCloudIdentity {
@@ -1213,9 +1213,13 @@ in
             else
               template.metadata.labels or (fail {
                 message =
-                  "mkHelmWorkload (${kind}): "
-                  + lib.optionalString hasSelector "spec.selector.matchLabels or "
-                  + "${templatePathText}.metadata.labels is required.";
+                  "${kind} '${attrs.name or attrs.metadata.name or "?"}' (built with scope.mkHelmWorkload) sets "
+                  + (if hasSelector then "neither spec.selector.matchLabels nor " else "no ")
+                  + "${templatePathText}.metadata.labels, so Kix cannot select its pods and rejected this workload.";
+                fix =
+                  "Set `${templatePathText}.metadata.labels`"
+                  + lib.optionalString hasSelector " (or `spec.selector.matchLabels`)"
+                  + " in the chart values or with `patchResources` on `importChart`.";
               });
           checks = [ (validators.checkDuplicateNamesChart (template.spec or { })) ];
           namedPortsId = { };

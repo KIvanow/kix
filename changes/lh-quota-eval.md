@@ -1,4 +1,4 @@
 +++
 kind = "fixed"
 +++
-The `[K9285]` quota errors now give their advice on a `Fix:` line, like other Kix errors, instead of a closing "To fix this" sentence, and no longer start with `kix:`. Kix now reads the `K9285` id from the error itself rather than from the message text. An invalid value in a `kix.usage` helper, such as `kix.usage.add [ { "requests.storage" = "lots"; } ]`, now also comes with a `Fix:` line.
+`[K9285]` `ResourceQuota` errors and `kix.usage` quantity errors no longer begin with `kix:` and now print their remediation on a `Fix:` line. In `kix check -o json`, `[K9285]` errors now set `id` to `"K9285"` and `fix` to the remediation instead of embedding both in `message`.

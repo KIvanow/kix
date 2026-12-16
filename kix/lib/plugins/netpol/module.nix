@@ -153,9 +153,12 @@ in
             internal = true;
             default = enforcerFor;
             description = ''
-              `clusterCtx -> { namespaceName ? null; instanceName ? null; } -> out`,
-              the cluster's enforcer as that instance uses it, or null.
-              `eval/instance.nix` reads it for `scope.networkPolicyEnforcer`.
+              Function of type `clusterCtx -> { namespaceName ? null; instanceName ? null; } -> out`
+              returning the `out` of the cluster's network policy enforcer
+              package (for example Cilium), as that instance uses it. Returns
+              `null` when network policy is disabled, when no package provides
+              the enforcer, or when the instance asking is the enforcer itself.
+              `eval/instance.nix` reads this for `scope.networkPolicyEnforcer`.
             '';
           };
           platformNamespaces = lib.mkOption {
@@ -240,8 +243,10 @@ in
             else
               fail {
                 id = "K4799";
-                message = "${lib.concatStringsSep ", " instancesWithIntents} set `platformIntents`, which Kix no longer reads on an instance.";
-                fix = "Move each entry to `networkPolicy.platformIntents`, under a name that is unique in the cluster, and set `namespace` on it.";
+                message = "${lib.concatStringsSep ", " instancesWithIntents} ${
+                  if builtins.length instancesWithIntents == 1 then "sets" else "set"
+                } `platformIntents`, which was removed from instances. Kix stopped the build.";
+                fix = "Move each entry to `networkPolicy.platformIntents` under a cluster-unique name, and set `namespace` on namespaced entries.";
               }
           )
         ];

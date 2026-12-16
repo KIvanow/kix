@@ -1385,10 +1385,10 @@ in
           `resources` are attached via `_build.injectedResources` and added to the
           instance's resources without making the workload depend on them.
           `warnings` are reported on the instance as `library.hookWarning`.
-          `marks` is kept on the sealed workload under the hook's name, and
-          the instance processor of the same name reads it with
-          `ctx.marksOf`. Marks pass between one plugin's interceptor and
-          processor only. No other hook can read them.
+          `marks` is stored on the sealed workload under the hook's name so
+          the matching `instanceProcessors.<name>` hook can read it via
+          `ctx.marksOf workload`. Other hooks cannot read another hook's
+          marks.
 
           An interceptor receives only `ctx` (the unsealed workload input,
           cluster metadata, and instance metadata) and must not evaluate the
@@ -1405,8 +1405,8 @@ in
           Named per-instance processors, run after the instance's parts
           fixpoint settles.
           fn :: ctx -> { resources ? [ ]; warnings ? [ ]; }
-          `ctx.marksOf resource` returns the marks that the workload
-          interceptor of the same name left on a workload, or `{ }`.
+          `ctx.marksOf resource` returns the `marks` attribute set recorded
+          by `workloadInterceptors.<name>` on `resource` (or `{ }` if none).
           Returned resources join the instance's owned resource set and its
           PackageInstance inverse deps. Resource emission goes through
           `ctx.emit`, which sets the derived-by annotation (`kixKeys.derivedBy`) to the

@@ -13,7 +13,7 @@ An author starting a package uses the `package-authoring` skill first
 (`.claude/skills/package-authoring/SKILL.md`): the decision order, upstream
 research, and verification steps live there, not here.
 
-Every helper named here exists in `kix/lib`: in `vocab/` (gathered in
+Every helper named here exists in `kix/lib`: in `vocab/` (re-exported in
 `vocab/default.nix`), `scope/builders.nix`, or `meta.nix`. When a name does not
 resolve, search for the behaviour, then fix this file in the same change
 (`CLAUDE.md` makes keeping it current part of changing the conventions).

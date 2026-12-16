@@ -352,7 +352,7 @@ Each entry of `resources[]`:
 | `1` | Kix could not answer: no connection to the cluster, no current deploy for the named cluster, no Kix cluster deployed on the Kubernetes cluster, a `--package` that matches no package, or a record that lists no objects and whose own object is gone. |
 | `2` | An object is missing, changed, not ready, or being deleted (including objects outside the current deploy), a deploy has failed since the current deploy, or changes from any `Failed` deploy remain on the cluster. |
 
-A command line Kix cannot use exits `1`. So `2` always means that
+An invalid command or flag exits `1`, so exit code `2` always means
 `kix status` ran and found a problem.
 
 :::tip[Use it in a task]

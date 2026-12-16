@@ -79,15 +79,15 @@ For unreleased `error` records, `scripts/change-records.py check` fails until a 
 
 ### Scheduled code removals
 
-An error that rejects a removed or renamed form stays for at least one minor release (`.claude/rules/versioning.md`). Set `remove-in` to schedule the minor release that removes that error check or any temporary compatibility code. An error that stays, such as a Kubernetes version range or a validation check, sets `permanent = true` instead. An unreleased `kind = "error"` record must set exactly one of the two.
+An error that rejects a removed or renamed form stays for at least one minor release (`.claude/rules/versioning.md`). Set `remove-in` to schedule the minor release that removes that error check or any temporary compatibility code. Set `permanent = true` instead when the error check stays permanently, such as a Kubernetes version range or a validation check. Every unreleased `kind = "error"` record must set either `remove-in` or `permanent = true`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `remove-in` | string | Minor release (`MAJOR.MINOR`, such as `"0.13"`) that should remove the error check or compatibility code this record added. In an unreleased record, `remove-in` must be later than the minor release after the newest folder in `changes/` (`"0.13"` or later when the newest folder is `changes/0.11.x/`). |
 | `removed` | bool | `true` once that error check or compatibility code has been removed. Requires `remove-in`. Set this in the pull request that removes the code. |
-| `permanent` | bool | `true` when the error check this record added stays in Kix. Only for `kind = "error"`, and not together with `remove-in`. |
+| `permanent` | bool | `true` when the error check stays permanently in Kix. Allowed only on `kind = "error"` records, and mutually exclusive with `remove-in`. |
 
-`scripts/change-records.py due <version>` lists every record (released or unreleased) with `remove-in` at or before `<version>`'s minor release and without `removed = true`. It also lists every released `kind = "error"` record that sets neither `permanent` nor `remove-in`, once `<version>` is a later minor release than the one that shipped it. `check --release <version>` and `release <version>` fail while any record is due. Because `kix-<version>-changes.json` omits `remove-in`, `removed`, and `permanent`, they are the only fields a pull request may edit in a released record.
+`scripts/change-records.py due <version>` lists every record (released or unreleased) with `remove-in` at or before `<version>`'s minor release and without `removed = true`. When `<version>` is in a later minor release than the release that shipped a record, `due` also lists any released `kind = "error"` record that sets neither `permanent` nor `remove-in`. `check --release <version>` and `release <version>` fail while any record is due. Because `kix-<version>-changes.json` omits `remove-in`, `removed`, and `permanent`, they are the only fields a pull request may edit in a released record.
 
 ### Experimental packages and contracts
 

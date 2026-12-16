@@ -2,4 +2,4 @@
 kind = "changed"
 library = ["scope.helm.importChart", "kix.helmChart"]
 +++
-Every workload a Helm chart renders now gets the conservative network-policy edge analysis that before applied only to chart workloads with `deps`. This matters only when `patchResources` adds a dependency to a chart workload that has no `deps`.
+Kix now generates network policy rules for every `Service` referenced by a Helm chart workload (and suppresses `library.serviceReferenceWithoutAddress` on it), even when `deps` is unset on `scope.helm.importChart` or `kix.helmChart` and `patchResources` adds the reference. Previously, Kix treated non-address `Service` references such as `out.name` as network connections only when `deps` was non-empty.

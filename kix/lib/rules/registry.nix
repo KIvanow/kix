@@ -173,11 +173,11 @@ rec {
       "architecture.unsafeGrants" = withUnsafe;
       "reliability.volumeHasSource" = {
         id = "K4515";
-        now = "The always-on check `validation.volumeHasSource` now refuses a volume with no source, and no setting changes it.";
+        now = "The always-on check `validation.volumeHasSource` now rejects pod volumes with no source and cannot be disabled or reconfigured.";
       };
       "library.helmConnectionsUnverified" = {
         id = "K9719";
-        now = "Kix no longer gives this warning. It counts every Service a chart workload names as a connection instead.";
+        now = "Kix removed this warning because generated network policies already allow traffic to every `Service` a Helm chart workload references.";
       };
     };
 

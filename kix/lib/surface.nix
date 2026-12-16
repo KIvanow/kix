@@ -138,7 +138,7 @@ in
       names = builtins.filter (n: builtins.elem audience audiences.${n}) (builtins.attrNames audiences);
     in
     if unknown != [ ] then
-      throw "kix/lib/surface.nix names the audience ${lib.concatStringsSep ", " unknown}. The audiences are ${lib.concatStringsSep ", " known}."
+      throw "kix/lib/surface.nix names unknown audience(s): ${lib.concatStringsSep ", " unknown}. Valid audiences: ${lib.concatStringsSep ", " known}."
     else if unlisted != [ ] then
       throw "The `kix` set for ${audience} defines ${lib.concatStringsSep ", " unlisted}, which kix/lib/surface.nix does not list. Add each name to `audiences` in kix/lib/surface.nix, or remove it from that `kix` set."
     else

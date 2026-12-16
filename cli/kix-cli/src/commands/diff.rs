@@ -147,10 +147,10 @@ pub fn run(args: &DiffArgs, ctx: &mut CommandContext) -> Result<Exit> {
         (None, None, None) => {
             return Err(miette!(
                 help = format!(
-                    "Pass `--from`, `--from-bundle`, or `--bundle`. To compare the build with the live cluster, run `kix plan {} --read-only`.",
+                    "`kix diff` compares builds without contacting the cluster: pass `--from <PATH>` (previous build or snapshot), `--from-bundle <FILE>` (bundle), or `--bundle <FILE>` (inspect a bundle, comparing against nothing if no baseline flag is given); to compare with the live cluster, run `kix plan {} --read-only`.",
                     args.cluster
                 ),
-                "`kix diff` needs a build to compare against."
+                "`kix diff` requires `--from`, `--from-bundle`, or `--bundle`."
             ));
         }
     };

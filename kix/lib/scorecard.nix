@@ -1113,7 +1113,9 @@ rec {
           inherit (registry.removed.${n}) id;
           fix = "Remove `${n}` from ${place}. ${registry.removed.${n}.now}";
           clusterOption = "scorecard.${option}";
-          message = "In ${place}, `${n}` names a rule that was removed. Kix stopped the build.";
+          message = "In ${place}, `${n}` names a ${
+            if lib.hasPrefix "library." n then "warning" else "rule"
+          } that was removed. Kix stopped the build.";
         }) gone;
 
       unknownNames =

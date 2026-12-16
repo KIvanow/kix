@@ -709,8 +709,8 @@ in
     ] volume
     && builtins.elem "K4515" (ids volume)
     && refuses [
-      "`library.helmConnectionsUnverified` names a rule that was removed"
-      "no longer gives this warning"
+      "`library.helmConnectionsUnverified` names a warning that was removed"
+      "removed this warning"
     ] helm
     && builtins.elem "K9719" (ids helm)
     && refuses [ "`architecture.noUnsafeGrants` names a rule that was removed" ] unsafeGrants

@@ -132,7 +132,7 @@ deps.database = kix.contracts.postgresDatabase.helpers.requestExtensions [
 ];
 ```
 
-`requestExtensions` sets `config.extensions` and `assertions` on `deps.database`. Each entry is either an extension name (any version accepted) or an attribute set with `name` and optional `minVersion` (inclusive), `belowVersion` (exclusive), and `source` (included in version-mismatch errors). Write version bounds as dot-separated numbers, such as `"0.3"` or `"1.1.1"`. A request takes no exact `version`. When multiple requests name the same extension, Kix intersects their ranges. The returned `assertions` run `kix.contracts.postgresDatabase.assertions` and, when the database publishes `out.extensions`, stop the build if a requested extension is missing or if a published `version` falls outside the accepted range.
+`requestExtensions` sets `config.extensions` and `assertions` on `deps.database`. Each entry is either an extension name (any version accepted) or an attribute set with `name` and optional `minVersion` (inclusive), `belowVersion` (exclusive), and `source` (included in version-mismatch errors). Write version bounds as dot-separated numbers, such as `"0.3"` or `"1.1.1"`; requests do not accept an exact `version` field. When multiple requests name the same extension, Kix intersects their ranges. The returned `assertions` run `kix.contracts.postgresDatabase.assertions` and, when the database publishes `out.extensions`, stop the build if a requested extension is missing or if a published `version` falls outside the accepted range.
 
 When Kix checks version ranges depends on the database provider:
 

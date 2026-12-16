@@ -223,12 +223,13 @@ is a finding from the upstream source, not a default.
    package refuses goes to housekeeping instead. A consumer whose
    availability depends on the provider's says so in its header.
 
-Lib: levels and `pick` in `kix/lib/core/availability.nix:17, 59`; `resolve`
-caps at the package ceiling with a warning (`:187-260`); builder ceilings in
-`kix/lib/scope/builders.nix:421-503, 589-637` (`sealWorkload`, `workloadCeilingOf`); the plugin derives spread and
-PDB from `replicas > 1`, warns on a one-replica root workload at `node` and
-above, and throws on `replicas > 1` under an effective `none`
-(`kix/lib/plugins/availability/module.nix:257-279, 297-333`). `every-package-evaluates`
+Lib: levels and `pick` in `kix/lib/core/availability.nix:17, 60`; `resolve`
+caps at the package ceiling with a warning (`:213`); builder ceilings in
+`kix/lib/scope/builders.nix:668-860, 861-908` (`sealWorkload`, `workloadCeilingOf`). Core
+warns on a one-replica root workload at `node` and above, and throws on
+`replicas > 1` under an effective `none` (`kix/lib/eval/availability.nix:48-63, 78-110`).
+The plugin derives spread and PDB from `replicas > 1`
+(`kix/lib/plugins/availability/module.nix`). `every-package-evaluates`
 runs each package's defaults at `none` and `zone`, so a level-dependent bug in
 the defaults fails there.
 

@@ -4,6 +4,7 @@
 
 let
   inherit (import ../core/error.nix { inherit lib; }) failOf;
+  reservations = import ./reservations.nix { inherit lib; };
 
   # Merge `overrides` into `base` with `lib.recursiveUpdate`, failing if
   # `overrides` touches any attribute path in `locked` or replaces a parent of
@@ -54,23 +55,22 @@ let
       entries = map (e: if builtins.isList e then { path = e; } else e) locked;
       hits = builtins.filter (e: e.shown != null) (map (e: e // { shown = describe e.path; }) entries);
       touched = map (e: e.shown) hits;
-      uses = map (e: "To change ${lib.concatStringsSep "." e.path}, set ${e.use} instead.") (
-        builtins.filter (e: e ? use) hits
-      );
     in
     if touched != [ ] then
-      let
-        pronoun = if builtins.length touched == 1 then "it" else "them";
-      in
-      scopeFail {
-        inherit option object;
-        message = "${
-          if option == null then "The overrides set" else "${option} overrides"
-        } ${lib.concatStringsSep ", " touched}, which this package sets itself.";
-        fix = lib.concatStringsSep " " (
-          [ "Remove ${pronoun}${lib.optionalString (option != null) " from ${option}"}." ] ++ uses
-        );
-      }
+      scopeFail (
+        reservations.refusal {
+          inherit option;
+          subject = if option == null then "The overrides set" else "${option} overrides";
+          shown = touched;
+          cause = "this package sets itself.";
+          also = map (e: "To change ${lib.concatStringsSep "." e.path}, set ${e.use} instead.") (
+            builtins.filter (e: e ? use) hits
+          );
+        }
+        // {
+          inherit object;
+        }
+      )
     else
       builtins.seq scopeFail (lib.recursiveUpdate base overrides);
 in

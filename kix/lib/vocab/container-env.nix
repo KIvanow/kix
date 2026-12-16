@@ -4,6 +4,7 @@
 
 let
   inherit (import ../core/error.nix { inherit lib; }) fail failOf;
+  reservations = import ./reservations.nix { inherit lib; };
 
   # Return the names `$(NAME)` references in an env value, skipping the
   # `$$` escape, as Kubernetes reads them.
@@ -83,14 +84,15 @@ let
   # Merge package `defaults`, user `env` (`kix.options.env`), and package-owned
   # variables into an attrset for `kix.mkEnvVars`.
   #
-  # Each entry in `owned` has `{ vars ? { }; names ? [ ]; from; fix ? null; }`
-  # or `{ names; reason; fix ? null; }`. Without `fix`, the error tells the
-  # user to remove the variable from `option`. `vars` are added to the result, while
-  # `names` reserves variables delivered via `envFrom` or refused outright.
-  # Throws if `env` defines any key in `vars` or `names` (even as null). The
-  # error names `option`, the instance option that holds `env`. It says a
-  # variable comes `from` somewhere, or that the package does not accept it
-  # and why, when the group gives a `reason`.
+  # Each entry in `owned` has `{ vars ? { }; names ? [ ]; from; fix ? null; id ? null; }`
+  # or the same with `reason` in place of `from`. `vars` are added to the
+  # result, while `names` reserves variables delivered via `envFrom` or
+  # refused outright. Throws if `env` defines any key in `vars` or `names`
+  # (even as null). The error names `option`, the instance option that
+  # holds `env`. It says a variable comes `from` somewhere, or that the
+  # package does not accept it and why, when the entry gives a `reason`.
+  # Without `fix`, the error tells the user to remove the variable from
+  # `option`. An entry's `id` starts the refusals of its variables.
   mergeEnv =
     {
       scope ? null,
@@ -101,33 +103,56 @@ let
     env:
     let
       scopeFail = failOf "mergeEnv" scope;
-      hits =
-        group:
-        builtins.filter (n: env ? ${n}) (builtins.attrNames (group.vars or { }) ++ group.names or [ ]);
-      lines = builtins.concatMap (
-        group:
+
+      entryLines = builtins.concatMap (
+        entry:
         let
-          h = hits group;
+          problem =
+            if builtins.isAttrs entry then
+              reservations.entryProblem [ "vars" "names" ] entry
+            else
+              "has type ${builtins.typeOf entry}; expected an attribute set";
         in
-        lib.optional (h != [ ]) {
-          inherit option;
-          message =
-            "${option} sets ${lib.concatStringsSep ", " h}, which "
-            + (
-              if group ? reason then
-                "this package does not accept: ${group.reason}"
-              else
-                "${if builtins.length h == 1 then "comes" else "come"} from ${group.from}."
-            );
-          fix = group.fix or "Remove ${if builtins.length h == 1 then "it" else "them"} from ${option}.";
-        }
+        lib.optional (problem != null) (
+          reservations.invalidEntry {
+            helper = "mergeEnv";
+            inherit entry problem;
+            fix = "Pass each entry of `owned` as `{ vars ? { ... }; names ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`.";
+          }
+          # Earlier releases did not check entries, so the refusal carries
+          # the change record's id.
+          // {
+            id = "K1058";
+          }
+        )
+      ) owned;
+
+      hits =
+        entry:
+        builtins.filter (n: env ? ${n}) (builtins.attrNames (entry.vars or { }) ++ entry.names or [ ]);
+      lines = builtins.concatMap (
+        entry:
+        let
+          h = hits entry;
+        in
+        lib.optional (h != [ ]) (
+          reservations.refusal {
+            inherit option;
+            shown = h;
+            cause = reservations.causeOf entry (builtins.length h);
+            fix = entry.fix or null;
+            id = entry.id or null;
+          }
+        )
       ) owned;
     in
-    if lines != [ ] then
+    if entryLines != [ ] then
+      scopeFail entryLines
+    else if lines != [ ] then
       scopeFail lines
     else
       builtins.seq scopeFail (
-        defaults // env // lib.foldl' (acc: group: acc // group.vars or { }) { } owned
+        defaults // env // lib.foldl' (acc: entry: acc // entry.vars or { }) { } owned
       );
 in
 {

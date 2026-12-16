@@ -13,6 +13,7 @@
 
 let
   inherit (import ../core/error.nix { inherit lib; }) fail failFor;
+  registry = import ../rules/registry.nix { inherit lib; };
   meta = import ../meta.nix { inherit lib; };
   packageLib = import ../core/package.nix { inherit lib; };
   kixAnnotations = import ../core/annotations.nix;
@@ -230,7 +231,10 @@ rec {
 
       scope = lib.genAttrs packageScopeNames unsupported // {
         inherit instanceName namespaceName selectorLabels;
-        fail = failFor { inherit instance; };
+        fail = failFor {
+          inherit instance;
+          ruleProblem = registry.ruleProblem { };
+        };
         labelStyle = "kix";
         namespace = namespaceResource;
         mkResource = mkRes namespaceResource;

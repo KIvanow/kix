@@ -35,9 +35,10 @@
 let
   inherit (import ../core/error.nix { inherit lib; })
     fail
-    warning
+    warningFor
     named
     ;
+  registry = import ../rules/registry.nix { inherit lib; };
   packageLib = import ../core/package.nix { inherit lib; };
   inherit (helpers)
     instKey
@@ -942,11 +943,17 @@ in
       # Every warning the library raised, before the cluster's settings.
       raisedWarnings =
         clusterDiagnostics.warnings
-        ++ map (warning null) (
+        ++ map clusterWarning (
           map (named "library.hookWarning") clusterHookWarnings
           ++ dnsWarnings
           ++ kubernetesVersionCheck.warnings
         );
+
+      # Return a warning about the whole cluster as a record.
+      clusterWarning = warningFor {
+        instance = null;
+        ruleProblem = registry.ruleProblem { };
+      };
 
       # The warning names the packages of the cluster's instances declare
       # (`meta.warnings`), which the scorecard settings may use.

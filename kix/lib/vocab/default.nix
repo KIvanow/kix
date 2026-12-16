@@ -25,6 +25,7 @@ let
   scorecard = import ../scorecard.nix { inherit lib; };
   usageVocab = import ./usage.nix { inherit lib; };
   errors = import ../core/error.nix { inherit lib; };
+  registry = import ../rules/registry.nix { inherit lib; };
   surface = import ../surface.nix { inherit lib; };
 
   # Refuse the names packages could read in an earlier release. The
@@ -122,7 +123,8 @@ let
     # under `contracts.experimental`.
     contracts = import ../../contracts { inherit lib; };
     # Stop evaluation with an error for a person to fix (`core/error.nix`).
-    inherit (errors) fail;
+    # A `rule` must be a name in the registry of findings.
+    fail = errors.failWith (registry.ruleProblem { });
     # The version of this Kix library, such as "0.10.0-rc.8", or null. A
     # package shared by clusters on different Kix versions branches on it.
     version = import ../library-version.nix;
@@ -170,21 +172,17 @@ let
         path = lib.splitString "." rule;
         ruleDef = lib.attrByPath path null (sc.rules or { });
       in
-      if errors.registry.isSplit rule then
+      if registry.isSplit rule then
         errors.fail {
           id = "K1272";
-          message = "`kix.scorecard.effectiveSeverity` received `rule = \"${rule}\"`. ${errors.registry.renamedSentence rule} Kix stopped the build.";
+          message = "`kix.scorecard.effectiveSeverity` received `rule = \"${rule}\"`. ${registry.renamedSentence rule} Kix stopped the build.";
           fix = "Call `kix.scorecard.effectiveSeverity` for each new rule whose severity you need.";
         }
-      else if errors.registry.renamed ? ${rule} then
+      else if registry.renamed ? ${rule} then
         errors.fail {
           id = "K7580";
-          message = "`kix.scorecard.effectiveSeverity` received `rule = \"${rule}\"`, which is now `${
-            errors.registry.renamed.${rule}
-          }`. Kix stopped the build.";
-          fix = "Set `rule = \"${
-            errors.registry.renamed.${rule}
-          }\";` in the `kix.scorecard.effectiveSeverity` call.";
+          message = "`kix.scorecard.effectiveSeverity` received `rule = \"${rule}\"`, which is now `${registry.renamed.${rule}}`. Kix stopped the build.";
+          fix = "Set `rule = \"${registry.renamed.${rule}}\";` in the `kix.scorecard.effectiveSeverity` call.";
         }
       else if !(scorecard.enabled sc) || ruleDef == null then
         null

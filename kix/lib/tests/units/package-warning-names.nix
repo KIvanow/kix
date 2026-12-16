@@ -19,6 +19,7 @@ let
     self = ../../../..;
   };
   errors = import ../../core/error.nix { inherit lib; };
+  registry = import ../../rules/registry.nix { inherit lib; };
   sourceLines = import ../source-lines.nix { inherit lib; };
   caughtNames = helpers.caughtSentences ../../core/package-warnings.nix { inherit lib; };
   metaLib = import ../../meta.nix { inherit lib; };
@@ -552,6 +553,7 @@ in
     let
       fails = v: !(builtins.tryEval (builtins.deepSeq v v)).success;
       inError = errors.text {
+        ruleProblem = registry.ruleProblem { };
         errors = [
           {
             rule = full;
@@ -602,6 +604,32 @@ in
       && !(lib.hasInfix "omitted an invalid field" raised)
     )
     || throw "package names elsewhere: ${inError} / ${raised}";
+
+  # A package's warning with a declared name and a field in the wrong form
+  # stops evaluation with an error that keeps the name and refuses only the
+  # wrong field.
+  package-warning-names-declared-name-kept-in-refusal =
+    let
+      thrown =
+        ((helpers.caught ../../core/error.nix { inherit lib; }).warningFor
+          {
+            instance = "a/shop";
+            packageWarnings.${full} = { };
+            ruleProblem = registry.ruleProblem { ${full} = { }; };
+          }
+          {
+            rule = full;
+            option = "config.size";
+            message = "m";
+          }
+        ).thrown;
+    in
+    (
+      lib.hasPrefix "${full}: a/shop: m\n" thrown
+      && lib.hasInfix "`option` \"config.size\" starts with `config.`" thrown
+      && !(lib.hasInfix "is not a known finding name" thrown)
+    )
+    || throw "declared name in a refusal: ${thrown}";
 
   # Every short name a package of Kix's own set declares is the `rule` of
   # a warning in the package's source.

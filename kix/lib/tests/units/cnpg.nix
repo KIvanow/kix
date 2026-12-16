@@ -1112,7 +1112,7 @@ in
       && warnings with18 null == [ ]
       && refusals with18 null == [ ]
       && refusals { } "1.30" == [ ]
-      && says "extensions lists pgvector more than once" (
+      && says "extensions uses name pgvector on more than one entry" (
         refusals {
           extensions = [
             extension
@@ -1120,7 +1120,7 @@ in
           ];
         } null
       )
-      && says "More than one image in extensions provides vector." (
+      && says "More than one entry in extensions lists vector in provides." (
         refusals {
           extensions = [
             extension

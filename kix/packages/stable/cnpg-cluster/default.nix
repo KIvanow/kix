@@ -250,27 +250,27 @@ in
         {
           assertion = repeated == [ ];
           option = "extensions";
-          message = "extensions lists ${lib.concatStringsSep ", " repeated} more than once on this Cluster. Kix stopped the build. Keep only one entry per name in extensions.";
+          message = "extensions uses name ${lib.concatStringsSep ", " repeated} on more than one entry in this Cluster. Kix stopped the build. Give each entry in extensions a unique name, or remove the duplicate entry.";
         }
         {
           assertion = repeatedProvided == [ ];
           option = "extensions";
-          message = "More than one image in extensions provides ${lib.concatStringsSep ", " repeatedProvided}. Kix stopped the build.";
-          fix = "List each extension in provides on one image only, and remove the image you do not want PostgreSQL to load it from.";
+          message = "More than one entry in extensions lists ${lib.concatStringsSep ", " repeatedProvided} in provides. Kix stopped the build.";
+          fix = "Remove the duplicate image from extensions, or keep ${lib.concatStringsSep ", " repeatedProvided} in provides on only the image that provides it.";
         }
         {
           assertion = longNames == [ ];
           option = "extensions";
-          message = "CloudNativePG accepts an extensions name of at most 59 characters, but ${
+          message = "CloudNativePG allows at most 59 characters for each name in extensions, exceeded by: ${
             lib.concatMapStringsSep ", " (e: e.name) longNames
-          } is longer. Kix stopped the build.";
-          fix = "Shorten the name. It names only the image volume and its mount folder.";
+          }. Kix stopped the build.";
+          fix = "Shorten name to 59 characters or fewer. It names only the image volume (/extensions/<name>), while provides names the PostgreSQL extensions.";
         }
         {
           assertion = badPaths == [ ];
           option = "extensions";
-          message = "These paths in extensions are empty or contain \"..\": ${lib.concatStringsSep ", " badPaths}. Kix stopped the build.";
-          fix = "Write each path as a folder inside the image, such as \"lib\".";
+          message = "Invalid directory path in extensions (paths cannot be empty or contain \"..\"): ${lib.concatStringsSep ", " badPaths}. Kix stopped the build.";
+          fix = "Use a non-empty path inside the image without \"..\" (such as \"lib\"), or remove the empty entry.";
         }
       ]
     )

@@ -206,10 +206,7 @@ rec {
             ${key} = {
               inherit ns instName;
               isImport = packageLib.isImport instCfg.package;
-              scope = meta.scopeOf {
-                inherit packageMeta;
-                context = "instances.${ns}.${instName}";
-              };
+              scope = meta.scopeOf packageMeta;
             };
           }) keys
         ) (builtins.attrNames (optional.${ns} or { }))
@@ -224,12 +221,11 @@ rec {
       onePerClusterReason =
         name:
         let
-          context = "availablePackages.${name}";
           packageMeta = availableMetas.${name};
           clusterConflicts = builtins.filter (lib.hasPrefix "cluster:") (meta.conflictKeys packageMeta);
           quoted = xs: builtins.concatStringsSep ", " (map builtins.toJSON xs);
         in
-        if !(meta.servesCluster { inherit packageMeta context; }) then
+        if !(meta.servesCluster packageMeta) then
           null
         else if (packageMeta.scope or null) == "cluster" then
           "meta.scope \"cluster\""

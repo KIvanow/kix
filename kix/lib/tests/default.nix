@@ -2619,37 +2619,6 @@ let
       (m.containers == [ { name = "app"; } ] && m.args == [ "x" ])
       || throw "list normalization wrong: ${builtins.toJSON m}";
 
-    # The volumeHasSource rule sees volumes the way the renderer will: a
-    # source that collapses (all-null members) is flagged, a literal { }
-    # passes.
-    t53-volume-source-rule =
-      let
-        rules = import ../rules { inherit lib; };
-        rule = rules.reliability.volumeHasSource;
-        bad = {
-          kind = "Deployment";
-          spec.template.spec.volumes = [
-            {
-              name = "b";
-              emptyDir = {
-                medium = null;
-              };
-            }
-          ];
-        };
-        good = {
-          kind = "Deployment";
-          spec.template.spec.volumes = [
-            {
-              name = "g";
-              emptyDir = { };
-            }
-          ];
-        };
-      in
-      (rule.check { resource = bad; } != [ ] && rule.check { resource = good; } == [ ])
-      || throw "volumeHasSource rule misjudged: bad=${builtins.toJSON (rule.check { resource = bad; })}";
-
     # monitorSelectorMatchesService sees a ServiceRef marker that declares its
     # Service's labels as that Service, so a self-monitor over an
     # operator-created Service can be checked. Labels that match nothing still

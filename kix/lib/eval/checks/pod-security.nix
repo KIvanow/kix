@@ -146,27 +146,25 @@ let
             assertion = false;
             rule = "podSecurity.approve";
             instance = owner;
-            message =
-              "[K5880] "
-              + approvals.missingMessage {
-                instance = owner;
-                package =
-                  let
-                    id = packageLib.idOf instCfg.package;
-                  in
-                  "${if id != null then id else pkgMeta.name or "inline package"}${
-                    lib.optionalString ((pkgMeta.version or null) != null) " ${pkgMeta.version}"
-                  }";
-                inherit (result) missing unused;
-                inherit approve;
-              };
+            message = approvals.missingMessage {
+              instance = owner;
+              package =
+                let
+                  id = packageLib.idOf instCfg.package;
+                in
+                "${if id != null then id else pkgMeta.name or "inline package"}${
+                  lib.optionalString ((pkgMeta.version or null) != null) " ${pkgMeta.version}"
+                }";
+              inherit (result) missing unused;
+              inherit approve;
+            };
           };
           unusedAssertion = lib.optional (result.unused != [ ]) {
             assertion = false;
             rule = "podSecurity.approve";
             instance = owner;
             message =
-              "[K5880] `instances.${nsName}.${instName}.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:"
+              "`instances.${nsName}.${instName}.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:"
               + lib.concatMapStrings (
                 e:
                 "\n  ${lib.optionalString e.created "createdPods."}${e.control}${

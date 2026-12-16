@@ -328,7 +328,7 @@ When activated, the instance is stamped with `kix.run/optional-activated: "true"
 
 ## approve
 
-`instances.<namespace>.<name>.approve` approves privileged pod settings and `cluster-admin` RBAC for this instance beyond [`cluster.podSecurity`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals). Kix inspects rendered pod specs and RBAC resources directly. Evaluation fails with `[K5880]` if the instance uses a setting that `cluster.podSecurity` blocks without a matching `approve` entry, or if `approve` contains an unused entry or one that `cluster.podSecurity` already allows. When an approval is missing, the error prints a `Set:` line with the full `approve` value to add.
+`instances.<namespace>.<name>.approve` approves privileged pod settings and `cluster-admin` RBAC for this instance beyond [`cluster.podSecurity`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals). Kix inspects rendered pod specs and RBAC resources directly. The `podSecurity.approve` check fails evaluation if the instance uses a setting that `cluster.podSecurity` blocks without a matching `approve` entry, or if `approve` contains an unused entry or one that `cluster.podSecurity` already allows. When an approval is missing, the error prints a `Set:` line with the full `approve` value to add.
 
 ```nix
 instances.logging.vector = {

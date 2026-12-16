@@ -148,7 +148,8 @@ Raising `config.value` to `5000` fails `kix check`:
 
 ```text
 cluster 'evalq' has 1 problem:
-  - [scorecard:organization.priorityCeiling] apps/app: Deployment app resolves to PriorityClass batch with value 5000, above 1000
+  - organization.priorityCeiling: apps/app: Deployment app resolves to PriorityClass batch with value 5000, above 1000
+    Object: Deployment app
 ```
 
 ## Finding schema
@@ -222,7 +223,7 @@ When `scorecard.enable = true` and no error-severity finding aborts evaluation, 
 
 `findings` contains only unaccepted findings, and `summary.total`, `summary.errors`, `summary.warnings`, `summary.info`, `summary.byNamespace`, and `summary.byRule` count only `findings`. Accepted findings appear in `accepted` and are counted in `summary.accepted`. `rulesOff` lists each rule and library warning set to `"off"` in `scorecard.levels` as `{ rule, reason }`. Library warnings lowered to `info` or accepted appear in `findings` or `accepted` alongside scorecard findings, with `level` set to `"package"` for instance warnings and `"cluster"` otherwise.
 
-When a finding resolves to `"error"`, Kix converts it into a failed cluster assertion and stops the build. `kix check -o sarif` exports the scorecard report (or the evaluation failure) in SARIF 2.1.0 format.
+When a finding resolves to `"error"`, Kix stops the build with an error that carries the finding's rule in `rule`, its instance in `instance`, and the object at fault in `object`, as a [validation check](/docs/reference/validation-checks/) does. `kix check -o sarif` exports the scorecard report in SARIF 2.1.0 format. When evaluation fails, it exports one result for each error instead, under the name of the rule or check that raised it, or `kix/eval-failure` for an error that names none.
 
 ## Accepted findings
 
@@ -385,7 +386,8 @@ Accepted findings record the `severity` they would have without the acceptance (
 | Unknown name or unmatched pattern in `scorecard.levels` or `scorecard.exceptions` | `[K7580]` suggesting the new name of a renamed rule or the closest match |
 | Rule split into multiple rules in `scorecard.levels` or `scorecard.exceptions` | `[K1272]` listing the replacement rules |
 | `validation.*` or `podSecurity.*` check name | Rejects the entry because guard checks cannot be modified |
-| Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K7580]` noting that the rule was removed (`[K5880]`) and replaced by `instances.<namespace>.<name>.approve` |
+| Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K5880]` saying that `instances.<namespace>.<name>.approve` replaced the rule |
+| Removed rule `reliability.volumeHasSource` | `[K4515]` saying that the always-on check `validation.volumeHasSource` replaced the rule |
 | Missing or blank `reason` when setting `"off"`, lowering a level, or setting `accept = true` | Prints the setting with `reason = "..."` |
 | `level = "off"` in `scorecard.exceptions` | Prints the entry rewritten with `accept = true` |
 | `*` wildcard in a `scorecard.levels` key, or in `instance`, `object`, or `container` | Lists the fields that accept `*` wildcards |
@@ -437,7 +439,7 @@ Defined in `kix.rules.security` (`kix/lib/rules/security.nix`). Unless noted oth
 | Rule | Level | Declared severity | What it checks |
 | --- | --- | --- | --- |
 | `security.secretSourceAccepted` | `manifest` | `error` | When `cluster.secrets.accept` is non-null, checks every `Secret` and `scope.mkSecretRef` marker to ensure all non-`plain` keys come from an accepted source (`inline`, `sops`, `external`, `controller`, or `configuration`). |
-| `security.nonRoot` | `manifest` | `error` | Every regular and init container resolves to `runAsNonRoot = true`, or to `runAsNonRoot = null` with a non-zero `runAsUser` (container `securityContext` overrides pod `securityContext`). |
+| `security.nonRoot` | `manifest` | `error` | No regular or init container may run as root: its `runAsUser` resolves to a non-zero user, or no `runAsUser` resolves and `runAsNonRoot` resolves to `true` (container `securityContext` overrides pod `securityContext`). A `runAsUser` of `0` fails even with `runAsNonRoot = true`. The `runAsRoot` control of [`podSecurity.approve`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals) uses the same test. |
 | `security.readOnlyRootfs` | `manifest` | `warning` | Every regular and init container sets `securityContext.readOnlyRootFilesystem = true`. |
 | `security.noLatestTag` | `manifest` | `warning` | Every regular and init container image has an explicit tag other than `:latest`. |
 | `security.noUnresolvedPlaceholder` | `manifest` | `warning` | No container image string contains `REPLACE_ME`, `REPLACEME`, `CHANGE_ME`, `CHANGEME`, `PLACEHOLDER`, `TODO`, `FIXME`, `XXX`, or an unexpanded `${...}`. |
@@ -459,7 +461,6 @@ Defined in `kix.rules.reliability` (`kix/lib/rules/reliability.nix`). All rules 
 | `reliability.hasLivenessProbe` | `manifest` | `warning` | Every regular container (excluding init containers) defines `livenessProbe`. |
 | `reliability.hasReadinessProbe` | `manifest` | `warning` | Every regular container (excluding init containers) defines `readinessProbe`. |
 | `reliability.hasTerminationGracePeriod` | `manifest` | `info` | The pod spec sets `terminationGracePeriodSeconds` to a positive integer. |
-| `reliability.volumeHasSource` | `manifest` | `error` | Every entry in `spec.template.spec.volumes` retains a volume source after manifest normalization (catches constructors where all optional fields were `null` and collapsed without [`kix.keep`](/docs/reference/composition-helpers/)). |
 
 ## Built-in governance rules
 

@@ -286,14 +286,8 @@ in
               };
               defaultAliases = packageMeta.defaultAliases or [ ];
               isImport = isImportAt nsName instName;
-              scope = meta.scopeOf {
-                inherit packageMeta;
-                context = instKey nsName instName;
-              };
-              servesCluster = meta.servesCluster {
-                inherit packageMeta;
-                context = instKey nsName instName;
-              };
+              scope = meta.scopeOf packageMeta;
+              servesCluster = meta.servesCluster packageMeta;
               autoInstantiatedFor = instCfg._autoInstantiatedFor or null;
               # A dependency demand created this instance from
               # availablePackages or switched on this optional instance. The
@@ -1039,10 +1033,10 @@ in
       # so their index and Activation record stay as they were.
       // lib.optionalAttrs _nameFromFlakeKey { nameFromFlakeKey = true; };
 
-      # Surface namespace and cluster scorecard findings here because no
-      # instance owns them. Their error findings become build assertions.
-      # Every finding also reaches the CLI through `scorecardReport`.
-      crossScorecardDiag = scorecard.scorecardToWarnings (
+      # Fail the build on the error findings of namespace and cluster rules
+      # here, because no instance owns them. Every finding also reaches the
+      # CLI through `scorecardReport`.
+      crossScorecardAssertions = scorecard.errorAssertions (
         namespaceScorecardFindings ++ clusterScorecardFindings ++ unusedExceptionFindings
       );
 
@@ -1119,10 +1113,13 @@ in
       clusterDiagnostics = meta.collectClusterDiagnostics {
         clusterName = name;
         inherit allInstancesList;
-        declaredWarnings = declaredWarnings.names;
-        scorecardWarnings = crossScorecardDiag.warnings;
+        # A scorecard error names its rule, which may be one of the
+        # cluster's own rules.
+        ruleNames =
+          declaredWarnings.names
+          // lib.genAttrs (map (r: r.name) (lib.concatLists (builtins.attrValues scorecardRules))) (_: true);
         extraAssertions =
-          crossScorecardDiag.assertions
+          crossScorecardAssertions
           ++ map (refusal: { assertion = false; } // refusal) autoResult.besideConsumerRefusals
           ++ kubernetesVersionCheck.assertions
           ++ sharedClusterObjectAssertions
@@ -1197,7 +1194,6 @@ in
         (builtins.deepSeq annotationDomainIndex null)
         (clusterChecks.factBehavior factBehaviorOverrides)
         (hooks.runChecks clusterHookChecks)
-        clusterDiagnostics.evaluateExtraWarnings
         clusterDiagnostics.assertionCheck
       ];
 

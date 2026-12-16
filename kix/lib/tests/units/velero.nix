@@ -161,8 +161,8 @@ in
     in
     builtins.length bindings == 1 || throw "cluster-admin bindings: ${builtins.toJSON bindings}";
 
-  # Without the approval, the build refuses the binding with K5880 and names
-  # `clusterAdmin`.
+  # Without the approval, the `podSecurity.approve` check refuses the
+  # binding and names `clusterAdmin`.
   velero-cluster-admin-needs-approval =
     let
       refused =
@@ -174,9 +174,7 @@ in
       message = (builtins.head refused).message;
     in
     (
-      builtins.length refused == 1
-      && lib.hasInfix "[K5880]" message
-      && lib.hasInfix "clusterAdmin" message
+      builtins.length refused == 1 && !(lib.hasInfix "[K" message) && lib.hasInfix "clusterAdmin" message
     )
     || throw "refused: ${builtins.toJSON refused}";
 

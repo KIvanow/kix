@@ -178,8 +178,8 @@ impl CommandResponse for CheckResponse {
 }
 
 impl CheckResponse {
-    /// Return the findings as SARIF. A failed evaluation becomes one finding,
-    /// attributed to the scorecard rule when the message names one. An
+    /// Return the findings as SARIF. A failed evaluation gives one finding
+    /// for each error, attributed to the check or rule that raised it. An
     /// accepted finding is included only when `verbose`, because a reader
     /// that ignores `suppressions` would show it as open.
     fn sarif(&self) -> serde_json::Value {
@@ -188,7 +188,7 @@ impl CheckResponse {
             .iter()
             .find(|r| r.tool == "eval" && r.result == "fail")
         {
-            return to_sarif(&eval_failure_sarif(&failed.details));
+            return to_sarif(&eval_failure_sarif(failed));
         }
         let mut findings = Vec::new();
         for r in &self.results {
@@ -457,36 +457,41 @@ fn to_sarif(scorecard_report: &serde_json::Value) -> serde_json::Value {
     })
 }
 
-/// Build a synthetic scorecard report for an evaluation that failed before
-/// producing a scorecard.
+/// Return the findings of an evaluation that failed, in the shape of a
+/// scorecard report, so a failing job does not upload an empty SARIF run.
 ///
-/// An error-severity scorecard finding becomes a failed assertion in
-/// `scorecardToWarnings`, which stops evaluation before a report is produced.
-/// Emit the evaluation failure as a finding so a failing job does not upload an
-/// empty SARIF run.
-///
-/// Nix stops at the first failed assertion, so each run can report at most one
-/// scorecard error. The message format `[scorecard:<rule>] <loc>: <text>`
-/// identifies the responsible rule.
-fn eval_failure_sarif(message: &str) -> serde_json::Value {
-    let parsed = message
-        .split_once("[scorecard:")
-        .and_then(|(_, rest)| rest.split_once(']'))
-        .map(|(rule, rest)| (rule.trim().to_string(), rest.trim_start().to_string()));
-
-    let (rule_id, text) = match parsed {
-        Some((rule, rest)) => (format!("scorecard/{rule}"), rest),
-        None => ("kix/eval-failure".to_string(), message.to_string()),
-    };
-
-    serde_json::json!({
-        "findings": [{
-            "rule": rule_id,
+/// Each error the Kix library raised becomes one finding, under the name of
+/// the check or scorecard rule that raised it. An evaluation that failed
+/// with no such error becomes one finding of the rule `kix/eval-failure`.
+fn eval_failure_sarif(failed: &CheckResult) -> serde_json::Value {
+    let findings: Vec<serde_json::Value> = if failed.findings.is_empty() {
+        vec![serde_json::json!({
+            "rule": EVAL_FAILURE_RULE,
             "severity": "error",
-            "message": text,
-        }]
-    })
+            "message": failed.details,
+        })]
+    } else {
+        failed
+            .findings
+            .iter()
+            .map(|e| {
+                let mut finding = serde_json::json!({
+                    "rule": e.get("rule").and_then(|r| r.as_str()).unwrap_or(EVAL_FAILURE_RULE),
+                    "severity": "error",
+                    "message": e.get("message").cloned().unwrap_or_default(),
+                });
+                if let Some(instance) = e.get("instance") {
+                    finding["instance"] = instance.clone();
+                }
+                finding
+            })
+            .collect()
+    };
+    serde_json::json!({ "findings": findings })
 }
+
+/// The SARIF rule of an evaluation that failed with no named check.
+const EVAL_FAILURE_RULE: &str = "kix/eval-failure";
 
 /// Return the eval row of an evaluation that passed. The Kix library's
 /// warnings become its findings, because Kix does not show Nix's trace
@@ -699,30 +704,49 @@ fn findings_at(results: &[CheckResult], level: crate::cli::FailOn) -> usize {
 mod sarif_tests {
     use super::*;
 
-    /// Verify that an evaluation failure from an error-severity rule produces a
-    /// SARIF finding attributed to that rule.
+    fn failed_with(details: &str, errors: Vec<serde_json::Value>) -> CheckResult {
+        CheckResult {
+            findings: errors,
+            ..CheckResult::row("eval", "fail", details.into())
+        }
+    }
+
+    /// Each error of a failed evaluation becomes a SARIF result under the
+    /// rule that raised it.
     #[test]
-    fn a_failed_eval_becomes_a_finding_attributed_to_its_rule() {
-        let msg = "[scorecard:reliability.volumeHasSource] apps/web/Deployment-web: \
-                   volume 'cache' has no source";
-        let sarif = to_sarif(&eval_failure_sarif(msg));
+    fn a_failed_eval_gives_a_result_for_each_error() {
+        let failed = failed_with(
+            "cluster 'c' has 2 problems",
+            vec![
+                serde_json::json!({
+                    "rule": "validation.volumeHasSource",
+                    "instance": "apps/web",
+                    "message": "Deployment apps/web has volume 'cache' with no source",
+                }),
+                serde_json::json!({ "message": "meta.scope is wrong" }),
+            ],
+        );
+        let sarif = to_sarif(&eval_failure_sarif(&failed));
         let results = sarif["runs"][0]["results"].as_array().expect("results");
 
-        assert_eq!(results.len(), 1, "an eval failure must produce one result");
-        assert_eq!(
-            results[0]["ruleId"],
-            "scorecard/reliability.volumeHasSource"
-        );
+        assert_eq!(results.len(), 2, "one result for each error");
+        assert_eq!(results[0]["ruleId"], "validation.volumeHasSource");
         assert_eq!(results[0]["level"], "error");
         assert_eq!(
             results[0]["message"]["text"],
-            "apps/web/Deployment-web: volume 'cache' has no source"
+            "Deployment apps/web has volume 'cache' with no source"
         );
+        assert_eq!(
+            results[0]["locations"][0]["logicalLocations"][0]["fullyQualifiedName"],
+            "apps/web"
+        );
+        assert_eq!(results[1]["ruleId"], "kix/eval-failure");
     }
 
     #[test]
     fn an_eval_failure_with_no_rule_still_reports_something() {
-        let sarif = to_sarif(&eval_failure_sarif("error: attribute 'foo' missing"));
+        let failed = failed_with("error: attribute 'foo' missing", Vec::new());
+        let sarif = to_sarif(&eval_failure_sarif(&failed));
         let results = sarif["runs"][0]["results"].as_array().expect("results");
 
         assert_eq!(results.len(), 1);

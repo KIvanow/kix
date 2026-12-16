@@ -23,6 +23,7 @@
 let
   kixAnnotations = import ../core/annotations.nix;
   helpers = import ./helpers.nix { inherit lib; };
+  normalize = import ../core/normalize.nix { inherit lib; };
   validateCrds = import ./validate-crds.nix { inherit lib; };
   validateKeys = import ./validate-keys.nix { inherit lib; };
   kixKeys = kixAnnotations.keys;
@@ -1264,6 +1265,32 @@ rec {
         }) (labelSelector.problems (r.spec.${field} or { }))
       ) (builtins.filter (r: selectorPaths ? ${r.kind or ""}) resources);
 
+      # --- 27. Every pod volume has a source ---
+      # The apiserver rejects a volume with no source. Volumes are read as
+      # they will render: normalization drops a source whose members are all
+      # null, while a literal `{ }` stays.
+
+      sourcelessVolumeFailures = builtins.concatMap (
+        w:
+        let
+          rendered = normalize.normalizeValue (getPodSpec w).volumes or [ ];
+          ns = w.metadata.namespace or "cluster-scoped";
+        in
+        map
+          (v: {
+            message = "${w.kind} ${ns}/${w.metadata.name} has volume '${v.name or "unnamed"}' with no source, so the Kubernetes apiserver would reject it.";
+            fix =
+              "Give the volume a source such as emptyDir, configMap, secret, or persistentVolumeClaim. "
+              + "If you did set a source, its value was null or held only nulls, so Kix removed it as unset. "
+              + "Write a literal `{ }` for an intentionally empty source, or wrap helper output in `kix.keep`.";
+          })
+          (
+            builtins.filter (v: builtins.isAttrs v && builtins.attrNames (removeAttrs v [ "name" ]) == [ ]) (
+              listOr rendered
+            )
+          )
+      ) workloads;
+
       # Return the failures of one check, each with the check's name.
       named =
         check:
@@ -1301,7 +1328,8 @@ rec {
         ++ named "namedKeyExists" keyFailures
         ++ named "singleDefaultClass" defaultFailures
         ++ named "noJobTtl" jobTtlFailures
-        ++ named "validLabelSelector" selectorProblemFailures;
+        ++ named "validLabelSelector" selectorProblemFailures
+        ++ named "volumeHasSource" sourcelessVolumeFailures;
     in
     allFailures;
 }

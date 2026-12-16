@@ -56,8 +56,8 @@ unless you allow them in
 [`approve`](/docs/reference/instances-and-composition/#approve). Cilium
 programs networking on each node, so its pods use host networking, host ports
 and paths, privileged containers, Linux capabilities, and unconfined AppArmor,
-seccomp, and SELinux settings. Without `approve`, evaluation fails with
-`[K5880]` and prints the `approve` block to add.
+seccomp, and SELinux settings. Without `approve`, evaluation fails with a
+`podSecurity.approve` error that prints the `approve` block to add.
 
 The instance needs no `values`. It keeps Kind's kube-proxy (the chart default)
 and takes its IPAM pool from `cluster.network.podCidr`, which the kind flavour

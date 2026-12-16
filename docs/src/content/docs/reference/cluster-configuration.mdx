@@ -353,7 +353,7 @@ instances.vpn.tailscale = {
 | `ClusterRoleBinding` to `ClusterRole/cluster-admin`, or `ClusterRole` granting `*` on `apiGroups`, `resources`, and `verbs` | `approve.clusterAdmin = true` required | `approve.clusterAdmin = true` required |
 | `runAsRoot`, `allowPrivilegeEscalation = true`, volume types outside the `restricted` set, and `baseline` capabilities other than `NET_BIND_SERVICE` (`AUDIT_WRITE`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `MKNOD`, `SETFCAP`, `SETGID`, `SETPCAP`, `SETUID`, `SYS_CHROOT`) | Allowed without approval | Approval required (`NET_BIND_SERVICE` needs no approval at either level) |
 
-The `podSecurity.approve` check runs on every active instance in every namespace (including `kube-system`), skips inactive `optional` instances, and fails with `[K5880]`. When an approval is missing, the error lists each resource, setting, and reason from the package (or `(no reason given)`), followed by a `Set:` line with the complete `approve` block to add to your cluster definition. Evaluation also fails with `[K5880]` when `approve` includes:
+The `podSecurity.approve` check runs on every active instance in every namespace (including `kube-system`), and skips inactive `optional` instances. When an approval is missing, the error lists each resource, setting, and reason from the package (or `(no reason given)`), followed by a `Set:` line with the complete `approve` block to add to your cluster definition. The check also fails evaluation when `approve` includes:
 
 - a setting that no resource or `scope.createdPods` declaration in the instance uses; or
 - a setting that `cluster.podSecurity` already allows (such as `runAsRoot` when `cluster.podSecurity` is `"baseline"`).

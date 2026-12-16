@@ -23,7 +23,7 @@ let
   versions = import ../core/version.nix { inherit lib; };
   availability = import ../core/availability.nix { inherit lib; };
   scorecard = import ../scorecard.nix { inherit lib; };
-  quotaUse = import ./quota-use.nix { inherit lib; };
+  usageVocab = import ./usage.nix { inherit lib; };
   errors = import ../core/error.nix { inherit lib; };
   surface = import ../surface.nix { inherit lib; };
 
@@ -204,8 +204,8 @@ let
         if resolved.accepted != null then null else resolved.severity;
     # Build the usage a CRD's `usesAtLeast` returns: one pod's usage from its
     # containers, a usage times a count, and the sum of several usages
-    # (`vocab/quota-use.nix`).
-    usage = quotaUse.helpers;
+    # (`vocab/usage.nix`).
+    usage = usageVocab.helpers;
     # Convert Prometheus durations and compute staleness thresholds for scheduled
     # jobs (`vocab/durations.nix`).
     inherit (durations) durations schedules;

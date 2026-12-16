@@ -259,7 +259,7 @@ let
         if overSubstrate && sub.certain then
           {
             instance = where;
-            message = "${requestedFrom} = \"${requested}\", which requires ${needs}, and this cluster's capabilities offer at most \"${sub.level}\".";
+            message = "${requestedFrom} is \"${requested}\", which requires ${needs}, but this cluster's capabilities support at most \"${sub.level}\". Kix stopped the build.";
             fix =
               "Lower ${requestedFrom} to \"${sub.level}\" (or lower)."
               + "\nIf this cluster has the required nodes or zones, declare ${needs} in your cluster definition.";

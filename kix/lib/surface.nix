@@ -148,11 +148,10 @@ in
     else if unlisted != [ ] then
       throw "The `kix` set for ${audience} defines ${lib.concatStringsSep ", " unlisted}, which kix/lib/surface.nix does not list. Add each name to `audiences` in kix/lib/surface.nix, or remove it from that `kix` set."
     else if elsewhere != [ ] then
-      throw "The `kix` set for ${audience} defines ${lib.concatStringsSep ", " elsewhere}, which kix/lib/surface.nix does not list for ${audience}, so the set would leave ${
-        if builtins.length elsewhere == 1 then "it" else "them"
-      } out. Add ${audience} to each name's entry in `audiences` in kix/lib/surface.nix, or remove ${
-        if builtins.length elsewhere == 1 then "it" else "them"
-      } from that `kix` set."
+      let
+        pronoun = if builtins.length elsewhere == 1 then "it" else "them";
+      in
+      throw "The `kix` builder for `${audience}` defines ${lib.concatStringsSep ", " elsewhere}, but `audiences` in kix/lib/surface.nix does not include `\"${audience}\"` for ${pronoun}, so `select` would drop ${pronoun}. Add `\"${audience}\"` to each entry in `audiences` in kix/lib/surface.nix, or remove ${pronoun} from that builder's `own` attributes."
     else
       lib.genAttrs names (
         n:

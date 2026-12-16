@@ -127,6 +127,9 @@ rec {
           );
           isImport = packageLib.isImport instCfg.package;
           names = builtins.concatStringsSep ", " (map (r: "'${r}'") claimed);
+          roleNoun = if builtins.length claimed == 1 then "role" else "roles";
+          who = if isImport then "This `kix.mkImport`" else "This package";
+          scopeField = if isImport then "scope" else "meta.scope";
         in
         {
           roles =
@@ -134,17 +137,12 @@ rec {
               fail {
                 id = "K1515";
                 instance = instKey nsName instName;
-                message =
-                  "${if isImport then "this kix.mkImport" else "the package"} claims the role ${names} and sets "
-                  + "${
-                    if isImport then "`scope`" else "`meta.scope`"
-                  } to \"namespace\". A role has one provider for the "
-                  + "whole cluster, which workloads in every namespace use, so its provider must serve every namespace.";
+                message = "${who} claims ${roleNoun} ${names} and sets `${scopeField} = \"namespace\"`. A cluster role serves every namespace, so its provider cannot be limited to one namespace. Kix stopped the build.";
                 fix =
                   if isImport then
-                    "Remove `scope = \"namespace\"` from the kix.mkImport call, or remove the role from its `roles`."
+                    "Remove `scope = \"namespace\"` from the `kix.mkImport` call, or remove ${names} from `roles`."
                   else
-                    "Remove `meta.scope = \"namespace\"` from the package, or remove the role from `meta.roles`.";
+                    "Remove `meta.scope = \"namespace\"` from the package, or remove ${names} from `meta.roles`.";
               }
             else
               claimed;

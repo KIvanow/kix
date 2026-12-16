@@ -589,9 +589,9 @@ in
         else
           fail {
             message = "${subject} sets `serviceAccount` to ${
-              if builtins.isString sa then "the string \"${sa}\"" else "a ${builtins.typeOf sa}"
-            }. Kix reads `serviceAccount` as a ServiceAccount resource and stopped the build.";
-            fix = "Pass the ServiceAccount resource as `serviceAccount`, such as `serviceAccount = self.sa;`, or set the name as `serviceAccountName`.";
+              if builtins.isString sa then "the string \"${sa}\"" else "a value of type `${builtins.typeOf sa}`"
+            }, but `serviceAccount` expects a built ServiceAccount resource. Kix stopped the build.";
+            fix = "Pass a ServiceAccount resource as `serviceAccount` (for example, `serviceAccount = self.sa;`), or pass the account name as `serviceAccountName`.";
           };
 
       _expandServiceAccount =

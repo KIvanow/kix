@@ -289,8 +289,8 @@ let
       t
     else
       fail {
-        message = "${caller}: `pathType = \"${toString t}\"` is not a path type that Gateway API HTTPRoute rules support. Kix stopped the build.";
-        fix = "Set `pathType` to \"Prefix\" (the default), \"Exact\", or \"RegularExpression\".";
+        message = "${caller}: Gateway API HTTPRoute rules do not support `pathType = \"${toString t}\"`. Kix stopped the build.";
+        fix = "Set `pathType` to `\"Prefix\"` (the default, mapped to `\"PathPrefix\"`), `\"PathPrefix\"`, `\"Exact\"`, or `\"RegularExpression\"`.";
       };
 
   # Return an HTTPRoute for `host` and `extraHosts` attached to `parentRef`.

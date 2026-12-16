@@ -1,0 +1,3 @@
+# 2026-12-16 · `kix/lib/eval/cluster.nix`, `kix/lib/eval/instance.nix` · Core evaluation finds the network policy enforcer by itself, outside the netpol plugin.
+
+`networkPolicyKinds` in `eval/cluster.nix` calls `findRoleProvider "network-policy-enforcer"` and reads the provider's `policyKinds` for the scorecard's namespace rules. The plugin's own lookup, `enforcerFor` in `plugins/netpol/module.nix`, returns null when `networkPolicy.enable` is false, but this second lookup ignores that setting. So with network policy off, the scorecard still accepts the enforcer's policy kinds. `eval/instance.nix` also calls `clusterConfig.networkPolicy.enforcerFor` directly, so core evaluation depends on a plugin option being present.

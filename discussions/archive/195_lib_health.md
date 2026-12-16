@@ -1,6 +1,6 @@
 # 195: Library health review and clean-up
 
-**Status:** Accepted, in progress. Adam asked for the whole programme on 2026-12-15 and lets the work merge without a review from him.
+**Status:** Implemented (#594 to #622, 2026-12-15 to 2026-12-16). Adam asked for the whole programme on 2026-12-15 and let the work merge without a review from him.
 **Related:** `kix/lib/architecture.md`, `.claude/rules/versioning.md`
 
 ## 1. What the review found
@@ -82,74 +82,107 @@ Status: `[ ]` open, `[x]` merged (with the pull request), `[-]` dropped
 
 ### Wave 1: bugs
 
-- [ ] W1.1 Helm CronJob route: route by `builtKinds`, take the template path
-  from `core/workload-kinds.nix`, add a test.
-- [ ] W1.2 Scorecard targets: one rule evaluator for all four subjects, so
+- [x] W1.1 Helm CronJob route: route by `builtKinds`, take the template path
+  from `core/workload-kinds.nix`, add a test. (#596)
+- [x] W1.2 Scorecard targets: one rule evaluator for all four subjects, so
   namespace and cluster findings resolve with their full target. Flatten
-  the rules once per cluster.
-- [ ] W1.3 Option-contract error: correct the docs link, one copy of the text.
-- [ ] W1.4 One table of built-in API groups, read by `validate-crds.nix`,
-  `core/facts.nix`, and the CLI's `is_known_api`.
-- [ ] W1.5 Errors name the right instance: builders and validators fail
+  the rules once per cluster. (#600)
+- [x] W1.3 Option-contract error: correct the docs link, one copy of the text. (#595)
+- [x] W1.4 One table of built-in API groups, read by `validate-crds.nix`,
+  `core/facts.nix`, and the CLI's `is_known_api`. (#598)
+- [x] W1.5 Errors name the right instance: builders and validators fail
   through the scope's `fail`; `kix.expose` and the other vocab helpers that
-  have `scope` use `scope.fail`.
-- [ ] W1.6 Level settings apply with the scorecard off. One
-  `scorecardEnabled` in the cluster context.
+  have `scope` use `scope.fail`. (#599)
+- [x] W1.6 Level settings apply with the scorecard off. One
+  `scorecardEnabled` in the cluster context. (#597)
 
 ### Wave 2: clean-up that changes no manifest
 
-- [ ] W2.1 Remove leftovers: the `who` and `what` refusals (K6417, K0998),
+- [x] W2.1 Remove leftovers: the `who` and `what` refusals (K6417, K0998),
   K4732, `kix.kixCRDs` (K5132), the `spec` form of `operandPolicy`, dead
   exports (`resourceId`, `packageLabels`, `_injectMounts`, internals under
   `kix.*`), and dead keys in `helpers.instancePartResources`. Make
   `change-records.py due` list an `error` record without `remove-in` once a
-  minor release has passed.
-- [ ] W2.2 Shared helpers in `eval/`: instance keys, store-path keys,
+  minor release has passed. (#603, #617, #619)
+- [x] W2.2 Shared helpers in `eval/`: instance keys, store-path keys,
   `dedupeByPath`, one closure walk, `packageLib.isImport`, `util.groupOf`
   everywhere, one list of network-policy kinds, one owner for the build
-  arguments the library supplies, `peekedMetas` passed down.
-- [ ] W2.3 Split `vocab/compose.nix` by topic, with explicit exports and
+  arguments the library supplies, `peekedMetas` passed down. (#602)
+- [x] W2.3 Split `vocab/compose.nix` by topic, with explicit exports and
   `vocab/default.nix` as the only aggregator. Break the vocab and contracts
   import cycle. Build the three `kix` sets (packages, cluster functions,
-  cluster modules) from one list, and remove the package-level `kix.mkEnv`.
-- [ ] W2.4 Comment and description rot (list in the reviewers' reports).
-- [ ] W2.5 Flavors: a `platform-storage` helper, shared GKE code, kind's
-  CoreDNS intents through `intents.coredns`.
+  cluster modules) from one list, and remove the package-level `kix.mkEnv`. (#605)
+- [x] W2.4 Comment and description rot (list in the reviewers' reports). (#604)
+- [x] W2.5 Flavors: a `platform-storage` helper, shared GKE code, kind's
+  CoreDNS intents through `intents.coredns`. (#601)
 
 ### Wave 3: structure
 
-- [ ] W3.1 Split `buildCluster`: one file per cluster check returning
-  assertions, one `checks` list in place of the `seq` tower.
-- [ ] W3.2 Hand phase-1 results forward: resolve availability and the
+- [x] W3.1 Split `buildCluster`: one file per cluster check returning
+  assertions, one `checks` list in place of the `seq` tower. (#608)
+- [x] W3.2 Hand phase-1 results forward: resolve availability and the
   package's `kix` before phase 1, evaluate the config once, keep the
   `resolveArg` records, one owner for the DNS provider and its root, one
-  deploy-root field on instance views.
-- [ ] W3.3 One kind declaration (`declareKind`) that validates once, used by
-  `scope.mkCRD`, `mkCRDRef`, and charts, out of `core/resource.nix`.
-- [ ] W3.4 One pod-workload builder for Deployment, StatefulSet, DaemonSet,
+  deploy-root field on instance views. (#615)
+- [x] W3.3 One kind declaration (`declareKind`) that validates once, used by
+  `scope.mkCRD`, `mkCRDRef`, and charts, out of `core/resource.nix`. (#606)
+- [x] W3.4 One pod-workload builder for Deployment, StatefulSet, DaemonSet,
   Job, CronJob, and chart workloads, and one sealer for namespaced and
   cluster-scoped objects. `core/pod-spec.nix` becomes the one reader of pod
-  references.
-- [ ] W3.5 Network policy inside the plugin: one enforcer lookup, consumer
+  references. (#614)
+- [x] W3.5 Network policy inside the plugin: one enforcer lookup, consumer
   ingress through the enforcer, instance `platformIntents` moved to the
-  plugin. Trim the enforcer contract.
-- [ ] W3.6 Build metadata in one `_build` record on each resource.
-- [ ] W3.7 Ring 0 without the rule registry.
-- [ ] W3.8 Diagnostics: scorecard errors raised as records, change ids in
+  plugin. Trim the enforcer contract. (#611)
+- [x] W3.6 Build metadata in one `_build` record on each resource. (#620)
+- [x] W3.7 Ring 0 without the rule registry. (#613)
+- [x] W3.8 Diagnostics: scorecard errors raised as records, change ids in
   `id` only, guard-natured rules moved to `validation.*`, one owner for
-  "runs as root", flags that serve one rule removed.
-- [ ] W3.9 `helm.nix` split, one wrapper, one "comes from Helm" signal.
-- [ ] W3.10 Availability: say what is core, keep spread and disruption
-  budgets in the plugin, one owner of the default.
-- [ ] W3.11 The quota check moves to `eval/`; `kix.usage` stays in vocab.
-- [ ] W3.12 One module for the reservation rules of `mergeGuarded`,
-  `mergeEnv`, and `mergeArgs`; one route builder in `kix.expose`.
+  "runs as root", flags that serve one rule removed. (#612)
+- [x] W3.9 `helm.nix` split, one wrapper, one "comes from Helm" signal. (#609, #616)
+- [x] W3.10 Availability: say what is core, keep spread and disruption
+  budgets in the plugin, one owner of the default. (#620)
+- [x] W3.11 The quota check moves to `eval/`; `kix.usage` stays in vocab. (#610)
+- [x] W3.12 One module for the reservation rules of `mergeGuarded`,
+  `mergeEnv`, and `mergeArgs`; one route builder in `kix.expose`. (#607)
 
 ### Wave 4: documents
 
-- [ ] W4.1 Rewrite `architecture.md` as a short map, with detail moved into
-  file headers. Update the skills and reference pages the waves touched.
+- [x] W4.1 Rewrite `architecture.md` as a short map, with detail moved into
+  file headers. Update the skills and reference pages the waves touched. (#622)
 
 ## 3. Decisions taken
 
-Recorded as the work goes.
+- **Refusals have an end date or are marked permanent.** An `error` record
+  now sets `remove-in` when it refuses an old form, or `permanent = true`
+  when its check stays. `change-records.py due` lists the overdue ones, and
+  `release` refuses while any is listed (#617). The 30 refusals overdue for
+  0.13 were removed (#619). K4476 and K9179 stay until 0.14, because they
+  guide projects still on 0.9 through the upgrade.
+- **The Helm connections warning is removed, not widened.** Moving
+  `library.helmConnectionsUnverified` to the per-workload chart marker would
+  have fired for Cilium in 62 test clusters with no fix to offer. Every chart
+  workload already gets the cautious edge analysis, so the warning and
+  `meta.isHelm` are gone, and a setting that names the warning fails with
+  `[K9719]` (#616).
+- **Chart workloads skip the selector check when they have no
+  `matchLabels`.** Kubernetes allows a Job with no selector, so the shared
+  pod pipeline (`checkAndSealWorkload`) checks the selector only when there
+  is one (#614).
+- **Availability levels and `cluster.topology.*` are core.** Packages read
+  the level and `failureDomainKeys`, so both are part of the package
+  contract. The plugin keeps only spread and PodDisruptionBudget derivation.
+  A hook records what it derived with `marks`, which only its own processor
+  reads. A workload whose own spread matches the derived spread no longer
+  gets an automatic budget, which is a `silent` change (#620).
+- **The sealed resource has a public surface and one `_build` record.**
+  `rawSelector` and `_warnings` stay public, because packages read them
+  (#620).
+- **Consumer ingress goes through the network-policy enforcer.** Instance
+  `platformIntents` is removed (`[K4799]`). Turning on the plugin for one
+  direction is a `silent` change, and the record says to set
+  `networkPolicy.directions = "both"` (#611).
+- **Follow-ups not done here are in `housekeeping/`** (#621). Two need a
+  decision: whether cluster checks go through the processor checks channel,
+  and whether cloud identity is applied through the hook contract. The live
+  checks of the network-policy changes on a real cluster are in
+  `2026-12-16-netpol-plugin-changes-untested-on-live-cluster.md`.

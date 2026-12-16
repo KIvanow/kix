@@ -367,7 +367,7 @@ rec {
           }
         else if kindHoldsData != null && !(facts.isForeignGroup apiVersion) then
           fail {
-            message = "${kind} '${name}': ${_crd.declaredBy} sets holdsData for ${apiVersion}, which is not accepted, so Kix rejected this resource. Kix already determines automatically whether these resources hold data.";
+            message = "${kind} '${name}': ${_crd.declaredBy} sets holdsData for ${apiVersion}, which is not accepted, so Kix rejected this resource. Kix already determines whether these resources hold data.";
             fix = "Remove holdsData from that declaration.";
           }
         else

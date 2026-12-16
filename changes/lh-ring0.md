@@ -1,4 +1,4 @@
 +++
 kind = "fixed"
 +++
-When a package's warning used a name declared in `meta.warnings` and also had a field in the wrong form, such as `option = "config.x"`, Kix stopped with an error that wrongly said the declared name was not a known finding name and left it out. The error now keeps the name and reports only the field that is wrong.
+When a package warning uses a name declared in `meta.warnings` and also contains an invalid field (such as `option = "config.x"`), Kix now preserves the warning's `rule` name and reports only the invalid field. Previously, Kix also rejected the declared warning name as unknown and stripped `rule` from the error.

@@ -44,16 +44,17 @@ Pass `--fail-on warning` to make `kix check` exit 1 on warnings as well as
 errors. `--fail-on` affects only the exit status; the SARIF output is
 unchanged.
 
-An error-severity finding stops evaluation before Kix writes a scorecard
-report. Kix then writes one error-level SARIF result for each error that
-stopped the build, under the name of the rule or check that raised it, such as
-`organization.priorityCeiling` or `validation.serviceSelectsPods`. An error
-that names no rule is attributed to `kix/eval-failure`.
+An `error`-severity finding stops evaluation before Kix produces a scorecard
+report. `kix check -o sarif` then writes one `error`-level SARIF result per
+build error, using the rule or check name as the `ruleId` (such as
+`organization.priorityCeiling` or `validation.serviceSelectsPods`), or
+`kix/eval-failure` when no rule applies.
 
 Keep this behavior in mind before promoting a rule to `error` in
 [Override scorecard severity](/docs/how-to/policy-ci-and-compliance/override-scorecard-severity/).
-An error rule stops evaluation, so the SARIF run holds only the errors and none
-of the warning or info findings a completed scorecard report would list.
+When an `error` finding stops evaluation, the SARIF output contains only the
+build errors and omits the `warning` and `info` findings from a completed
+scorecard report.
 
 In CI, configure the upload step to run even when `kix check` exits non-zero,
 then propagate the original exit status so the job still fails.

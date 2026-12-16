@@ -323,7 +323,7 @@ rec {
       }
     else if !isCustom then
       fail {
-        message = "${declaredBy}: holdsData is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix already determines automatically whether resources in ${group} hold data.";
+        message = "${declaredBy}: holdsData is not accepted for ${group}/${kind}, so Kix rejected this declaration. Kix already determines whether resources in ${group} hold data.";
         fix = "Remove holdsData from this declaration.";
       }
     else

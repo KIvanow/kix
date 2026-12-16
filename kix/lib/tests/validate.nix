@@ -1401,7 +1401,7 @@ in
   # renders, so the volume is left with no source. A literal `{ }` stays.
   v27-volume-whose-source-collapses-is-refused =
     onlyFailure "volumeHasSource"
-      "Deployment a/web has volume 'b' with no source, so the Kubernetes apiserver would reject it."
+      "Deployment a/web has volume 'b' with no source. The Kubernetes API server rejects volumes without a source, so Kix stopped the build."
       [
         (namespace "a")
         (deployment "a" "web" {

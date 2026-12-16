@@ -1285,11 +1285,11 @@ rec {
         in
         map
           (v: {
-            message = "${w.kind} ${ns}/${w.metadata.name} has volume '${v.name or "unnamed"}' with no source, so the Kubernetes apiserver would reject it.";
+            message = "${w.kind} ${ns}/${w.metadata.name} has volume '${v.name or "unnamed"}' with no source. The Kubernetes API server rejects volumes without a source, so Kix stopped the build.";
             fix =
-              "Give the volume a source such as emptyDir, configMap, secret, or persistentVolumeClaim. "
-              + "If you did set a source, its value was null or held only nulls, so Kix removed it as unset. "
-              + "Write a literal `{ }` for an intentionally empty source, or wrap helper output in `kix.keep`.";
+              "Give the volume a source such as `emptyDir`, `configMap`, `secret`, or `persistentVolumeClaim`. "
+              + "If you set a source whose fields were all `null`, Kix collapsed it to unset: "
+              + "write a literal `{ }` for an intentionally empty source, or wrap helper output in `kix.keep`.";
           })
           (
             builtins.filter (v: builtins.isAttrs v && builtins.attrNames (removeAttrs v [ "name" ]) == [ ]) (

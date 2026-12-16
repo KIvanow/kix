@@ -2,4 +2,4 @@
 kind = "silent"
 library = ["meta.roles"]
 +++
-Workloads now wait only for the instance that claims the `dns` role before they deploy. An instance named `dns`, or one with the alias `dns`, no longer counts as the cluster's DNS unless its package sets `meta.roles = [ "dns" ]`. If your cluster's DNS comes from a custom package or an import without that role, add `roles = [ "dns" ]` to its `meta` or to `kix.mkImport`. Until you do, workloads deploy without waiting for DNS, and the build warns that the cluster has no DNS instance. Packages and flavors that ship with Kix already claim the role.
+If your cluster provides DNS through a custom package or `kix.mkImport` instance that does not claim the `dns` role, add `"dns"` to `meta.roles` on the package or `roles` on `kix.mkImport`. Built-in packages and flavors already claim the role and need no changes. Workloads now wait during deployment only for the active provider of the `dns` role; an instance named or aliased `dns` without that role no longer counts as the cluster's DNS provider, and builds without a `dns` role claimant warn that the cluster has no DNS instance.

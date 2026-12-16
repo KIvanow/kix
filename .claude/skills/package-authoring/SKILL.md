@@ -225,9 +225,9 @@ is a finding from the upstream source, not a default.
 
 Lib: levels and `pick` in `kix/lib/core/availability.nix:17, 60`; `resolve`
 caps at the package ceiling with a warning (`:213`); builder ceilings in
-`kix/lib/scope/builders.nix:688-880, 881-928` (`sealWorkload`, `workloadCeilingOf`). Core
+`kix/lib/scope/builders.nix:688-880, 881-928` (`sealWorkload`, `workloadCeilingOf`). Instance evaluation
 warns on a one-replica root workload at `node` and above, and throws on
-`replicas > 1` under an effective `none` (`kix/lib/eval/availability.nix:48-63, 78-110`).
+`replicas > 1` when the workload's ceiling is `none` (`kix/lib/eval/availability.nix:48-63, 78-110`).
 The plugin derives spread and PDB from `replicas > 1`
 (`kix/lib/plugins/availability/module.nix`). `every-package-evaluates`
 runs each package's defaults at `none` and `zone`, so a level-dependent bug in

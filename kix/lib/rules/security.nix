@@ -151,7 +151,9 @@ in
         container = c.name or null;
         message =
           if securityOf podSpec c "runAsUser" == 0 then
-            "container '${c.name or "unnamed"}' runs as root: its securityContext.runAsUser, or the pod's, is 0"
+            "container '${c.name or "unnamed"}' runs as root: ${
+              if (attrsOr (c.securityContext or null)).runAsUser or null == 0 then "container" else "pod"
+            } securityContext.runAsUser is 0"
           else
             "container '${c.name or "unnamed"}' may run as root: neither it nor the pod "
             + "sets securityContext.runAsNonRoot, and no non-zero runAsUser resolves for it";

@@ -276,8 +276,8 @@ rec {
             }
           else if channel == "workloadInterceptors" && result ? marks && !(builtins.isAttrs result.marks) then
             fail {
-              message = "hooks.${channel}.${name} returned marks of type ${builtins.typeOf result.marks}.";
-              fix = "Return marks as an attribute set, or leave the key out.";
+              message = "hooks.${channel}.${name} returned `marks` of type ${builtins.typeOf result.marks}; `marks` must be an attribute set. Kix stopped evaluation.";
+              fix = "Return `marks` as an attribute set, or omit `marks`.";
             }
           else if channel == "workloadInterceptors" && result ? marks then
             result // { marks.${name} = result.marks; }

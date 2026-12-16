@@ -71,8 +71,8 @@ in
 
   wrapHelmResource = fail {
     id = "K5369";
-    message = "`wrapHelmResource` was removed, so Kix stopped evaluation. It wrapped one chart object without the settings `importChart` applies to every object.";
-    fix = "Render the chart with `scope.helm.importChart`, or with `scope.helm.importChartCrds` for its CustomResourceDefinitions only, and take the object from the result.";
+    message = "`wrapHelmResource` was removed, so Kix stopped evaluation. Wrapping a single chart object bypassed the chart-wide settings and resource wiring that `importChart` applies.";
+    fix = "Render the chart with `scope.helm.importChart` (or `scope.helm.importChartCrds` for CustomResourceDefinitions only) and select the resource from the returned collection.";
   };
 
   # Build an inline chart package with a `values` option. Uses `root = { kind; name; }`

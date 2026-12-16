@@ -393,8 +393,8 @@ rec {
       scopeValue = packageMeta.scope or null;
       scopeAssertions = lib.optional (scopeValue != null && !(builtins.elem scopeValue scopeValues)) ({
         assertion = false;
-        message = "meta.scope is ${builtins.toJSON scopeValue}.";
-        fix = "Set it to \"cluster\" or \"namespace\", or leave it unset.";
+        message = "`meta.scope` is ${builtins.toJSON scopeValue}, which is not a valid package scope (`\"cluster\"` or `\"namespace\"`). Kix stopped evaluation.";
+        fix = "Set `meta.scope` to `\"cluster\"` or `\"namespace\"`, or omit `meta.scope`.";
       });
 
       # Refuse the keys a package once used to grant itself risk. The

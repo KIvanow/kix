@@ -272,7 +272,7 @@ let
           urlOrNull
         else
           scope.fail {
-            message = "This package requires a public URL (`exposure.url`) for this instance, so Kix stopped the build; ${missing}.";
+            message = "This package needs a public URL (`exposure.url`) for this instance, and ${missing}. Kix stopped the build.";
             fix = "If the package has an option for its URL, set that instead.";
           };
     };
@@ -540,7 +540,7 @@ rec {
           }
         else if service != null && paths != null then
           scope.fail {
-            message = "kix.expose sets both `service` and `paths`, and it accepts only one of them. Kix stopped the build.";
+            message = "kix.expose sets both `service` and `paths`, which are mutually exclusive. Kix stopped the build.";
             fix = "Keep `service` to route all traffic to one Service part, or keep `paths` to route by URL path, and remove the other.";
           }
         else

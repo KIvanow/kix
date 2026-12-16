@@ -213,8 +213,8 @@ When `scorecard.enable = true` and no error-severity finding aborts evaluation, 
 | `level` | `"manifest" \| "package" \| "namespace" \| "cluster"` | Rule evaluation level. |
 | `namespace` | `string \| null` | Target namespace (`null` for cluster-level findings that do not specify one; counted under `"unknown"` in `summary.byNamespace`). |
 | `instance` | `string \| null` | Package instance name for `manifest` and `package` findings. |
-| `kind` | `string \| null` | Kubernetes resource `kind` for `manifest` findings and any other finding that names an object. |
-| `resource` | `string \| null` | Kubernetes object name for `manifest` findings and any other finding that names an object. |
+| `kind` | `string \| null` | Kubernetes resource `kind` for `manifest` findings and any other finding that targets a specific object. |
+| `resource` | `string \| null` | Kubernetes object name for `manifest` findings and any other finding that targets a specific object. |
 | `container` | `string \| null` | Container name for per-container `manifest` findings. |
 | `message` | `string` | Diagnostic message from `check` (defaults to `"check failed"` if omitted). |
 | `tags` | `array of string` | Tags copied from the rule definition. |
@@ -223,7 +223,7 @@ When `scorecard.enable = true` and no error-severity finding aborts evaluation, 
 
 `findings` contains only unaccepted findings, and `summary.total`, `summary.errors`, `summary.warnings`, `summary.info`, `summary.byNamespace`, and `summary.byRule` count only `findings`. Accepted findings appear in `accepted` and are counted in `summary.accepted`. `rulesOff` lists each rule and library warning set to `"off"` in `scorecard.levels` as `{ rule, reason }`. Library warnings lowered to `info` or accepted appear in `findings` or `accepted` alongside scorecard findings, with `level` set to `"package"` for instance warnings and `"cluster"` otherwise.
 
-When a finding resolves to `"error"`, Kix stops the build with an error that carries the finding's rule in `rule`, its instance in `instance`, and the object at fault in `object`, as a [validation check](/docs/reference/validation-checks/) does. `kix check -o sarif` exports the scorecard report in SARIF 2.1.0 format. When evaluation fails, it exports one result for each error instead, under the name of the rule or check that raised it, or `kix/eval-failure` for an error that names none.
+When a finding resolves to `"error"`, Kix stops the build and sets `rule`, `instance`, and `object` on the build error, matching [validation checks](/docs/reference/validation-checks/). `kix check -o sarif` exports the scorecard report in SARIF 2.1.0 format; when evaluation fails, it exports one SARIF result per build error using the rule or check name (or `kix/eval-failure` when no rule applies).
 
 ## Accepted findings
 
@@ -385,9 +385,9 @@ Accepted findings record the `severity` they would have without the acceptance (
 | --- | --- |
 | Unknown name or unmatched pattern in `scorecard.levels` or `scorecard.exceptions` | `[K7580]` suggesting the new name of a renamed rule or the closest match |
 | `validation.*` or `podSecurity.*` check name | Rejects the entry because guard checks cannot be modified |
-| Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K5880]` saying that `instances.<namespace>.<name>.approve` replaced the rule |
-| Removed rule `reliability.volumeHasSource` | `[K4515]` saying that the always-on check `validation.volumeHasSource` replaced the rule |
-| Removed warning `library.helmConnectionsUnverified` | `[K9719]` saying that Kix no longer gives the warning |
+| Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K5880]` noting that `instances.<namespace>.<name>.approve` replaced the rule |
+| Removed rule `reliability.volumeHasSource` | `[K4515]` noting that the always-on check `validation.volumeHasSource` replaced the rule |
+| Removed warning `library.helmConnectionsUnverified` | `[K9719]` noting that the warning was removed |
 | Missing or blank `reason` when setting `"off"`, lowering a level, or setting `accept = true` | Prints the setting with `reason = "..."` |
 | `level = "off"` in `scorecard.exceptions` | Prints the entry rewritten with `accept = true` |
 | `*` wildcard in a `scorecard.levels` key, or in `instance`, `object`, or `container` | Lists the fields that accept `*` wildcards |
@@ -426,7 +426,7 @@ Defined in `kix.rules.security` (`kix/lib/rules/security.nix`). Unless noted oth
 | Rule | Level | Declared severity | What it checks |
 | --- | --- | --- | --- |
 | `security.secretSourceAccepted` | `manifest` | `error` | When `cluster.secrets.accept` is non-null, checks every `Secret` and `scope.mkSecretRef` marker to ensure all non-`plain` keys come from an accepted source (`inline`, `sops`, `external`, `controller`, or `configuration`). |
-| `security.nonRoot` | `manifest` | `error` | No regular or init container may run as root: its `runAsUser` resolves to a non-zero user, or no `runAsUser` resolves and `runAsNonRoot` resolves to `true` (container `securityContext` overrides pod `securityContext`). A `runAsUser` of `0` fails even with `runAsNonRoot = true`. The `runAsRoot` control of [`podSecurity.approve`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals) uses the same test. |
+| `security.nonRoot` | `manifest` | `error` | Every regular and init container must resolve to a non-zero `runAsUser`, or leave `runAsUser` unset and resolve to `runAsNonRoot = true` (container `securityContext` overrides pod `securityContext`). `runAsUser = 0` fails even when `runAsNonRoot = true`. Matches the `runAsRoot` check in [`podSecurity.approve`](/docs/reference/cluster-configuration/#pod-security-floor-and-approvals). |
 | `security.readOnlyRootfs` | `manifest` | `warning` | Every regular and init container sets `securityContext.readOnlyRootFilesystem = true`. |
 | `security.noLatestTag` | `manifest` | `warning` | Every regular and init container image has an explicit tag other than `:latest`. |
 | `security.noUnresolvedPlaceholder` | `manifest` | `warning` | No container image string contains `REPLACE_ME`, `REPLACEME`, `CHANGE_ME`, `CHANGEME`, `PLACEHOLDER`, `TODO`, `FIXME`, `XXX`, or an unexpanded `${...}`. |

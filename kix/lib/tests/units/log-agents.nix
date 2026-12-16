@@ -10,7 +10,7 @@
 # a function that returns `{ thrown = <message>; }`, and so does the
 # `kix.fail` they call (see caught.nix). The packages are loaded
 # that way and given a kix whose mergeGuarded, mergeArgs and mergeEnv come
-# from vocab/compose.nix loaded the same way, so a refusal renders its
+# from their vocab files loaded the same way, so a refusal renders its
 # message into the manifests: the ConfigMap's vector.yaml becomes
 # `{ "thrown": ... }`, a refused argument list becomes one `refused: ...`
 # argument, and refused env becomes a `REFUSED` variable. Each refusal is
@@ -37,7 +37,10 @@ let
   inherit (helpers) loadCaught;
   caught = helpers.caughtSentences;
 
-  compose = caught ../../vocab/compose.nix { inherit lib; };
+  compose =
+    caught ../../vocab/args.nix { inherit lib; }
+    // caught ../../vocab/container-env.nix { inherit lib; }
+    // caught ../../vocab/merge-guarded.nix { inherit lib; };
   renderingKix = {
     mergeGuarded = compose.mergeGuarded;
     mergeArgs =

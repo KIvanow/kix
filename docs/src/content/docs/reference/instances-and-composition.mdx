@@ -434,7 +434,7 @@ See [Patch package output with overlays](/docs/how-to/adopt-existing-resources/p
 
 ### `kix.mkEnv`
 
-`kix.mkEnv` stamps a reusable set of instances into environment-prefixed namespaces (`<envName>-<setName>`).
+`kix.mkEnv` stamps a reusable set of instances into environment-prefixed namespaces (`<envName>-<setName>`). It is available only in cluster definitions, and using it in a package fails the build with `[K0603]`. To build a container's `env` list in a package, use [`kix.mkEnvVars`](/docs/reference/composition-helpers/#kixmkenvvars).
 
 ```nix
 kix.mkEnv envName envConfig instanceSets

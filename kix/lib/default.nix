@@ -69,6 +69,108 @@ let
     "resolveDepTargets"
     "resourceId"
   ];
+
+  surface = import ./surface.nix { inherit lib; };
+
+  # The helpers cluster definitions get from this file. `surface.nix` adds
+  # the ones they share with packages, such as `version`, `image`, and
+  # `fail`, from `kixlib`. The CLI reads `version` through mkFlake's
+  # `kixLibrary.version`.
+  own = {
+    inherit (k8s)
+      clusterScoped
+      mkResource
+      extractStoreHash
+      nsOf
+      ;
+
+    inherit (eval)
+      mkImport
+      mkImportScope
+      mkScope
+      mkNamespace
+      resolveArg
+      callPackagePhase1
+      mkLocked
+      buildCluster
+      interface
+      checkPackageOptions
+      packageOptionViolations
+      ;
+
+    inherit (env) mkEnv;
+
+    inherit (fragments) mergeFragments;
+
+    inherit rbac;
+
+    inherit kixlib;
+
+    inherit (meta) peekPackageMeta;
+
+    inherit scorecard rules;
+
+    inherit (helm)
+      fetchHelmChart
+      wrapHelmResource
+      importChart
+      importChartCrds
+      helmChart
+      ;
+
+    flavors = {
+      k3s = ./flavors/k3s.nix;
+      kind = ./flavors/kind.nix;
+      kubeadm = ./flavors/kubeadm.nix;
+      eks = ./flavors/eks.nix;
+      gke = ./flavors/gke.nix;
+      gke-autopilot = ./flavors/gke-autopilot.nix;
+      aks = ./flavors/aks.nix;
+      ovh = ./flavors/ovh.nix;
+      scaleway = ./flavors/scaleway.nix;
+      openshift = ./flavors/openshift.nix;
+      rke2 = ./flavors/rke2.nix;
+      talos = ./flavors/talos.nix;
+    };
+
+    modules = import ../modules { inherit lib; };
+
+    mkManifests =
+      cluster:
+      let
+        manifests = cluster.rawManifests;
+
+        grouped = builtins.groupBy (m: m.metadata.namespace or "_cluster") manifests;
+
+        mkYaml = manifest: {
+          filename = manifestFileName manifest;
+          drv = mkManifest manifest;
+        };
+
+        nsCopyCommands = lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (
+            ns: nsManifests:
+            let
+              uniqueManifests = builtins.attrValues (
+                lib.foldl' (
+                  acc: m:
+                  let
+                    key = "${m.kind or "unknown"}/${m.metadata.name or "unnamed"}";
+                  in
+                  if acc ? ${key} then acc else acc // { ${key} = m; }
+                ) { } nsManifests
+              );
+              yamls = map mkYaml uniqueManifests;
+              copies = lib.concatMapStringsSep "\n" (y: "  cp ${y.drv} $out/${ns}/${y.filename}") yamls;
+            in
+            ''
+                mkdir -p $out/${ns}
+              ${copies}''
+          ) grouped
+        );
+      in
+      pkgs.runCommand "k8s-manifests-${cluster.name}" { } nsCopyCommands;
+  };
 in
 
 lib.genAttrs removedInternals (
@@ -79,112 +181,8 @@ lib.genAttrs removedInternals (
     fix = "Remove the reference to `kix.${name}` from your package or cluster definition.";
   }
 )
-// {
-  inherit (k8s)
-    clusterScoped
-    mkResource
-    extractStoreHash
-    nsOf
-    ;
-
-  inherit (eval)
-    mkImport
-    mkImportScope
-    mkScope
-    mkNamespace
-    resolveArg
-    callPackagePhase1
-    mkLocked
-    buildCluster
-    interface
-    checkPackageOptions
-    packageOptionViolations
-    ;
-
-  inherit (env) mkEnv;
-
-  inherit (fragments) mergeFragments;
-
-  inherit rbac;
-
-  inherit kixlib;
-
-  # Expose the library version, the version comparisons, and the image, pin,
-  # and cloud identity helpers to cluster definitions as well as packages.
-  # The CLI reads `version` through mkFlake's `kixLibrary.version`.
-  inherit (kixlib)
-    version
-    versionAtLeast
-    versionAtMost
-    versionOfTag
-    pins
-    image
-    fail
-    cloudIdentity
-    ;
-
-  inherit (meta) peekPackageMeta;
-
-  inherit scorecard rules;
-
-  inherit (helm)
-    fetchHelmChart
-    wrapHelmResource
-    importChart
-    importChartCrds
-    helmChart
-    ;
-
-  flavors = {
-    k3s = ./flavors/k3s.nix;
-    kind = ./flavors/kind.nix;
-    kubeadm = ./flavors/kubeadm.nix;
-    eks = ./flavors/eks.nix;
-    gke = ./flavors/gke.nix;
-    gke-autopilot = ./flavors/gke-autopilot.nix;
-    aks = ./flavors/aks.nix;
-    ovh = ./flavors/ovh.nix;
-    scaleway = ./flavors/scaleway.nix;
-    openshift = ./flavors/openshift.nix;
-    rke2 = ./flavors/rke2.nix;
-    talos = ./flavors/talos.nix;
-  };
-
-  modules = import ../modules { inherit lib; };
-
-  mkManifests =
-    cluster:
-    let
-      manifests = cluster.rawManifests;
-
-      grouped = builtins.groupBy (m: m.metadata.namespace or "_cluster") manifests;
-
-      mkYaml = manifest: {
-        filename = manifestFileName manifest;
-        drv = mkManifest manifest;
-      };
-
-      nsCopyCommands = lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (
-          ns: nsManifests:
-          let
-            uniqueManifests = builtins.attrValues (
-              lib.foldl' (
-                acc: m:
-                let
-                  key = "${m.kind or "unknown"}/${m.metadata.name or "unnamed"}";
-                in
-                if acc ? ${key} then acc else acc // { ${key} = m; }
-              ) { } nsManifests
-            );
-            yamls = map mkYaml uniqueManifests;
-            copies = lib.concatMapStringsSep "\n" (y: "  cp ${y.drv} $out/${ns}/${y.filename}") yamls;
-          in
-          ''
-              mkdir -p $out/${ns}
-            ${copies}''
-        ) grouped
-      );
-    in
-    pkgs.runCommand "k8s-manifests-${cluster.name}" { } nsCopyCommands;
+// surface.select {
+  audience = "clusters";
+  values = kixlib // own;
+  inherit own;
 }

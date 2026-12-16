@@ -57,14 +57,14 @@
 #
 # A consumer reads:
 #
-#   env = kix.mkEnv {
+#   env = kix.mkEnvVars {
 #     DB_HOST = database.out.host;
 #     DB_PORT = database.out.port;
 #     DB_NAME = database.out.database;
-#   } (database.out.credentials.out.mkEnv {
+#   } ++ database.out.credentials.out.mkEnv {
 #     DB_USER = "username";
 #     DB_PASSWORD = "password";
-#   });
+#   };
 #
 # Exposes the Postgres database contract (kix/contracts/stable/postgresDatabase.nix,
 # `kix.contracts.postgresDatabase`), which root.out passes through `check`:

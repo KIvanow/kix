@@ -12,7 +12,7 @@
   lib,
   mkContract,
   credentialsField,
-  compose,
+  operandPolicy,
   ...
 }:
 let
@@ -129,7 +129,7 @@ let
         if smtp == null || !smtp.external then
           null
         else
-          compose.operandPolicy {
+          operandPolicy {
             inherit scope name selector;
             # The pods are the caller's own workload, which has a pod
             # template in the build.

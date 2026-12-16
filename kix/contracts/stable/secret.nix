@@ -14,7 +14,7 @@
 # errors.
 {
   lib,
-  compose,
+  checkSecretKeys,
   mkContract,
   ...
 }:
@@ -108,7 +108,7 @@ let
             fix = "Wire a secret instance, such as packages.secret (plain text or a SOPS file) or packages.secret-ref (a Secret something else writes), with deps.${arg} = ref.<ns>.<instance>.";
           }
         else
-          compose.checkSecretKeys {
+          checkSecretKeys {
             inherit
               scope
               arg

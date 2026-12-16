@@ -302,7 +302,7 @@ in
   # still evaluate.
   netpol-clouds-derived-key-refused =
     let
-      inherit (import ../../vocab/compose.nix { inherit lib; }) keys;
+      inherit (import ../../vocab/keys.nix { inherit lib; }) keys;
     in
     (!(builtins.tryEval keys.derived).success && (builtins.tryEval keys.policyType).success)
     || throw "kix.keys.derived should fail and kix.keys.policyType should not";
@@ -311,7 +311,7 @@ in
   # with or without an enforcer.
   netpol-clouds-operand-policy-needs-operand-of =
     let
-      compose = import ../../vocab/compose.nix { inherit lib; };
+      compose = import ../../vocab/operand-policy.nix { inherit lib; };
       refusal = compose.operandPolicy {
         scope = {
           fail = record: record;
@@ -340,7 +340,7 @@ in
   # `caller`, the function the package called.
   netpol-clouds-operand-policy-namespace-form =
     let
-      compose = import ../../vocab/compose.nix { inherit lib; };
+      compose = import ../../vocab/operand-policy.nix { inherit lib; };
       scope = {
         fail = record: record;
         namespaceName = "app";

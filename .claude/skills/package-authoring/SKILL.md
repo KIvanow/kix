@@ -258,7 +258,7 @@ the defaults fails there.
   `kix.contracts.experimental.<name>`, by experimental packages only). The
   file name is the name under `kix.contracts`, and the folder listing builds
   the set, so no list needs editing. The file is a function
-  `{ lib, mkContract, credentialsField, compose, ... }:` that returns the
+  `{ lib, mkContract, credentialsField, ... }:` that returns the
   result of `mkContract { name; alias; fields; remedyNoun ? ; extraProblems ? ;
   helpers ? { }; options ? null; }`. Every contract then has the same parts:
   `name`, `alias`, `fields`, `problems`, `check`, `assertions`, `require`,

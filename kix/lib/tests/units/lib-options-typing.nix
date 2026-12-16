@@ -26,7 +26,7 @@ let
   ];
   evalFails' = ms: throws ms;
 
-  # The sentence every mergeArgs refusal ends with.
+  # The sentence every mergeArgs, mergeEnv, and mergeGuarded refusal ends with.
   overlayHint = "To modify the built resource after the package's checks, use partsOverlays on the instance.";
 
   # A scope whose `fail` returns `{ thrown; }` instead of throwing, as the
@@ -1271,14 +1271,14 @@ in
             package = "pkg";
             option = "runners.env";
             message = "runners.env sets CLIENT_ID, which this package does not accept: it selects workload identity.";
-            fix = "Wire deps.oauth.";
+            fix = "Wire deps.oauth. ${overlayHint}";
           }
           {
             instance = "ns/inst";
             package = "pkg";
             option = "runners.env";
             message = "runners.env sets DB_HOST, which comes from the database dependency.";
-            fix = "Remove it from runners.env.";
+            fix = "Remove it from runners.env. ${overlayHint}";
           }
         ];
         guarded = [
@@ -1287,7 +1287,7 @@ in
             package = "pkg";
             option = "settings";
             message = "settings overrides auth_enabled, which this package sets itself.";
-            fix = "Remove it from settings.";
+            fix = "Remove it from settings. ${overlayHint}";
           }
         ];
         use = [
@@ -1296,7 +1296,7 @@ in
             package = "pkg";
             option = "settings";
             message = "settings overrides b.c, which this package sets itself.";
-            fix = "Remove it from settings. To change b.c, set pathOption instead.";
+            fix = "Remove it from settings. To change b.c, set pathOption instead. ${overlayHint}";
           }
         ];
         object = [
@@ -1309,7 +1309,7 @@ in
               namespace = "app";
             };
             message = "The overrides set trigger, which this package sets itself.";
-            fix = "Remove it.";
+            fix = "Remove it. ${overlayHint}";
           }
         ];
         classesOption = "classes";
@@ -1323,6 +1323,73 @@ in
       };
     in
     got == expected || throw "helper refusal records: ${builtins.toJSON got}";
+
+  # A mergeEnv entry the library cannot read is refused with `[K1058]`, even
+  # when `env` sets none of its variables. An entry's `id` starts the
+  # refusals of its variables only.
+  lib-options-typing-merge-env-entries =
+    let
+      helpers = import ../caught.nix { inherit lib; };
+      refusals =
+        owned: env:
+        helpers.records
+          ((helpers.caught ../../vocab/container-env.nix { inherit lib; }).mergeEnv {
+            scope = caughtScope;
+            inherit owned;
+          } env).thrown;
+      firstMessage = owned: (builtins.head (refusals owned { })).message;
+      cases = {
+        "sets unknown attribute `name`" = firstMessage [
+          {
+            name = [ "A" ];
+            from = "x";
+          }
+        ];
+        "sets both `reason` and `from`" = firstMessage [
+          {
+            names = [ "A" ];
+            from = "x";
+            reason = "y.";
+          }
+        ];
+        "is missing `reason` or `from`" = firstMessage [ { vars.A = "1"; } ];
+        "has type string instead of an attribute set" = firstMessage [ "A" ];
+      };
+      wrong = lib.filterAttrs (expected: got: !lib.hasInfix expected got) cases;
+      ids = map (r: r.id or null) (
+        refusals
+          [
+            {
+              names = [ "A" ];
+              reason = "x.";
+              id = "K0002";
+            }
+            {
+              names = [ "B" ];
+              from = "y";
+            }
+          ]
+          {
+            A = "1";
+            B = "2";
+          }
+      );
+      invalidId = (builtins.head (refusals [ { names = [ "A" ]; } ] { })).id or null;
+    in
+    (
+      wrong == { }
+      &&
+        ids == [
+          "K0002"
+          null
+        ]
+      && invalidId == "K1058"
+    )
+    || throw "mergeEnv entries: ${
+      builtins.toJSON {
+        inherit wrong ids invalidId;
+      }
+    }";
 
   # A helper called without `scope` is refused, even when nothing else is
   # wrong.

@@ -6,6 +6,7 @@
 
 let
   inherit (import ../core/error.nix { inherit lib; }) fail failOf;
+  reservations = import ./reservations.nix { inherit lib; };
 
   # Each parser is a base style ("gnu" or "go") with one change: the dashes
   # a "go" style word may start with, or how a name is normalized before
@@ -33,8 +34,6 @@ let
 
   argParsers = builtins.attrNames parserStyles;
   parserList = lib.concatMapStringsSep ", " (p: "\"${p}\"") argParsers;
-
-  overlayHint = "To modify the built resource after the package's checks, use partsOverlays on the instance.";
 
   # Return how `parser` matches words to command-line flags, for
   # `kix.mergeArgs` and `kix.argValues`. `isAttrs` says the flags are the
@@ -199,20 +198,10 @@ let
       form = if isAttrs then "an attribute set" else "a list";
       keysOf = v: if builtins.isAttrs v then builtins.attrNames v else v;
 
-      groupKeys = [
-        "flags"
-        "names"
-        "families"
-        "reason"
-        "from"
-        "fix"
-        "id"
-      ];
       # Return what is wrong with the form of `entry`, or null.
       entryProblem =
         entry:
         let
-          unknown = builtins.attrNames (removeAttrs entry groupKeys);
           wrongForm =
             key:
             "passes `${key}` as ${if isAttrs then "a list" else "an attribute set"}, but ${option} is ${form}";
@@ -228,33 +217,36 @@ let
             wrongForm "defaults"
           else
             null
-        else if unknown != [ ] then
-          "sets unknown attribute${lib.optionalString (builtins.length unknown != 1) "s"} ${
-            lib.concatMapStringsSep ", " (k: "`${k}`") unknown
-          }"
-        else if (entry ? reason) && (entry ? from) then
-          "sets both `reason` and `from` (choose one)"
-        else if !(entry ? reason) && !(entry ? from) then
-          "is missing `reason` or `from`"
-        else if entry ? flags && builtins.isAttrs entry.flags != isAttrs then
-          wrongForm "flags"
         else
-          null;
+          let
+            common = reservations.entryProblem [
+              "flags"
+              "names"
+              "families"
+            ] entry;
+          in
+          if common != null then
+            common
+          else if entry ? flags && builtins.isAttrs entry.flags != isAttrs then
+            wrongForm "flags"
+          else
+            null;
       entryLines = builtins.concatMap (
         entry:
         let
           problem = entryProblem entry;
         in
-        lib.optional (problem != null) {
-          message = "kix.mergeArgs received an invalid entry ${
-            builtins.toJSON (if builtins.isFunction entry then "<function>" else entry)
-          }: it ${problem}.";
-          fix =
-            if isAttrs then
-              "Pass each entry as `{ defaults = { ... }; }` or `{ flags ? { ... }; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`."
-            else
-              "Pass each entry as a flag string, `{ defaults = [ ... ]; }`, or `{ flags ? [ ... ]; names ? [ ... ]; families ? [ ... ]; fix ? \"...\"; id ? \"K0001\"; }` with either `reason` or `from`.";
-        }
+        lib.optional (problem != null) (
+          reservations.invalidEntry {
+            helper = "mergeArgs";
+            inherit entry problem;
+            fix =
+              if isAttrs then
+                "Write each `args` entry as `{ defaults = { ... }; }`, or as an attribute set that sets either `from` or `reason` (never both) and only the optional attributes `flags` (an attribute set), `names`, `families`, `fix`, and `id`."
+              else
+                "Write each `args` entry as a flag string, `{ defaults = { ... }; }`, or an attribute set that sets either `from` or `reason` (never both) and only the optional attributes `flags` (a list), `names`, `families`, `fix`, and `id`.";
+          }
+        )
       ) args;
 
       groups = builtins.filter (e: builtins.isAttrs e && !(e ? defaults)) args;
@@ -333,24 +325,13 @@ let
           inherit (rule) group;
         in
         lib.optional (rule != null) (
-          {
+          reservations.refusal {
             inherit option;
-            message =
-              "${option} sets \"${word}\", which "
-              + (
-                if group ? reason then
-                  "this package does not accept: ${group.reason}"
-                else
-                  "comes from ${group.from}."
-              );
-            fix = "${group.fix or "Remove it from ${option}."} ${overlayHint}";
+            shown = [ "\"${word}\"" ];
+            cause = reservations.causeOf group 1;
+            fix = group.fix or null;
+            id = if (group.id or null) != null then group.id else id;
           }
-          // (
-            let
-              entryId = if (group.id or null) != null then group.id else id;
-            in
-            lib.optionalAttrs (entryId != null) { id = entryId; }
-          )
         )
       ) written;
 

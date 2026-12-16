@@ -4,7 +4,8 @@
 # Each entry has a class and a built-in level. A `policy` finding is about an
 # object that works and that someone may prefer otherwise. A `guard` finding
 # is about an object that Kubernetes would reject or that would do nothing.
-# A record's `rule` field must hold one of these names (`core/error.nix`).
+# A record's `rule` field must hold one of these names, and `ruleProblem`
+# gives the check that `core/error.nix` runs on it.
 { lib }:
 let
   rules = import ./default.nix { inherit lib; };
@@ -206,19 +207,7 @@ rec {
 
   # Return the name in `known` closest to `name`, or null when none is close
   # enough to be the same name misspelt.
-  nearest =
-    known: name:
-    let
-      scored = map (k: {
-        name = k;
-        distance = lib.strings.levenshtein name k;
-      }) known;
-      best = builtins.foldl' (a: b: if a == null || b.distance < a.distance then b else a) null scored;
-    in
-    if best != null && best.distance <= lib.max 2 (builtins.stringLength name / 3) then
-      best.name
-    else
-      null;
+  inherit (import ../core/util.nix { inherit lib; }) nearest;
 
   # Return a sentence that names the rule a person most likely meant by
   # `name`, or null. `known` lists the names that are valid where `name` was
@@ -238,4 +227,18 @@ rec {
       "Did you mean `${near}` instead of `${name}`?"
     else
       null;
+
+  # Return why `name` is not a valid `rule` of an error or warning record,
+  # or null. `extra` holds the names outside the registry that are valid
+  # where the record is raised, such as the warnings a package declares,
+  # as an attribute set. Pass `ruleProblem extra` to the record functions
+  # of `core/error.nix`.
+  ruleProblem =
+    extra: name:
+    if entries ? ${name} || extra ? ${name} then
+      null
+    else
+      "`rule` \"${name}\" is not a known finding name. ${
+        lib.optionalString (suggest names name != null) "${suggest names name} "
+      }Use a name from \"Names of findings\" in the scorecard reference, or omit `rule`.";
 }

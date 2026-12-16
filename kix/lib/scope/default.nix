@@ -14,6 +14,7 @@ let
   validatorsMod = import ./validators.nix { inherit lib; };
   buildersMod = import ./builders.nix { inherit lib k8s; };
   errors = import ../core/error.nix { inherit lib; };
+  registry = import ../rules/registry.nix { inherit lib; };
 
   emptyEdgeAnalysis = {
     edgesFor = _: {
@@ -111,6 +112,7 @@ rec {
       fail = errors.failFor {
         instance = "${homeNamespaceName}/${instanceName}";
         package = packageId;
+        ruleProblem = registry.ruleProblem { };
       };
 
       validators = validatorsMod.mkValidators {

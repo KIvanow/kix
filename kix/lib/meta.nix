@@ -5,6 +5,7 @@ let
 
   versions = import ./core/version.nix { inherit lib; };
   errors = import ./core/error.nix { inherit lib; };
+  registry = import ./rules/registry.nix { inherit lib; };
   packageLib = import ./core/package.nix { inherit lib; };
   packageWarnings = import ./core/package-warnings.nix { inherit lib; };
   inherit (import ./core/util.nix { inherit lib; }) instanceLabel reasonSentence;
@@ -525,8 +526,13 @@ rec {
         instance = "${namespaceName}/${instanceName}";
         package = packageId;
       };
+      declared = (packageWarnings.declarationsOf packageMeta).names;
       allWarnings = map (errors.warningFor (
-        where // { packageWarnings = (packageWarnings.declarationsOf packageMeta).names; }
+        where
+        // {
+          packageWarnings = declared;
+          ruleProblem = registry.ruleProblem declared;
+        }
       )) (metaResult.warnings ++ structuralWarnings ++ packageResult.warnings);
       allAssertions = map (a: lib.filterAttrs (_: v: v != null) where // a) (
         metaResult.assertions ++ packageResult.assertions
@@ -564,7 +570,7 @@ rec {
         else
           errors.failAll {
             cluster = clusterName;
-            packageWarnings = ruleNames;
+            ruleProblem = registry.ruleProblem ruleNames;
             errors = map (errors.fromAssertion null) failedAssertions;
           };
     in

@@ -13,7 +13,7 @@
 
 let
   errors = import ../../core/error.nix { inherit lib; };
-  inherit (errors) registry;
+  registry = import ../../rules/registry.nix { inherit lib; };
   sourceLines = import ../source-lines.nix { inherit lib; };
 
   fails = v: !(builtins.tryEval (builtins.deepSeq v v)).success;
@@ -157,10 +157,15 @@ in
         (
           rule:
           fails (
-            errors.warning null {
-              inherit rule;
-              message = "m";
-            }
+            errors.warningFor
+              {
+                instance = null;
+                ruleProblem = registry.ruleProblem { };
+              }
+              {
+                inherit rule;
+                message = "m";
+              }
           )
         )
         [
@@ -213,6 +218,7 @@ in
         ];
       };
       misspelt = errors.text {
+        ruleProblem = registry.ruleProblem { };
         errors = [
           {
             rule = "validation.serviceAcountExists";

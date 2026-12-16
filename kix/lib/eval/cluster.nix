@@ -27,7 +27,6 @@
   mkImport,
   checkExtraDeps,
   consumersMod,
-  podSecurity,
   # The flake that defines these clusters (its `self`), or null when omitted.
   # Image sources record file paths relative to this flake.
   self,
@@ -39,14 +38,6 @@ let
     warning
     named
     ;
-  inherit (import ../core/util.nix { inherit lib; })
-    plain
-    namespaceOf
-    instanceLabel
-    groupOf
-    ;
-  versions = import ../core/version.nix { inherit lib; };
-  kubernetes = import ../core/kubernetes.nix;
   packageLib = import ../core/package.nix { inherit lib; };
   inherit (helpers)
     instKey
@@ -58,8 +49,18 @@ let
   packageWarnings = import ../core/package-warnings.nix { inherit lib; };
   dnsPeersLib = import ../core/dns-peers.nix { inherit lib; };
   kixKeys = (import ../core/annotations.nix).keys;
-  approvals = import ./approvals.nix { inherit lib; };
   surface = import ../surface.nix { inherit lib; };
+  clusterChecks = {
+    approveOnly = import ./checks/approve-only.nix { inherit lib; };
+    factBehavior = import ./checks/fact-behavior.nix { inherit lib k8s; };
+    holdsData = import ./checks/holds-data.nix { inherit lib k8s; };
+    instancePins = import ./checks/instance-pins.nix { inherit lib; };
+    kubernetesVersion = import ./checks/kubernetes-version.nix { inherit lib; };
+    podSecurity = import ./checks/pod-security.nix { inherit lib; };
+    quota = import ./checks/quota.nix { inherit lib k8s; };
+    sharedObjects = import ./checks/shared-objects.nix { inherit lib; };
+    untrackedRefs = import ./checks/untracked-refs.nix { inherit lib k8s; };
+  };
 in
 {
   buildCluster =
@@ -114,49 +115,10 @@ in
       cfg = evaluated.config;
 
       # Split `instances` into the instances the cluster declares and the
-      # blocks that set no `package`. Such a block approves controls for an
-      # instance Kix adds automatically, and sets nothing else.
-      hasPackage = inst: inst.package != null;
-      declaredInstances = lib.mapAttrs (_: lib.filterAttrs (_: hasPackage)) cfg.instances;
-      approveOnly = lib.concatLists (
-        lib.mapAttrsToList (
-          ns: insts:
-          lib.mapAttrsToList (instName: inst: {
-            inherit ns instName;
-            inherit (inst) approve;
-            extra =
-              lib.filterAttrs (k: v: !(approveOnlyDefaults ? ${k}) || v != approveOnlyDefaults.${k}) (
-                removeAttrs inst [
-                  "package"
-                  "approve"
-                  "config"
-                ]
-              )
-              // lib.optionalAttrs (!configIsEmpty inst.config) { inherit (inst) config; };
-          }) (lib.filterAttrs (_: inst: !(hasPackage inst)) insts)
-        ) cfg.instances
-      );
-      # Return true when an instance's `config` holds no definition but the
-      # empty default. The option is a deferred module, so each definition
-      # arrives wrapped in `imports`.
-      configIsEmpty =
-        c: builtins.all (i: builtins.all (m: m == { }) (i.imports or [ i ])) (c.imports or [ c ]);
-      # The values an instance block holds when it sets only `approve`. A
-      # key missing here counts as set, so a new instance option, including
-      # one a plugin adds, must be listed with its default. The test
-      # `approvals-approve-only-block` fails when one is missing.
-      approveOnlyDefaults = {
-        availability = null;
-        platformIntents = { };
-        aliases = null;
-        deps = { };
-        partsOverlays = [ ];
-        version = null;
-        labelStyle = "kix";
-        selectorLabels = null;
-        extraDeps = [ ];
-        optional = false;
-      };
+      # blocks that set no `package`, which only approve controls for an
+      # instance Kix adds automatically.
+      instancesSplit = clusterChecks.approveOnly.split cfg.instances;
+      declaredInstances = instancesSplit.declared;
 
       # Read each package's metadata once. `peekedMetas` below reuses these
       # for the instances the cluster declares and the ones Kix adds from
@@ -173,25 +135,11 @@ in
         inherit availableMetas;
       };
 
-      mergedInstances = builtins.foldl' (
-        acc: b:
-        if !((autoResult.autoInstances.${b.ns} or { }) ? ${b.instName}) then
-          fail {
-            instance = instKey b.ns b.instName;
-            message = "`instances.${b.ns}.${b.instName}.package` is not set, and Kix did not add '${b.instName}' in namespace '${b.ns}' from `availablePackages`. Kix stopped evaluation.";
-            fix = "Set `instances.${b.ns}.${b.instName}.package`, or remove this block. If you meant to set `approve` for an automatic instance, check its namespace and name.";
-          }
-        else if b.extra != { } then
-          fail {
-            instance = instKey b.ns b.instName;
-            message = "`instances.${b.ns}.${b.instName}` sets ${
-              lib.concatMapStringsSep ", " (k: "`${k}`") (builtins.attrNames b.extra)
-            } without `package`. An instance block without `package` can set only `approve`. Kix stopped evaluation.";
-            fix = "Set `instances.${b.ns}.${b.instName}.package` to configure this instance, or keep only `approve`.";
-          }
-        else
-          lib.recursiveUpdate acc { ${b.ns}.${b.instName}.approve = b.approve; }
-      ) (lib.recursiveUpdate autoResult.autoInstances declaredInstances) approveOnly;
+      mergedInstances = clusterChecks.approveOnly.merge {
+        inherit (autoResult) autoInstances;
+        declared = declaredInstances;
+        inherit (instancesSplit) approveOnly;
+      };
 
       # Build `ref.<ns>.<inst>` pointers for every name auto-instantiation could
       # produce. Because this set is known before auto-instantiation runs,
@@ -228,37 +176,11 @@ in
         inherit mergedInstances;
       };
 
-      # Reject instance pins that target nonexistent instances or imports so
-      # stale pins cannot silently go unused. A pin file with instance pins
-      # belongs to a single cluster.
-      _instancePinsCheck =
-        if pins == null then
-          null
-        else
-          builtins.foldl' (
-            _: key:
-            let
-              parsed = parseInstKey key;
-              nsName = parsed.ns;
-              instName = parsed.inst;
-              instCfg = mergedInstances.${nsName}.${instName} or null;
-              where = if pins.file == null then "the pins attrset" else instancePinsLib.relativeFile pins.file;
-            in
-            if instCfg == null then
-              fail {
-                message = "kix.pins: ${where} pins instance '${key}', which cluster '${name}' does not have. Instances in namespace '${nsName}': ${
-                  let
-                    names = builtins.attrNames (mergedInstances.${nsName} or { });
-                  in
-                  if names == [ ] then "none" else builtins.concatStringsSep ", " names
-                }.";
-                fix = "A pin file with instance pins belongs to one cluster. Give each cluster that applies instance pins its own file.";
-              }
-            else if packageLib.isImport instCfg.package then
-              fail "kix.pins: ${where} pins instance '${key}', which is an import. An import renders no workloads, so it has no image to pin."
-            else
-              null
-          ) null (builtins.attrNames pins.instances);
+      _instancePinsCheck = clusterChecks.instancePins {
+        clusterName = name;
+        inherit pins mergedInstances;
+        inherit (instancePinsLib) relativeFile;
+      };
 
       # Return the `instances` pin entry for `<nsName>/<instName>`, or null.
       instancePinsOf =
@@ -290,65 +212,24 @@ in
         in
         if consumerSide == null then own else consumerSide.stamp nsName own;
 
-      # Return the level a namespace gets when neither the cluster nor any of
-      # its instances' approvals set one: the cluster's floor, on every
-      # namespace Kix deploys a package into. Other software may run pods in
-      # a namespace that holds only imports, and Kubernetes or the platform
-      # runs its own pods in kube-system, kube-public, kube-node-lease, and
-      # `networkPolicy.platformNamespaces`. Kix cannot check those pods, so
-      # it derives no label for those namespaces.
-      podSecurityFloor = cfg.cluster.podSecurity;
-      unfloored = [
-        "kube-system"
-        "kube-public"
-        "kube-node-lease"
-      ]
-      ++ (cfg.networkPolicy.platformNamespaces or [ ]);
-      derivesLabel = nsName: builtins.elem nsName deployedNsNames && !(builtins.elem nsName unfloored);
-
-      # Return the level the approvals of each active instance in a namespace
-      # need, for the instances whose approvals need more than the floor.
-      approvedLevels =
-        nsName:
-        builtins.filter (n: approvals.rank n.level < approvals.rank podSecurityFloor) (
-          lib.mapAttrsToList (instName: instCfg: {
-            inherit instName;
-            level = approvals.levelFor podSecurityFloor (approvals.approvalNeeds (instCfg.approve or { }));
-          }) (resolvableInstances.${nsName} or { })
-        );
-
-      # Return the level of a namespace: the level the cluster or a platform
-      # interface sets, or else the most permissive level its active
-      # instances' approvals need, or else the floor. Reject a level set
-      # explicitly that is stricter than an approval needs, before Kubernetes
-      # rejects the pod.
-      namespacePodSecurity =
-        nsName:
-        let
-          declared = (namespaceConfig nsName).podSecurity or null;
-          mostPermissive = builtins.foldl' (
-            acc: n: if acc == null || approvals.rank n.level < approvals.rank acc.level then n else acc
-          ) null (approvedLevels nsName);
-        in
-        if
-          declared != null
-          && mostPermissive != null
-          && approvals.rank declared > approvals.rank mostPermissive.level
-        then
-          fail {
-            instance = instKey nsName mostPermissive.instName;
-            clusterOption = "namespaces.${nsName}.podSecurity";
-            message = "`instances.${nsName}.${mostPermissive.instName}.approve` requires Pod Security level \"${mostPermissive.level}\", but namespace '${nsName}' allows at most \"${declared}\". Kubernetes would reject this instance's pods, so Kix stopped evaluation.";
-            fix = "Remove `namespaces.${nsName}.podSecurity`, set it to `\"${mostPermissive.level}\"`, or move '${mostPermissive.instName}' to a namespace that allows `\"${mostPermissive.level}\"`.";
-          }
-        else if declared != null then
-          declared
-        else if !(derivesLabel nsName) then
-          null
-        else if mostPermissive != null then
-          mostPermissive.level
-        else
-          podSecurityFloor;
+      # The namespace levels must not read the evaluated instances, because
+      # every instance references its Namespace, which carries the level.
+      podSecurityCheck = clusterChecks.podSecurity {
+        floor = cfg.cluster.podSecurity;
+        platformNamespaces = cfg.networkPolicy.platformNamespaces or [ ];
+        clusterNamespaces = cfg.namespaces;
+        inherit
+          namespaceConfig
+          consumerSide
+          allNsNames
+          deployedNsNames
+          mergedInstances
+          resolvableInstances
+          peekedMetas
+          allInstancesList
+          collectResources
+          ;
+      };
 
       nsResources = builtins.listToAttrs (
         map (nsName: {
@@ -359,7 +240,7 @@ in
             }
             // namespaceConfig nsName
             // {
-              podSecurity = namespacePodSecurity nsName;
+              podSecurity = podSecurityCheck.namespaceLevel nsName;
             }
           );
         }) allNsNames
@@ -382,9 +263,7 @@ in
       # check the resource a consumer read from it. Only a demand in
       # computeAutoInstances activates an optional instance or import, and
       # isActive reads that result, not these resolutions.
-      resolvableInstances = lib.mapAttrs (
-        nsName: nsInsts: lib.filterAttrs (instName: _: isActive nsName instName) nsInsts
-      ) mergedInstances;
+      resolvableInstances = onlyActive mergedInstances;
 
       # Build each resolvable instance's binding facts (name, aliases, scope,
       # whether it is an import, and why it was activated) without forcing the
@@ -406,7 +285,7 @@ in
                 inherit packageMeta;
               };
               defaultAliases = packageMeta.defaultAliases or [ ];
-              isImport = packageLib.isImport instCfg.package;
+              isImport = isImportAt nsName instName;
               scope = meta.scopeOf {
                 inherit packageMeta;
                 context = instKey nsName instName;
@@ -438,43 +317,19 @@ in
       };
       _rolesValidation = builtins.deepSeq rolesIndexAll null;
 
-      rolesIndex = lib.mapAttrs (
-        nsName: nsInsts: lib.filterAttrs (instName: _: isActive nsName instName) nsInsts
-      ) rolesIndexAll;
+      rolesIndex = onlyActive rolesIndexAll;
 
-      # Map annotation domains to declarers. Force the index below so duplicate
-      # or malformed declarations fail even when the scorecard is disabled.
+      # Map annotation domains to declarers. `checks` forces the index, so
+      # duplicate or malformed declarations fail even when the scorecard is
+      # disabled.
       annotationDomainIndex = hooks.buildAnnotationDomainIndex {
         instances = resolvableInstances;
         inherit peekedMetas;
       };
-      # Force annotation-domain and fact-behavior validation together.
-      _annotationDomainsCheck = builtins.seq (builtins.deepSeq annotationDomainIndex null) _factBehaviorCheck;
 
-      # cluster.factBehavior overrides CRD declarations and covers custom
-      # resources without typed builders. Require "group/Kind" keys because
-      # different API groups can define the same kind. Validate every entry
-      # even when the cluster contains no resource of that kind.
+      # `cluster.factBehavior` overrides CRD declarations. `checks` validates
+      # every entry.
       factBehaviorOverrides = cfg.cluster.factBehavior or { };
-      _factBehaviorCheck = builtins.foldl' (
-        acc: key:
-        let
-          _shape =
-            if !(lib.hasInfix "/" key) then
-              fail {
-                clusterOption = "cluster.factBehavior";
-                message = "cluster.factBehavior key '${key}' must be \"group/Kind\", because bare kinds collide across API groups.";
-                fix = "Write the key as, for example, \"stackgres.io/SGCluster\".";
-              }
-            else
-              null;
-        in
-        builtins.seq _shape (
-          builtins.seq (k8s.facts.validateBehavior fail "cluster.factBehavior" key
-            factBehaviorOverrides.${key}
-          ) acc
-        )
-      ) null (builtins.attrNames factBehaviorOverrides);
 
       # Keep provider outputs lazy because they read the clusterInstances
       # fixpoint. Check each output contract when a consumer first accesses
@@ -592,7 +447,7 @@ in
         nsName: nsInsts:
         lib.mapAttrs (
           instName: instCfg:
-          if packageLib.isImport instCfg.package then
+          if isImportAt nsName instName then
             {
               discoveredDeps = { };
               depsEnrichment = { };
@@ -661,7 +516,7 @@ in
           nsName: nsInsts:
           lib.mapAttrs (
             instName: instCfg:
-            if packageLib.isImport instCfg.package then
+            if isImportAt nsName instName then
               {
                 config = { };
                 options = { };
@@ -729,14 +584,20 @@ in
         in
         !isOptional || autoResult.activatedOptionals ? ${instKey nsName instName};
 
-      allInstancesList = builtins.concatMap (
-        nsName:
-        builtins.filter (inst: inst != null) (
-          map (instName: if isActive nsName instName then clusterInstances.${nsName}.${instName} else null) (
-            builtins.attrNames (clusterInstances.${nsName} or { })
-          )
-        )
-      ) (builtins.attrNames clusterInstances);
+      # Return a set keyed by namespace and instance name with only the
+      # entries of active instances.
+      onlyActive = lib.mapAttrs (
+        nsName: nsInsts: lib.filterAttrs (instName: _: isActive nsName instName) nsInsts
+      );
+
+      # Return whether an instance is an import (`kix.mkImport`).
+      isImportAt = nsName: instName: packageLib.isImport mergedInstances.${nsName}.${instName}.package;
+
+      activeClusterInstances = onlyActive clusterInstances;
+
+      allInstancesList = builtins.concatMap builtins.attrValues (
+        builtins.attrValues activeClusterInstances
+      );
 
       collectResources =
         inst:
@@ -786,10 +647,9 @@ in
       # dependency edge.
       deployedNsNames = builtins.filter (
         nsName:
-        builtins.any (
-          instName:
-          isActive nsName instName && !(packageLib.isImport mergedInstances.${nsName}.${instName}.package)
-        ) (builtins.attrNames (mergedInstances.${nsName} or { }))
+        builtins.any (instName: isActive nsName instName && !(isImportAt nsName instName)) (
+          builtins.attrNames (mergedInstances.${nsName} or { })
+        )
       ) realNsNames;
 
       # `resources` holds the sealed resources of every active instance,
@@ -846,8 +706,7 @@ in
           builtins.concatMap (
             nsName:
             let
-              nsInstances = clusterInstances.${nsName} or { };
-              activeNsInstances = lib.filterAttrs (instName: _: isActive nsName instName) nsInstances;
+              activeNsInstances = activeClusterInstances.${nsName} or { };
               nsResources = builtins.concatMap (inst: map (r: r.rawManifest or { }) (collectResources inst)) (
                 builtins.attrValues activeNsInstances
               );
@@ -872,9 +731,7 @@ in
             # Cluster rules see active instances in real namespaces. Inactive
             # optionals and sentinel namespaces do not make a namespace managed.
             allInstances = lib.filterAttrs (_: insts: insts != { }) (
-              lib.mapAttrs (nsName: nsInsts: lib.filterAttrs (instName: _: isActive nsName instName) nsInsts) (
-                lib.filterAttrs (nsName: _: builtins.elem nsName realNsNames) clusterInstances
-              )
+              lib.filterAttrs (nsName: _: builtins.elem nsName realNsNames) activeClusterInstances
             );
             allResources = builtins.concatMap (
               inst: map (r: r.rawManifest or { }) (collectResources inst)
@@ -959,7 +816,7 @@ in
               nsName = inst._meta.namespaceName;
               instName = inst._meta.instanceName;
             in
-            if packageLib.isImport mergedInstances.${nsName}.${instName}.package then
+            if isImportAt nsName instName then
               [ ]
             else
               instancePinsLib.imageSources {
@@ -1027,10 +884,6 @@ in
         r: builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.toJSON r.rawManifest))
       ) allResources;
 
-      activeClusterInstances = lib.mapAttrs (
-        nsName: nsInsts: lib.filterAttrs (instName: _: isActive nsName instName) nsInsts
-      ) clusterInstances;
-
       activation = k8s.mkActivation (
         {
           inherit name;
@@ -1096,7 +949,9 @@ in
       raisedWarnings =
         clusterDiagnostics.warnings
         ++ map (warning null) (
-          map (named "library.hookWarning") clusterHookWarnings ++ dnsWarnings ++ windowWarnings
+          map (named "library.hookWarning") clusterHookWarnings
+          ++ dnsWarnings
+          ++ kubernetesVersionCheck.warnings
         );
 
       # The warning names the packages of the cluster's instances declare
@@ -1130,31 +985,10 @@ in
           (peekedMetas.${ns}.${inst} or { }).owner or null;
       };
 
-      # Report a `k8sVersion` outside the versions this Kix release supports.
-      # A package refuses the cluster only where its own range says so.
-      windowWarnings =
-        let
-          inherit (kubernetes) window;
-          inside =
-            versions.atLeast cfg.k8sVersion window.minVersion != false
-            && versions.atMost cfg.k8sVersion window.maxVersion != false;
-        in
-        lib.optional (cfg.k8sVersion != null && !inside) {
-          rule = "library.k8sVersionOutsideWindow";
-          message = "cluster '${name}' sets k8sVersion to ${cfg.k8sVersion}. This version of Kix supports Kubernetes ${window.minVersion} to ${window.maxVersion} and has not been tested on Kubernetes ${cfg.k8sVersion}. The build continues and still checks each package's Kubernetes version range, and deploys may still work.";
-          fix = "Review the `kix plan` output before deploying. To clear this warning, move the cluster to Kubernetes ${window.minVersion} to ${window.maxVersion} and update k8sVersion.";
-        };
-
-      # Refuse a `k8sVersion` older than the oldest Kubernetes Kix runs
-      # against, so the build fails before a deploy would.
-      minimumAssertions =
-        lib.optional (cfg.k8sVersion != null && versions.atLeast cfg.k8sVersion kubernetes.minimum == false)
-          {
-            assertion = false;
-            id = "K7858";
-            message = "cluster '${name}' sets k8sVersion to ${cfg.k8sVersion}, but Kix requires Kubernetes ${kubernetes.minimum} or newer.";
-            fix = "Upgrade the cluster to Kubernetes ${kubernetes.minimum} or newer and update k8sVersion, or use Kix 0.11 or older with this cluster.";
-          };
+      kubernetesVersionCheck = clusterChecks.kubernetesVersion {
+        clusterName = name;
+        inherit (cfg) k8sVersion;
+      };
 
       # Report missing DNS once for the cluster, however many instances
       # lack it.
@@ -1235,213 +1069,13 @@ in
 
       outPathKey = r: if r ? outPath then pathKey r else "";
 
-      # Check each active instance's pods against the cluster's floor and the
-      # instance's `approve`, wherever its pods run. Then check each pod of an
-      # instance that passes against the level of the namespace it runs in,
-      # which can be stricter than the floor when the cluster or a platform
-      # interface sets it.
-      podSecurityAssertions =
-        let
-          levelOf = ns: if builtins.elem ns allNsNames then namespacePodSecurity ns else null;
-          sourceOf =
-            ns:
-            if consumerSide != null && consumerSide.podSecuritySourceOf ns != null then
-              consumerSide.podSecuritySourceOf ns
-            else if (cfg.namespaces.${ns}.podSecurity or null) != null then
-              "set by namespaces.${ns}.podSecurity"
-            else if approvedLevels ns != [ ] then
-              "relaxed from cluster.podSecurity by `approve` on ${
-                lib.concatMapStringsSep ", " (n: instKey ns n.instName) (approvedLevels ns)
-              }"
-            else
-              "set by cluster.podSecurity";
-          ofInstance =
-            inst:
-            let
-              nsName = inst._meta.namespaceName or "?";
-              instName = inst._meta.instanceName or "?";
-              owner = instKey nsName instName;
-              instCfg = mergedInstances.${nsName}.${instName};
-              approve = instCfg.approve or { };
-              pkgMeta = peekedMetas.${nsName}.${instName};
-              result = approvals.check {
-                floor = podSecurityFloor;
-                inherit
-                  (inst._podNeeds or {
-                    workloads = [ ];
-                    createdPods = { };
-                  }
-                  )
-                  workloads
-                  createdPods
-                  ;
-                inherit approve;
-              };
-              missingAssertion = lib.optional (result.missing != [ ]) {
-                assertion = false;
-                rule = "podSecurity.approve";
-                instance = owner;
-                message =
-                  "[K5880] "
-                  + approvals.missingMessage {
-                    instance = owner;
-                    package =
-                      let
-                        id = packageLib.idOf instCfg.package;
-                      in
-                      "${if id != null then id else pkgMeta.name or "inline package"}${
-                        lib.optionalString ((pkgMeta.version or null) != null) " ${pkgMeta.version}"
-                      }";
-                    inherit (result) missing unused;
-                    inherit approve;
-                  };
-              };
-              unusedAssertion = lib.optional (result.unused != [ ]) {
-                assertion = false;
-                rule = "podSecurity.approve";
-                instance = owner;
-                message =
-                  "[K5880] `instances.${nsName}.${instName}.approve` lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:"
-                  + lib.concatMapStrings (
-                    e:
-                    "\n  ${lib.optionalString e.created "createdPods."}${e.control}${
-                      if e.value == true then
-                        ""
-                      else if e.control == "hostPath" then
-                        " ${e.value.path}${lib.optionalString e.value.write " (write)"}"
-                      else
-                        " ${toString e.value}"
-                    }${lib.optionalString e.allowed " (already allowed by cluster.podSecurity = \"${podSecurityFloor}\")"}"
-                  ) result.unused
-                  + "\nRemove each listed entry from `approve`.";
-              };
-              # The level the instance's own approvals allow for the pods it
-              # renders. It catches what the floor refuses beyond needs, such
-              # as unset hardening fields at `restricted`, wherever the pods
-              # run, even when another instance widened their namespace.
-              ownLevel = approvals.levelFor podSecurityFloor (
-                approvals.approvalNeeds (removeAttrs approve [ "createdPods" ])
-              );
-              levelAssertions = builtins.concatMap (
-                r:
-                let
-                  m = r.rawManifest;
-                  ns = plain (m.metadata.namespace or nsName);
-                  nsLevel = levelOf ns;
-                  byNamespace = nsLevel != null && approvals.rank nsLevel >= approvals.rank ownLevel;
-                  level = if byNamespace then nsLevel else ownLevel;
-                  found = podSecurity.violations level m;
-                in
-                lib.optional (found != [ ]) {
-                  assertion = false;
-                  rule = "podSecurity.level";
-                  instance = owner;
-                  message =
-                    "${plain m.kind} ${plain m.metadata.name} violates Pod Security level \"${level}\", "
-                    + (
-                      if byNamespace then
-                        "which namespace '${ns}' enforces (${sourceOf ns}). Kubernetes would reject its pods, so Kix stopped evaluation."
-                      else
-                        "which applies to this instance's pods (cluster.podSecurity, relaxed only by instances.${nsName}.${instName}.approve). Kix stopped evaluation."
-                    )
-                    + " Fix these fields:"
-                    + lib.concatMapStrings (v: "\n      ${v.where}: ${v.problem}") found;
-                }
-              ) (builtins.filter (r: r ? rawManifest) (collectResources inst));
-            in
-            missingAssertion
-            ++ unusedAssertion
-            ++ lib.optionals (result.missing == [ ] && result.unused == [ ]) levelAssertions;
-        in
-        builtins.concatMap ofInstance allInstancesList;
-
-      # Fail the build when the minimum usage in a namespace exceeds any
-      # of its unscoped ResourceQuotas, or when a container leaves unset a
-      # CPU or memory value one of them limits (`vocab/quota-use.nix`). Checked quotas
-      # include `namespaces.<ns>.resourceQuota` (or the quota from a consumer's
-      # platform interface) and any ResourceQuota rendered by an instance in
-      # the namespace without `scopes` or `scopeSelector`.
-      quotaAssertions =
-        let
-          quotaCheck = import ../vocab/quota-use.nix { inherit lib; };
-          # Group every instance's resources by the namespace each object
-          # is in. An instance can build objects in another namespace with
-          # `scope.forNamespace`, and they count against that namespace.
-          sealedByNamespace = builtins.groupBy (r: plain (r.rawManifest.metadata.namespace or "")) (
-            builtins.filter (r: r ? rawManifest) (
-              dedupeByPath (builtins.concatMap collectResources allInstancesList)
-            )
-          );
-          ofNamespace =
-            nsName:
-            let
-              sealed = sealedByNamespace.${nsName} or [ ];
-              ownLimits = nsResources.${nsName}.limits or null;
-              resources = map (r: r.rawManifest) sealed ++ lib.optional (ownLimits != null) ownLimits.rawManifest;
-              own = (namespaceConfig nsName).resourceQuota or null;
-              quotas =
-                lib.optional (own != null) {
-                  name = "${nsName}-quota";
-                  hard = own;
-                }
-                ++
-                  map
-                    (m: {
-                      name = plain m.metadata.name;
-                      hard = m.spec.hard or { };
-                    })
-                    (
-                      builtins.filter (
-                        m:
-                        (m.kind or "") == "ResourceQuota"
-                        && !((m.spec or { }) ? scopes)
-                        && !((m.spec or { }) ? scopeSelector)
-                      ) resources
-                    );
-            in
-            lib.optionals (quotas != [ ]) (
-              quotaCheck.unsetRefusals {
-                namespace = nsName;
-                inherit quotas resources;
-                filledRequests = cfg.cluster.capabilities.fillsContainerRequests;
-                inherit (cfg.cluster) defaultLimits;
-                # A consumer's namespace takes its LimitRange from the
-                # platform, or from its own option when the platform sets
-                # none, so the message names both.
-                limitRangeOption =
-                  if consumerSide == null then
-                    "`namespaces.${nsName}.limitRange`"
-                  else
-                    "`namespaces.${nsName}.limitRange` (if the platform does not set one) or `limitRange` in the platform's `consumers.<consumer>.namespaces` entry for \"${nsName}\"";
-              }
-              ++ quotaCheck.refusals {
-                namespace = nsName;
-                inherit quotas resources;
-                # Pass every custom resource, so the refusal can list the
-                # ones whose kind declares no `usesAtLeast`. A kind in a
-                # known CRD group (`core/api-groups.json`), such as a
-                # VolumeSnapshot, still counts when it declares one.
-                customResources =
-                  map
-                    (r: {
-                      manifest = r.rawManifest;
-                      usesAtLeast = r.usesAtLeast or null;
-                    })
-                    (
-                      builtins.filter (
-                        r:
-                        (
-                          (r.usesAtLeast or null) != null || k8s.facts.isForeignGroup (plain (r.rawManifest.apiVersion or ""))
-                        )
-                      ) sealed
-                    );
-              }
-            );
-        in
-        map (message: {
-          assertion = false;
-          message = "kix: ${message}";
-        }) (builtins.concatMap ofNamespace realNsNames);
+      quotaAssertions = clusterChecks.quota {
+        inherit realNsNames nsResources namespaceConfig;
+        resources = dedupeByPath (builtins.concatMap collectResources allInstancesList);
+        isConsumer = consumerSide != null;
+        inherit (cfg.cluster) defaultLimits;
+        inherit (cfg.cluster.capabilities) fillsContainerRequests;
+      };
 
       # Fail the build on a `scorecard.levels` or `scorecard.exceptions`
       # entry that cannot apply, such as one that names a rule a release
@@ -1461,113 +1095,11 @@ in
       # build with the warning's own text.
       raisedWarningAssertions = map (w: { assertion = false; } // w) resolvedWarnings.errors;
 
-      # Fail the build when a stateful package renders a custom resource
-      # whose kind does not declare `holdsData`. Deploy reads the resulting
-      # `kix.run/holds-data` mark to decide which removals are data
-      # migrations, and a stateful package is where a wrong guess costs data.
-      # Only the package's own parts count: policies that hooks derive and
-      # the PackageInstance record hold no data.
-      holdsDataAssertions =
-        let
-          isStateful = inst: (inst._meta.packageMeta.lifecycle or null) == "stateful";
-          ofInstance =
-            inst:
-            let
-              owner = instKeyOf inst;
-              undeclared = builtins.filter (
-                r:
-                r ? rawManifest
-                && (r.declaredHoldsData or null) == null
-                && k8s.facts.isForeignGroup (plain r.apiVersion)
-              ) (helpers.instancePartResources inst);
-              byKind = builtins.groupBy (r: "${groupOf (plain r.apiVersion)}/${plain r.kind}") undeclared;
-            in
-            lib.mapAttrsToList (
-              groupKind: rs:
-              let
-                kind = plain (builtins.head rs).kind;
-                names = builtins.concatStringsSep ", " (map (r: plain r.rawManifest.metadata.name) rs);
-                declarations = lib.unique (builtins.filter (d: d != null) (map (r: r.crdDeclaredBy or null) rs));
-                raw = builtins.filter (r: (r.crdDeclaredBy or null) == null) rs;
-                answer = "true when deleting a ${kind} loses data (a database, a storage pool), false when it does not (monitoring, certificates, policy, configuration)";
-              in
-              {
-                assertion = false;
-                message =
-                  "kix: instance ${owner} has lifecycle = \"stateful\" and renders ${kind} ${names}, "
-                  + "but Kix does not know whether ${groupKind} objects hold data. "
-                  + lib.optionalString (declarations != [ ]) (
-                    "Set holdsData on ${builtins.concatStringsSep " and " declarations}, which declares the kind: ${answer}. "
-                  )
-                  + lib.optionalString (raw != [ ]) (
-                    "Kix stopped the build because no holdsData declaration covers ${
-                      builtins.concatStringsSep ", " (map (r: plain r.rawManifest.metadata.name) raw)
-                    }. "
-                    + "For resources rendered by a Helm chart, set kinds.${kind}.holdsData on scope.helm.importChart or kix.helmChart. "
-                    + "Otherwise, build custom resources with scope.mkCR from a scope.mkCRD or scope.mkCRDRef declaration for ${groupKind}. "
-                    + "In either case, set holdsData to ${answer}."
-                  );
-              }
-            ) byKind;
-        in
-        builtins.concatMap ofInstance (builtins.filter isStateful allInstancesList);
+      holdsDataAssertions = clusterChecks.holdsData allInstancesList;
 
-      # Reject cluster-scoped objects rendered with the same API group, kind,
-      # and name by multiple active instances. `dedupeByPath` collapses
-      # identical copies, so the cross-resource duplicate check sees only
-      # differing ones, and this check also catches the identical ones.
-      sharedClusterObjectAssertions =
-        let
-          owned = builtins.concatMap (
-            inst:
-            map
-              (r: {
-                owner = instKeyOf inst;
-                m = r.rawManifest;
-              })
-              (
-                builtins.filter (r: r ? rawManifest && (r.rawManifest.metadata.namespace or null) == null) (
-                  collectResources inst
-                )
-              )
-          ) allInstancesList;
-          identity =
-            m:
-            let
-              group = groupOf (plain (m.apiVersion or ""));
-            in
-            "${plain (m.kind or "?")} ${plain (m.metadata.name or "?")}${
-              lib.optionalString (group != "") " (${group})"
-            }";
-          owners = builtins.mapAttrs (_: es: lib.unique (map (e: e.owner) es)) (
-            builtins.groupBy (e: identity e.m) owned
-          );
-          shared = lib.filterAttrs (_: os: builtins.length os > 1) owners;
-        in
-        lib.mapAttrsToList (
-          id: os:
-          let
-            requestersOf =
-              o:
-              let
-                inherit (parseInstKey o) ns inst;
-              in
-              mergedInstances.${ns}.${inst}._autoInstantiatedFor or null;
-            label = o: instanceLabel o (requestersOf o);
-            anyAuto = builtins.any (o: requestersOf o != null) os;
-          in
-          {
-            assertion = false;
-            message =
-              "kix: cluster-scoped ${id} is rendered by ${toString (builtins.length os)} instances: ${builtins.concatStringsSep ", " (map label os)}. Kubernetes holds one object under that name, so they would apply it over each other. "
-              + (
-                if anyAuto then
-                  "Auto-instantiation places a package in each namespace that requires it. Declare the package once, under instances.<namespace>.<name>, and every consumer resolves to it."
-                else
-                  "Keep one of these instances, or give the object a name that differs per instance."
-              );
-          }
-        ) shared;
+      sharedClusterObjectAssertions = clusterChecks.sharedObjects {
+        inherit allInstancesList collectResources mergedInstances;
+      };
 
       # Map each resource's store path to the `<ns>/<instance>` that owns it
       # (`ownedResources`). Namespace resources, cluster hook outputs, and the
@@ -1582,88 +1114,7 @@ in
         ) allInstancesList
       );
 
-      # Collect names marked with kix.untrackedRef before rawManifestList
-      # removes string context. Key entries by the referring resource's
-      # namespace so an exemption does not apply across namespaces. Each
-      # value is { creatorNamed; }, true only when every reference to that
-      # key names its creator: with `kind` and `by` (markers.hasCreator), or
-      # with `by = "self"` when exactly one resource in the cluster carries a
-      # self reference to that name. A self reference that reaches a second
-      # resource, such as a consumer mounting the name from the creator's
-      # `out`, says nothing about which of them creates the object. The count
-      # is cluster-wide because such a consumer in another namespace would be
-      # the only carrier in its own namespace.
-      externalRefNames =
-        let
-          markersOf =
-            s: builtins.filter k8s.markers.isUntrackedRefPath (builtins.attrNames (builtins.getContext s));
-          walk =
-            v:
-            if builtins.isString v then
-              (
-                let
-                  ms = markersOf v;
-                in
-                if ms != [ ] then
-                  [
-                    {
-                      name = builtins.unsafeDiscardStringContext v;
-                      markers = ms;
-                    }
-                  ]
-                else
-                  [ ]
-              )
-            # rawManifest is JSON-shaped: sealing goes through builtins.toFile,
-            # which refuses derivation references, so no self-referential
-            # derivation attrset can be here.
-            else if builtins.isAttrs v then
-              builtins.concatMap walk (builtins.attrValues v)
-            else if builtins.isList v then
-              builtins.concatMap walk v
-            else
-              [ ];
-          # Attribute names may not carry context; the namespace value does.
-          nsOf = r: plain (namespaceOf r.rawManifest);
-          refsByResource = map (r: {
-            ns = nsOf r;
-            refs = walk r.rawManifest;
-          }) allResources;
-          # Self-reference name -> number of resources carrying it.
-          selfCarriers = builtins.foldl' (acc: name: acc // { ${name} = (acc.${name} or 0) + 1; }) { } (
-            builtins.concatMap (
-              rr:
-              lib.unique (
-                builtins.concatMap (
-                  ref:
-                  map (p: (k8s.markers.readMarker p).name) (builtins.filter k8s.markers.isSelfCreated ref.markers)
-                ) rr.refs
-              )
-            ) refsByResource
-          );
-          namesCreator =
-            p:
-            k8s.markers.hasCreator p
-            || (k8s.markers.isSelfCreated p && selfCarriers.${(k8s.markers.readMarker p).name} == 1);
-        in
-        builtins.foldl'
-          (
-            acc: e:
-            acc
-            // {
-              ${e.key}.creatorNamed = e.creatorNamed && (acc.${e.key}.creatorNamed or true);
-            }
-          )
-          { }
-          (
-            builtins.concatMap (
-              rr:
-              map (ref: {
-                key = "${rr.ns}/${ref.name}";
-                creatorNamed = builtins.all namesCreator ref.markers;
-              }) rr.refs
-            ) refsByResource
-          );
+      externalRefNames = clusterChecks.untrackedRefs allResources;
 
       clusterDiagnostics = meta.collectClusterDiagnostics {
         clusterName = name;
@@ -1673,9 +1124,9 @@ in
         extraAssertions =
           crossScorecardDiag.assertions
           ++ map (refusal: { assertion = false; } // refusal) autoResult.besideConsumerRefusals
-          ++ minimumAssertions
+          ++ kubernetesVersionCheck.assertions
           ++ sharedClusterObjectAssertions
-          ++ podSecurityAssertions
+          ++ podSecurityCheck.assertions
           ++ quotaAssertions
           ++ scorecardSettingAssertions
           ++ raisedWarningAssertions
@@ -1699,7 +1150,7 @@ in
             # An optional instance that no demand activated is false and
             # deploys nothing.
             active = isActive nsName instName;
-            isImport = packageLib.isImport instCfg.package;
+            isImport = isImportAt nsName instName;
           }
         ) nsInsts
       ) mergedInstances;
@@ -1724,71 +1175,70 @@ in
         availablePackages = availablePackagesInfo;
       };
 
-      _clusterHookChecksRun = hooks.runChecks clusterHookChecks;
-
       # Packages read `cluster.defaultLimits` only through
       # `kix.options.resources`, so check its type here even when no
       # package declares resources.
       _defaultLimitsCheck = builtins.deepSeq cfg.cluster.defaultLimits null;
 
+      # Every check of the cluster that nothing else reads, forced in this
+      # order before the result is returned. Each throws on failure, so the
+      # first failing check is the one reported. The failed assertions come
+      # last, all together in one error.
+      checks = [
+        _instancePinsCheck
+        _refTargetsCheck
+        _depsKeysCheck
+        _extraDepsCheck
+        _rolesValidation
+        _roleBindingsCheck
+        _defaultLimitsCheck
+        # Duplicate or malformed annotation-domain declarations fail even
+        # when the scorecard is off.
+        (builtins.deepSeq annotationDomainIndex null)
+        (clusterChecks.factBehavior factBehaviorOverrides)
+        (hooks.runChecks clusterHookChecks)
+        clusterDiagnostics.evaluateExtraWarnings
+        clusterDiagnostics.assertionCheck
+      ];
+
     in
-    builtins.seq _instancePinsCheck (
-      builtins.seq _refTargetsCheck (
-        builtins.seq _depsKeysCheck (
-          builtins.seq _extraDepsCheck (
-            builtins.seq _rolesValidation (
-              builtins.seq _roleBindingsCheck (
-                builtins.seq _defaultLimitsCheck (
-                  builtins.seq _annotationDomainsCheck (
-                    builtins.seq _clusterHookChecksRun (
-                      builtins.seq clusterDiagnostics.evaluateExtraWarnings (
-                        builtins.seq clusterDiagnostics.assertionCheck {
-                          _type = "k8s-cluster-v2";
-                          inherit name;
+    builtins.seq (hooks.runChecks checks) {
+      _type = "k8s-cluster-v2";
+      inherit name;
 
-                          inherit clusterInstances;
-                          instances = clusterInstances;
+      inherit clusterInstances;
+      instances = clusterInstances;
 
-                          namespaces = nsResources;
+      namespaces = nsResources;
 
-                          inherit
-                            activation
-                            activationIndex
-                            activationFiles
-                            packageIndex
-                            packageIndexContent
-                            info
-                            extraImages
-                            imageSources
-                            ;
+      inherit
+        activation
+        activationIndex
+        activationFiles
+        packageIndex
+        packageIndexContent
+        info
+        extraImages
+        imageSources
+        ;
 
-                          interfaces = if platformSide == null then { } else platformSide.interfaces;
+      interfaces = if platformSide == null then { } else platformSide.interfaces;
 
-                          diagnostics = {
-                            warnings = libraryWarnings;
-                            inherit (clusterDiagnostics) assertions failedAssertions;
-                          };
+      diagnostics = {
+        warnings = libraryWarnings;
+        inherit (clusterDiagnostics) assertions failedAssertions;
+      };
 
-                          out = {
-                            maintenance = {
-                              enable = cfg.cluster.maintenance.enable or false;
-                              reason = cfg.cluster.maintenance.reason or null;
-                              until = cfg.cluster.maintenance.until or null;
-                            };
-                          };
+      out = {
+        maintenance = {
+          enable = cfg.cluster.maintenance.enable or false;
+          reason = cfg.cluster.maintenance.reason or null;
+          until = cfg.cluster.maintenance.until or null;
+        };
+      };
 
-                          inherit scorecardReport;
+      inherit scorecardReport;
 
-                          rawManifests = rawManifestList;
-                        }
-                      )
-                    )
-                  )
-                )
-              )
-            )
-          )
-        )
-      )
-    );
+      rawManifests = rawManifestList;
+    };
 }

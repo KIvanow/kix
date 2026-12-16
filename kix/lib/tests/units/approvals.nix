@@ -1,5 +1,5 @@
 # Tests for `instances.<ns>.<name>.approve` and `cluster.podSecurity`
-# (eval/approvals.nix and podSecurityAssertions in eval/cluster.nix): which
+# (eval/approvals.nix and eval/checks/pod-security.nix): which
 # needs the floor refuses, how an approval covers a need, the error for an
 # approval no pod uses, approve-only blocks for automatic instances, and the
 # namespace label the approvals derive.
@@ -499,5 +499,5 @@ in
         };
       })
     )
-    || throw "an approve-only block for the automatic instance failed, or a wrong block was accepted. A new instance option needs its default in approveOnlyDefaults (eval/cluster.nix).";
+    || throw "an approve-only block for the automatic instance failed, or a wrong block was accepted. A new instance option needs its default in approveOnlyDefaults (eval/checks/approve-only.nix).";
 }

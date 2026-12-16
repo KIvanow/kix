@@ -30,13 +30,10 @@ let
   inherit (scope) mkScopeWithEmit;
   inherit (view) mkPackageView;
   inherit (resolve)
-    resolveArg
     targetsOf
-    evaluateInstanceConfig
+    depValue
     callPackagePhase1
     buildEntriesOf
-    discoverBuildDeps
-    resolveDeclaredDeps
     callBuild
     ;
   inherit (import_) evaluateImportInstance;
@@ -46,6 +43,59 @@ let
 in
 
 {
+  # Return what Kix passes a managed instance's package besides its scope:
+  # the instance's resolved `availability`, the cluster's `defaultLimits`,
+  # and the package's `kix`, whose `options.resources` follows
+  # `cluster.defaultLimits` and whose availability helpers stop at the
+  # package's ceiling. They need only the package's metadata and the
+  # cluster config, so the cluster computes them before phase 1, and phase 1
+  # and `evaluateInstance` call the package with the same values.
+  packageInputs =
+    {
+      instanceName,
+      namespaceName,
+      instCfg,
+      clusterConfig,
+      peekedPackageMeta,
+    }:
+    let
+      where = instKey namespaceName instanceName;
+
+      # Resolve the instance override or cluster default against the package
+      # ceiling and substrate capabilities.
+      availability = availabilityLib.resolve {
+        capabilities = clusterConfig.cluster.capabilities or { };
+        clusterDefault =
+          clusterConfig.cluster.availability.default
+            or (availabilityLib.substrate (clusterConfig.cluster.capabilities or { })).level;
+        instanceOverride = instCfg.availability or null;
+        ceiling = availabilityLib.ceilingOfMeta {
+          value = peekedPackageMeta.availability or null;
+          inherit where;
+        };
+        ceilingReason = availabilityLib.ceilingReasonOfMeta (peekedPackageMeta.availability or null);
+        inherit where;
+      };
+
+      defaultLimits = clusterConfig.cluster.defaultLimits or (import ../core/default-limits.nix).default;
+
+      clusterOptions = import ../vocab/options.nix { inherit lib defaultLimits; };
+    in
+    {
+      inherit availability defaultLimits;
+      kix = kixlib // {
+        options = kixlib.options // {
+          inherit (clusterOptions) resources;
+        };
+        availability =
+          kixlib.availability
+          // availabilityLib.underCeiling {
+            inherit (availability) ceiling;
+            inherit where;
+          };
+      };
+    };
+
   evaluateInstance =
     {
       instanceName,
@@ -60,9 +110,6 @@ in
       allInstances,
       globalPartsOverlays ? [ ],
       clusterConfig ? { },
-      configInjections ? [ ],
-      # This instance's pins from the cluster's pin file (eval/instance-pins.nix).
-      instancePins ? null,
       workloadInterceptors ? [ ],
       instanceProcessors ? [ ],
       clusterCtx ? { },
@@ -80,6 +127,15 @@ in
         package = instCfg.package;
         inherit kixlib;
       },
+      # `packageInputs` of this instance: its availability, the default
+      # limits, and the package's `kix`.
+      inputs,
+      # The instance's phase-1 record. `resolutions` holds the `resolveArg`
+      # record of each dependency the package's `build` takes.
+      phase1,
+      # The instance's config, evaluated once by the cluster's config
+      # fixpoint with the same package inputs and injections.
+      evaluatedConfig,
     }@args:
 
     if packageLib.isImport instCfg.package then
@@ -89,79 +145,19 @@ in
       let
         where = instKey namespaceName instanceName;
 
-        # Resolve the instance override or cluster default against the package
-        # ceiling and substrate capabilities. Pass the result to the package,
-        # workload interceptors, and instance processors.
-        availability = availabilityLib.resolve {
-          capabilities = clusterConfig.cluster.capabilities or { };
-          clusterDefault =
-            clusterConfig.cluster.availability.default
-              or (availabilityLib.substrate (clusterConfig.cluster.capabilities or { })).level;
-          instanceOverride = instCfg.availability or null;
-          ceiling = availabilityLib.ceilingOfMeta {
-            value = peekedPackageMeta.availability or null;
-            inherit where;
-          };
-          ceilingReason = availabilityLib.ceilingReasonOfMeta (peekedPackageMeta.availability or null);
-          inherit where;
-        };
+        inherit (inputs) availability defaultLimits;
+        packageKix = inputs.kix;
 
-        defaultLimits = clusterConfig.cluster.defaultLimits or (import ../core/default-limits.nix).default;
-
-        # Give the package a `kix.options.resources` whose default limits
-        # follow `cluster.defaultLimits`.
-        clusterOptions = import ../vocab/options.nix { inherit lib defaultLimits; };
-
-        packageKix = kixlib // {
-          options = kixlib.options // {
-            inherit (clusterOptions) resources;
-          };
-          availability =
-            kixlib.availability
-            // availabilityLib.underCeiling {
-              inherit (availability) ceiling;
-              inherit where;
-            };
-        };
-
-        requester = instKey namespaceName instanceName;
-        addedFor = instCfg._autoInstantiatedFor or [ ];
-
-        _dnsResolution = resolveArg {
-          argName = "dns";
-          inherit resolutionIndex requester addedFor;
-          requesterName = instanceName;
-          requesterNamespace = namespaceName;
-          hasDefault = true;
-          explicitOverride = null;
-        };
-        # Return whether this instance answers `dns` itself. The resolver
-        # never binds an instance to itself, so the DNS provider finds no
-        # other provider and still counts as DNS for the cluster.
-        _answersDns = builtins.any (c: c.namespace == namespaceName && c.instName == instanceName) (
-          resolutionIndex.byKey.dns or [ ]
-        );
-        # Missing DNS prevents Kix from ordering workloads after a DNS provider.
-        # The cluster reports it once as a warning. An inactive optional
-        # instance answering `dns`, such as a flavour's platform-dns import,
-        # declares DNS without ordering on it.
-        _dnsMissing =
-          !_dnsResolution.found && !_answersDns && !((clusterCtx.inactiveOptionalKeys or { }) ? dns);
+        # Workloads that reach a Service order after the cluster DNS
+        # provider's deploy root. The provider does not order on itself.
         _dnsRoot =
-          if !_dnsResolution.found || (_dnsResolution.direct or false) then
+          let
+            provider = clusterCtx.dnsProvider or null;
+          in
+          if provider == null || (provider.ns == namespaceName && provider.inst == instanceName) then
             null
           else
-            let
-              dnsInst = allInstances.${_dnsResolution.namespace}.${_dnsResolution.instanceName};
-            in
-            # Depend on the provider's root resource rather than its PackageInstance (`dnsInst.root`).
-            # Import instances have no parts, so their marker in `root` is the only resource to depend on.
-            if dnsInst ? raw then
-              dnsInst.raw.root.resource or dnsInst.raw.root
-            else if dnsInst ? root then
-              dnsInst.root
-            else
-              null;
+            provider.root;
 
         _dnsPeers = clusterCtx.dnsPeers or dnsPeersLib.defaultDnsPeers;
 
@@ -241,63 +237,24 @@ in
 
         packageMeta = packageLib.metaFrom raw;
 
-        discoveredDeps = discoverBuildDeps raw.build;
         depsEnrichment = raw.deps or { };
-        depArgNames = builtins.attrNames discoveredDeps;
         deps = instCfg.deps or { };
 
-        resolvedDeps = resolveDeclaredDeps {
-          declaredDeps = discoveredDeps;
-          inherit
-            resolutionIndex
-            allInstances
-            requester
-            addedFor
-            depsEnrichment
-            ;
-          requesterName = instanceName;
-          namespace = namespaceName;
-          explicitOverrides = deps;
-        };
+        inherit (phase1) resolutions;
 
-        resolutions = lib.mapAttrs (
-          argName: depSpec:
-          resolveArg {
-            inherit
-              argName
-              resolutionIndex
-              requester
-              addedFor
-              ;
-            explicitOverride = deps.${argName} or null;
-            requesterName = instanceName;
-            requesterNamespace = namespaceName;
-            hasDefault = depSpec.optional or false;
-            renamedFrom = depsEnrichment.${argName}.renamedFrom or null;
-          }
-        ) discoveredDeps;
+        bound = lib.filterAttrs (_: r: r.found) resolutions;
+
+        resolvedDeps = lib.mapAttrs (_: depValue allInstances) bound;
 
         resolutionWarnings = builtins.concatMap (r: r.warnings or [ ]) (builtins.attrValues resolutions);
 
-        resolvedDepMeta = builtins.foldl' (
-          acc: argName:
-          let
-            resolution = resolutions.${argName};
-          in
-          if resolution.found && !(resolution.direct or false) then
-            acc
-            // {
-              ${argName} = {
-                targets = map (t: {
-                  resolution = t;
-                  instance = allInstances.${t.namespace}.${t.instanceName};
-                }) (targetsOf resolution);
-                value = resolvedDeps.${argName};
-              };
-            }
-          else
-            acc
-        ) { } depArgNames;
+        resolvedDepMeta = lib.mapAttrs (argName: resolution: {
+          targets = map (t: {
+            resolution = t;
+            instance = allInstances.${t.namespace}.${t.instanceName};
+          }) (targetsOf resolution);
+          value = resolvedDeps.${argName};
+        }) (lib.filterAttrs (_: r: !(r.direct or false)) bound);
 
         allDepTargets = builtins.concatMap (depInfo: depInfo.targets) (builtins.attrValues resolvedDepMeta);
 
@@ -309,20 +266,6 @@ in
             clusterConfig
             resolvedDepMeta
             resolutionIndex
-            ;
-        };
-
-        evaluatedConfig = evaluateInstanceConfig {
-          packageOptions = raw.options or { };
-          packageConfig = raw.config or { };
-          packageConfigFile = "package config of ${namespaceName}/${instanceName}";
-          inherit
-            instCfg
-            clusterConfig
-            configInjections
-            instancePins
-            namespaceName
-            instanceName
             ;
         };
 
@@ -931,45 +874,43 @@ in
         };
 
       in
-      builtins.seq _dnsMissing (
-        builtins.seq diagnostics.evaluateWarnings (
-          let
-            view' = mkPackageView {
-              inherit (scope') fail;
-              inherit
-                parts
-                instanceName
-                namespaceName
-                packageMeta
-                packageInstance
-                evaluatedConfig
-                ;
-              version = instanceVersion;
-              rootOut = (rootRes.out or { }) // packageOut;
-              aliases = if (instCfg.aliases or null) == null then [ ] else instCfg.aliases;
-            };
-          in
-          view'
-          // {
-            _depLinks = directDepLinks;
-            _hookResources = _scopeInjectedResources ++ processorResources;
-            _scorecardFindings = scorecardFindings;
-            _podNeeds = podNeeds;
-            # `{ ns; labels; }` for pods the instance declares with
-            # `scope.createdPods`, in the namespace of the scope that declared
-            # them. Selectors may match them as they match a rendered pod
-            # template.
-            _createdPodLabels = map (m: {
-              ns = m.namespace;
-              inherit (m) labels;
-            }) (builtins.filter (m: m.labels != { }) createdPodMarkers);
-            inherit _dnsMissing;
-            _diagnostics = {
-              warnings = diagnostics.allWarnings;
-              assertions = diagnostics.allAssertions;
-              inherit (diagnostics) failedAssertions;
-            };
-          }
-        )
+      builtins.seq diagnostics.evaluateWarnings (
+        let
+          view' = mkPackageView {
+            inherit (scope') fail;
+            inherit
+              parts
+              instanceName
+              namespaceName
+              packageMeta
+              packageInstance
+              evaluatedConfig
+              ;
+            version = instanceVersion;
+            rootOut = (rootRes.out or { }) // packageOut;
+            deployRoot = rootRes;
+            aliases = if (instCfg.aliases or null) == null then [ ] else instCfg.aliases;
+          };
+        in
+        view'
+        // {
+          _depLinks = directDepLinks;
+          _hookResources = _scopeInjectedResources ++ processorResources;
+          _scorecardFindings = scorecardFindings;
+          _podNeeds = podNeeds;
+          # `{ ns; labels; }` for pods the instance declares with
+          # `scope.createdPods`, in the namespace of the scope that declared
+          # them. Selectors may match them as they match a rendered pod
+          # template.
+          _createdPodLabels = map (m: {
+            ns = m.namespace;
+            inherit (m) labels;
+          }) (builtins.filter (m: m.labels != { }) createdPodMarkers);
+          _diagnostics = {
+            warnings = diagnostics.allWarnings;
+            assertions = diagnostics.allAssertions;
+            inherit (diagnostics) failedAssertions;
+          };
+        }
       );
 }

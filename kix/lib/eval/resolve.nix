@@ -820,55 +820,10 @@ rec {
     in
     lib.mapAttrs (_: hasDefault: { optional = hasDefault; }) depArgs;
 
-  resolveDeclaredDeps =
-    {
-      declaredDeps,
-      resolutionIndex,
-      namespace,
-      explicitOverrides,
-      allInstances,
-      requester ? null,
-      requesterName ? null,
-      addedFor ? [ ],
-      # The package's `deps` attribute, read for `renamedFrom`.
-      depsEnrichment ? { },
-    }:
-    builtins.foldl' (
-      acc: argName:
-      let
-        depSpec = declaredDeps.${argName};
-        isOptional = depSpec.optional or false;
-        explicitOverride = explicitOverrides.${argName} or null;
-        resolution = resolveArg {
-          inherit
-            argName
-            resolutionIndex
-            explicitOverride
-            requester
-            requesterName
-            addedFor
-            ;
-          renamedFrom = depsEnrichment.${argName}.renamedFrom or null;
-          requesterNamespace = namespace;
-          hasDefault = isOptional;
-        };
-      in
-      if resolution.found then
-        acc
-        // {
-          ${argName} =
-            if resolution.direct or false then
-              resolution.value
-            else if resolution ? targets then
-              map (t: allInstances.${t.namespace}.${t.instanceName}) resolution.targets
-            else
-              allInstances.${resolution.namespace}.${resolution.instanceName};
-        }
-      else
-        acc
-    ) { } (builtins.attrNames declaredDeps);
-
-  resolveDepTargets =
+  # Resolve each dependency a package's `build` takes, and return the
+  # `resolveArg` record for each argument. Phase 1 resolves once, and the
+  # instance and the config injections read these records.
+  resolveDeps =
     {
       declaredDeps,
       resolutionIndex,
@@ -882,43 +837,35 @@ rec {
     }:
     lib.mapAttrs (
       argName: depSpec:
-      let
-        isOptional = depSpec.optional or false;
+      resolveArg {
+        inherit
+          argName
+          resolutionIndex
+          requester
+          requesterName
+          addedFor
+          ;
         explicitOverride = explicitOverrides.${argName} or null;
-        resolution = resolveArg {
-          inherit
-            argName
-            resolutionIndex
-            explicitOverride
-            requester
-            requesterName
-            addedFor
-            ;
-          renamedFrom = depsEnrichment.${argName}.renamedFrom or null;
-          requesterNamespace = namespace;
-          hasDefault = isOptional;
-        };
-      in
-      if resolution.found then
-        if resolution.direct or false then
-          {
-            found = true;
-            direct = true;
-          }
-        else if resolution ? targets then
-          {
-            found = true;
-            inherit (resolution) targets;
-          }
-        else
-          {
-            found = true;
-            inherit (resolution) namespace instanceName;
-          }
-      else
-        { found = false; }
+        renamedFrom = depsEnrichment.${argName}.renamedFrom or null;
+        requesterNamespace = namespace;
+        hasDefault = depSpec.optional or false;
+      }
     ) declaredDeps;
 
+  # Return the value a found resolution binds: the plain value of a direct
+  # override, or the instance views from `allInstances` it names.
+  depValue =
+    allInstances: resolution:
+    if resolution.direct or false then
+      resolution.value
+    else if resolution ? targets then
+      map (t: allInstances.${t.namespace}.${t.instanceName}) resolution.targets
+    else
+      allInstances.${resolution.namespace}.${resolution.instanceName};
+
+  # Collect the `deps.<arg>.config` injections of every active instance,
+  # keyed by the namespace and name of the instance that receives them. An
+  # inactive optional instance deploys nothing, so it injects no config.
   buildConfigInjections =
     phase1Map:
     let
@@ -929,25 +876,27 @@ rec {
           let
             p1 = phase1Map.${ns}.${inst};
           in
-          builtins.concatMap (
-            depName:
-            let
-              target = p1.resolvedTargets.${depName};
-              depEnrichment = p1.depsEnrichment.${depName} or { };
-              hasConfig = depEnrichment ? config;
-            in
-            if target.found && !(target.direct or false) && hasConfig then
-              map (t: {
-                targetNs = t.namespace;
-                targetInst = t.instanceName;
-                config = depEnrichment.config;
-                consumerNs = ns;
-                consumerInst = inst;
-                source = instKey ns inst;
-              }) (targetsOf target)
-            else
-              [ ]
-          ) (builtins.attrNames p1.discoveredDeps)
+          lib.optionals p1.active (
+            builtins.concatMap (
+              depName:
+              let
+                target = p1.resolutions.${depName};
+                depEnrichment = p1.depsEnrichment.${depName} or { };
+                hasConfig = depEnrichment ? config;
+              in
+              if target.found && !(target.direct or false) && hasConfig then
+                map (t: {
+                  targetNs = t.namespace;
+                  targetInst = t.instanceName;
+                  config = depEnrichment.config;
+                  consumerNs = ns;
+                  consumerInst = inst;
+                  source = instKey ns inst;
+                }) (targetsOf target)
+              else
+                [ ]
+            ) (builtins.attrNames p1.resolutions)
+          )
         ) (builtins.attrNames phase1Map.${ns})
       ) (builtins.attrNames phase1Map);
     in

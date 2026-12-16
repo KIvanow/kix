@@ -680,6 +680,10 @@ rec {
       _packageInstance = markerResource;
       _hookResources = map (h: h.handle) crdHandleList;
       root = markerResource;
+      # An import has no parts. Its marker is the resource a dependent
+      # orders after.
+      _deployRoot = markerResource;
+      raw = { };
       inherit out;
       _meta = {
         inherit instanceName namespaceName;

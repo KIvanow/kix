@@ -1,3 +1,19 @@
+# Decide the level of every finding and build the scorecard report.
+#
+# `resolve` is the one function that decides what a cluster reports for a
+# finding. It takes the most specific matching entry of `scorecard.exceptions`,
+# then the package's acceptance unless
+# `scorecard.levels.<rule>.honorPackageAcceptances` is false, then
+# `scorecard.levels`, then the rule's built-in level capped at
+# `scorecard.maxDefaultLevel`. The four `evaluate*Rules` functions share one
+# body, `evaluate`, and `resolveWarnings` puts the library's warnings through
+# `resolve` too.
+#
+# A builder call's `accept` entries are checked here (`checkAcceptances`), and
+# an entry that covers no finding becomes a `scorecard.unusedAcceptance`
+# finding. `settingProblems` checks the cluster's own settings, and
+# `errorAssertions` turns each finding at `error` into a failed assertion.
+
 { lib }:
 
 let

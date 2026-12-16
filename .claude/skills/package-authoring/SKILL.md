@@ -216,7 +216,7 @@ is a finding from the upstream source, not a default.
    `podDistribution`) and use `kix.availability.spreadConstraints` where the
    CR takes a spread list (cnpg-cluster:318); never raw anti-affinity (W2).
 7. Dependencies resolve their own level from the cluster default
-   (`kix/lib/eval/instance.nix:78-93`); no consumer channel raises a
+   (`kix/lib/eval/instance.nix:95-110`); no consumer channel raises a
    provider's level. So check the mapping of each provider the package can
    run on. A provider that caps at `none` without evidence, or a new provider
    with no mapping, is fixed in the same change (step 4); a provider the
@@ -225,7 +225,7 @@ is a finding from the upstream source, not a default.
 
 Lib: levels and `pick` in `kix/lib/core/availability.nix:17, 60`; `resolve`
 caps at the package ceiling with a warning (`:213`); builder ceilings in
-`kix/lib/scope/builders.nix:668-860, 861-908` (`sealWorkload`, `workloadCeilingOf`). Core
+`kix/lib/scope/builders.nix:688-880, 881-928` (`sealWorkload`, `workloadCeilingOf`). Core
 warns on a one-replica root workload at `node` and above, and throws on
 `replicas > 1` under an effective `none` (`kix/lib/eval/availability.nix:48-63, 78-110`).
 The plugin derives spread and PDB from `replicas > 1`
@@ -817,10 +817,10 @@ Mandatory:
 Conditional:
 
 8. `clusters/test-<pkg>.rules-test.yaml` when the package ships alerts
-   (auto-discovered, `kix/lib/mkFlake.nix:354-365`).
-9. `kix/contracts/stable/<name>.nix` (or `experimental/<name>.nix`),
-   `kix/lib/tests/units/<contract>.nix`, and `kix/lib/architecture.md` for a
-   new contract. A new field on any contract: `git grep -n` an existing field
+   (auto-discovered, `kix/lib/mkFlake.nix:367-378`).
+9. `kix/contracts/stable/<name>.nix` (or `experimental/<name>.nix`) and
+   `kix/lib/tests/units/<contract>.nix` for a new contract. A new field on
+   any contract: `git grep -n` an existing field
    name to find every list of fields (`docs/src/content/docs/reference/`, the kix-migration
    skill) and add it there.
 10. Provider packages the consumer exposed gaps in, with their tests (step 4).

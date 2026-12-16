@@ -1,3 +1,20 @@
+# Evaluate one instance. `packageInputs` gives what the package receives
+# besides its scope, computed before phase 1 so that phase 1 and
+# `evaluateInstance` call the package with the same values.
+#
+# `evaluateInstance` binds the phase-1 `resolutions` to the views of the
+# instances they name, reads the instance's config from the cluster's config
+# fixpoint, and calls `build` with the real scope. It merges the build entries
+# with `mergeCollide` in the parts fixpoint, applies overlays, drains
+# `_build.injectedResources`, runs the instance processors, runs the instance
+# checks (the core availability checks, a PersistentVolumeClaim only as the
+# root), and builds the PackageInstance and the view (`view.nix`). An import
+# goes to `eval/import.nix` instead.
+#
+# A view's `_deployRoot` is the resource a dependent orders after: the
+# package's `root` for a managed instance, the marker for an import. Its
+# `root` is the PackageInstance.
+
 {
   lib,
   k8s,

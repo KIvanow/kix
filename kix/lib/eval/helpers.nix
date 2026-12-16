@@ -1,3 +1,8 @@
+# Small helpers the evaluation pipeline shares: instance keys
+# (`<namespace>/<instance>`), store path keys and deduplication, closure walks,
+# and `mergeCollide`, which reports a name both sets define through the
+# caller's `fail`.
+
 { lib }:
 
 rec {

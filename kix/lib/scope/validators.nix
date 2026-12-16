@@ -1,3 +1,10 @@
+# Check the fields of one object as a builder receives it: references across
+# namespaces, selectors, ports, container resources, object names, and the
+# capability gates (`checkLoadBalancer`, `requireMetricsApi`). A check either
+# fails through the scope's `fail` or returns a list of warnings, which the
+# builder adds to the resource's `_warnings`. Checks across objects live in
+# `eval/validate.nix`.
+
 { lib }:
 
 let

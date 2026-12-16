@@ -1,3 +1,6 @@
+# Wire the evaluation files together and return `buildCluster` with the
+# functions the library exposes from them.
+
 {
   lib,
   k8s,

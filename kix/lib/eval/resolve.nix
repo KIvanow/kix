@@ -1,3 +1,19 @@
+# Resolve each dependency argument of a package's `build` to an instance, and
+# evaluate an instance's config.
+#
+# `buildResolutionIndex` maps each name and alias to the instances that answer
+# it, from static metadata, so resolution never forces the target instance.
+# `resolveArg` binds like a DNS lookup: an explicit `ref` wins, then a managed
+# instance over an import, then the unique match in the requester's namespace,
+# then the unique match elsewhere whose package serves the whole cluster or
+# that a demand created, then the argument's default. Otherwise it fails and
+# names the `deps` line to add. It never binds an instance to itself.
+#
+# Phase 1 calls each package with a placeholder scope (`callPackagePhase1`),
+# finds its dependencies, and resolves each once. The config injections and
+# the instance read those records. `evaluateInstanceModules` evaluates an
+# instance's option modules, with package defaults below the cluster's values.
+
 { lib, kixlib }:
 
 let

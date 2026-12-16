@@ -1,3 +1,7 @@
+# Build a namespace's own objects (`mkNamespace`): the Namespace with its Pod
+# Security labels, and its quota, LimitRange, and network policies, which
+# every object in the namespace orders after.
+
 { lib, k8s }:
 
 let

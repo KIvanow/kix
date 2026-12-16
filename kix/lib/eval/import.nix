@@ -1,3 +1,14 @@
+# Model something Kix does not deploy as an instance (`kix.mkImport`): an
+# externally managed service, a platform component, or a flavor's platform
+# import. An import has a marker in place of objects, which the CLI checks
+# exists and never writes.
+#
+# `mkImportScope` takes its names from `scope/default.nix` and fails on each it
+# does not implement, naming the import. `evaluateImportInstance` replaces each
+# `ref.<ns>.<instance>` in an import's `out` with that instance, and adds its
+# root to the marker's `extraDeps`, which is how an import carries a
+# credentials Secret.
+
 {
   lib,
   k8s,

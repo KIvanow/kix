@@ -1,3 +1,6 @@
+# Build Roles and ClusterRoles with their bindings from intents (`watch`,
+# `reconcile`, `own`, and the rest), as `scope.rbac.*` exposes them.
+
 { lib }:
 
 let

@@ -1,3 +1,23 @@
+# Build every object a scope or a hook seals. `sealWith` is the one sealing
+# path: it checks the builder call (`accept`, `needs`, names, placement),
+# renders a ServiceAccount's cloud identity, and calls `mkResource`.
+#
+# Every pod workload ends in `checkAndSealWorkload`, which runs one list of pod
+# checks on the workload as it will be sealed, then `sealWorkload`. The typed
+# builders (`mkDeployment`, `mkStatefulSet`, `mkDaemonSet`, `mkJob`,
+# `mkCronJob`) first shape the pod template in `shapeWorkload`.
+# `mkHelmWorkload` enters with the object a chart rendered. `sealWorkload` is
+# the only place that adds dependencies to a workload before its seal: edge
+# analysis, the DNS dependency, the workload interceptors, their `podSpec`
+# fields, and the `requires` splice, in that order.
+#
+# Each sealed resource keeps what the build needs outside its manifest under
+# `_build`. This file adds `builtBy`, `needs`, `accept`, and `cloudIdentity`
+# in `sealWith`, and `injectedResources`, `hookMarks`, and `availability` in
+# `sealWorkload`. Add a field with `_build // { ... }`, never by replacing the
+# record. `emitFor` gives a hook its `ctx.emit`, which writes
+# `kix.run/derived-by`, and the package builders refuse that annotation.
+
 { lib, k8s }:
 
 let

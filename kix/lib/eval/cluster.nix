@@ -1,3 +1,19 @@
+# Build a cluster (`buildCluster`). It evaluates the cluster modules, adds the
+# automatic instances, resolves every dependency in phase 1, and runs two
+# fixpoints: the config of every instance (`instanceEvaluations`), then every
+# instance (`clusterInstances`). It then runs the cluster processors and the
+# scorecard, collects the diagnostics, and builds the Activation and the
+# activation index.
+#
+# `checks` holds every check that nothing else forces, in a fixed order, so
+# that of two failing checks the same one is reported first. The failed
+# assertions come last, together in one error. The checks themselves live in
+# `checks/`, one file each, as functions of what they read.
+#
+# `onlyActive` and `isImportAt` are the one test for an active instance and for
+# an import. The cluster's DNS is the provider of the `dns` role
+# (`dnsProvider`), which `clusterCtx` passes to every instance.
+
 {
   lib,
   k8s,

@@ -1,3 +1,9 @@
+# Define the network policy enforcer contract (`out.netpol`), which the
+# provider of the `network-policy-enforcer` role publishes. Callers pass
+# `mkPolicy` a pod selector and rules from the contract's builders, and the
+# enforcer writes its own spec. It also holds the closed list of entity names
+# an intent may use.
+
 { lib }:
 
 let

@@ -1,3 +1,6 @@
+# Build the view of an instance that other instances read (`mkPackageView`):
+# its `out`, its parts by folder, its root, and its metadata.
+
 { lib, helpers }:
 
 let

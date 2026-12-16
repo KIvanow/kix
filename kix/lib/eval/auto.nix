@@ -1,3 +1,11 @@
+# Add the instances a cluster's dependencies demand from `availablePackages`
+# (`computeAutoInstances`). Only a required dependency places a demand, and an
+# explicit instance always wins over an automatic one. It also lists the
+# instance names automatic instantiation could produce
+# (`possibleInstanceNames`), which the static `ref` set is built over, and
+# refuses a once-per-cluster package that would land in several namespaces or
+# beside its only consumer.
+
 {
   lib,
   meta,

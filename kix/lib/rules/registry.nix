@@ -123,27 +123,8 @@ rec {
   names = builtins.attrNames entries;
 
   # Map the name a rule or warning had in an earlier release to the name that
-  # reports the same thing now. A list maps a rule that reported several
-  # things about one container to the rules that each report one of them.
+  # reports the same thing now.
   renamed = {
-    "reliability.hasResourceLimits" = [
-      "reliability.hasCpuLimit"
-      "reliability.hasMemoryLimit"
-    ];
-    "reliability.hasResourceRequests" = [
-      "reliability.hasCpuRequest"
-      "reliability.hasMemoryRequest"
-    ];
-    "reliability.boundedResources" = [
-      "reliability.hasCpuRequest"
-      "reliability.hasMemoryRequest"
-      "reliability.hasCpuLimit"
-      "reliability.hasMemoryLimit"
-    ];
-    "reliability.hasProbes" = [
-      "reliability.hasLivenessProbe"
-      "reliability.hasReadinessProbe"
-    ];
     "dependencies.optionalInOtherNamespace" = "library.optionalDependencyInOtherNamespace";
     "reliability.gracefulShutdown" = "reliability.hasTerminationGracePeriod";
     "governance.labelStandards" = "governance.hasStandardLabels";
@@ -190,9 +171,6 @@ rec {
   # Return the names that replaced `name`, or [ ] for a name that was never
   # renamed.
   newNames = name: lib.toList (renamed.${name} or [ ]);
-
-  # Return whether several rules replaced the rule `name`.
-  isSplit = name: builtins.isList (renamed.${name} or null);
 
   # Return a sentence that gives the names that replaced `name`.
   renamedSentence =

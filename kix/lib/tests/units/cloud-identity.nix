@@ -1313,22 +1313,6 @@ in
     )
     || throw "external-dns: neither ${builtins.toJSON neither}";
 
-  # The removed serviceAccountAnnotations option is refused with its change
-  # id and the new setting.
-  cloud-identity-external-dns-removed-option =
-    let
-      failed = failedOf (
-        externalDnsOn "eks" (_: {
-          deps.providerCredentials = ci.aws { inherit roleArn; };
-          config.serviceAccountAnnotations."eks.amazonaws.com/role-arn" = roleArn;
-        })
-      );
-    in
-    builtins.any (
-      a: (a.id or null) == "K0771" && lib.hasInfix "kix.cloudIdentity.aws" (a.message + (a.fix or ""))
-    ) failed
-    || throw "removed option: ${builtins.toJSON failed}";
-
   # `useIdentity` takes a cloud identity or nothing. Without `cloud` it
   # checks the identity's own fields only, and returns the identity's cloud.
   cloud-identity-use-identity-reads-dep =

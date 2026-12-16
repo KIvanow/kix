@@ -5,7 +5,6 @@
 { lib }:
 
 let
-  inherit (import ../core/error.nix { inherit lib; }) fail;
   k8s = import ../core { inherit lib; };
   helmDag = import ../helm-dag.nix { inherit lib; };
 
@@ -234,18 +233,8 @@ in
                   servedBy = crdLabel;
                   inherit version servedVersions crdScope;
                 };
-                movedUnderOut = name: {
-                  id = "K5888";
-                  message = "Chart CRD '${crdRes.name}' in ${instanceLabel} moved `${name}` to `out.${name}` to match scope.mkCRD, so Kix stopped the build.";
-                  fix = "Use `crds.${crKind}.out.${name}` instead, or pass the CRD directly to `scope.mkCR`.";
-                };
               in
-              crdRes
-              // {
-                out = crdRes.out // builders;
-                mkCR = _: _: fail (movedUnderOut "mkCR");
-                cr = _: fail (movedUnderOut "cr");
-              };
+              crdRes // { out = crdRes.out // builders; };
 
           # The handle of each CRD the chart ships, by `kindKey`.
           handles = builtins.listToAttrs (

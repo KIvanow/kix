@@ -517,36 +517,8 @@ in
           }
         ]
     &&
-      (refusal [
-        {
-          rule = "reliability.hasProbes";
-          inherit reason;
-        }
-      ]).id == "K1272"
-    &&
-      (refusal [
-        {
-          rule = "reliability.boundedResources";
-          inherit reason;
-        }
-      ]).id == "K1272"
-    &&
       refuses
-        [
-          "`reliability.boundedResources` is now `reliability.hasCpuRequest`, `reliability.hasMemoryRequest`, `reliability.hasCpuLimit`, and `reliability.hasMemoryLimit`."
-        ]
-        [
-          {
-            rule = "reliability.boundedResources";
-            inherit reason;
-          }
-        ]
-    &&
-      refuses
-        [
-          "`accept` names unknown scorecard rule `reliability.hasProbes`."
-          "`reliability.hasProbes` is now `reliability.hasLivenessProbe` and `reliability.hasReadinessProbe`. Replace this entry with a separate `accept` entry for each new rule that reports a finding here, keeping `reason`."
-        ]
+        [ "`accept` names unknown scorecard rule `reliability.hasProbes`." ]
         [
           {
             rule = "reliability.hasProbes";

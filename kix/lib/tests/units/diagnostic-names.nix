@@ -253,18 +253,11 @@ in
   # misspelt one, and nothing for a name that resembles none. It does not
   # offer new names that are not all valid where the old one was written.
   diagnostic-names-suggest =
-    registry.suggest registry.names "reliability.hasResourceLimits"
-    == "`reliability.hasResourceLimits` is now `reliability.hasCpuLimit` and `reliability.hasMemoryLimit`."
-    &&
-      registry.suggest registry.names "reliability.boundedResources"
-      == "`reliability.boundedResources` is now `reliability.hasCpuRequest`, `reliability.hasMemoryRequest`, `reliability.hasCpuLimit`, and `reliability.hasMemoryLimit`."
-    &&
-      registry.suggest registry.names "reliability.hasLivenesProbe"
-      == "Did you mean `reliability.hasLivenessProbe` instead of `reliability.hasLivenesProbe`?"
+    registry.suggest registry.names "reliability.hasLivenesProbe"
+    == "Did you mean `reliability.hasLivenessProbe` instead of `reliability.hasLivenesProbe`?"
     && registry.suggest registry.names "nothing-like-a-rule" == null
     &&
       registry.suggest [ "reliability.hasLivenessProbe" ] "dependencies.optionalInOtherNamespace" == null
-    && registry.suggest [ "reliability.hasLivenessProbe" ] "reliability.hasProbes" == null
     &&
       registry.suggest registry.names "dependencies.optionalInOtherNamespace"
       == "`dependencies.optionalInOtherNamespace` is now `library.optionalDependencyInOtherNamespace`.";

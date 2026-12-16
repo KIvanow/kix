@@ -172,13 +172,7 @@ let
         path = lib.splitString "." rule;
         ruleDef = lib.attrByPath path null (sc.rules or { });
       in
-      if registry.isSplit rule then
-        errors.fail {
-          id = "K1272";
-          message = "`kix.scorecard.effectiveSeverity` received `rule = \"${rule}\"`. ${registry.renamedSentence rule} Kix stopped the build.";
-          fix = "Call `kix.scorecard.effectiveSeverity` for each new rule whose severity you need.";
-        }
-      else if registry.renamed ? ${rule} then
+      if registry.renamed ? ${rule} then
         errors.fail {
           id = "K7580";
           message = "`kix.scorecard.effectiveSeverity` received `rule = \"${rule}\"`, which is now `${registry.renamed.${rule}}`. Kix stopped the build.";

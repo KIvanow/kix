@@ -1091,12 +1091,11 @@ in
 
       # Fail the build on a `scorecard.levels` or `scorecard.exceptions`
       # entry that cannot apply, such as one that names a rule a release
-      # removed or that lowers a level without a reason, and on a removed
-      # scorecard option. Both hold with the scorecard on or off, so that a
-      # cluster that turns it on later has settings that work.
+      # removed or that lowers a level without a reason. This holds with the
+      # scorecard on or off, so that a cluster that turns it on later has
+      # settings that work.
       scorecardSettingAssertions = map (problem: { assertion = false; } // problem) (
-        scorecard.removedOptionProblems scorecardConfig
-        ++ scorecard.settingProblems {
+        scorecard.settingProblems {
           settings = scorecardConfig;
           packageWarnings = declaredWarnings.names;
         }

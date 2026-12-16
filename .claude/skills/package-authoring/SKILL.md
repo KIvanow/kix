@@ -268,7 +268,8 @@ the defaults fails there.
 - A package that renames a dependency sets `deps.<arg>.renamedFrom = { name
   = "<old name>"; id = "K1234"; }`, with the id of the `error` change
   record. The error for a missing dependency then carries the id and says
-  what the dependency was called before (immich:209-212).
+  what the dependency was called before (`checkDepsKeys` and
+  `resolveArg` in `kix/lib/eval/resolve.nix`).
 - A consumer that reads an optional field (`username`, `extensions`, `tls`)
   handles its absence on a `kix.mkImport` stand-in
   (`kix/contracts/stable/postgresDatabase.nix:1-8`, D22), and acts on it where the
@@ -289,8 +290,8 @@ the defaults fails there.
 - A package that requires PostgreSQL extensions sets `deps.database =
   kix.contracts.postgresDatabase.helpers.requestExtensions [ ... ]`, which
   populates `config.extensions` and `assertions`. Never set an exact `version`
-  on a request (the database server chooses the installed version, and Kix
-  rejects `version` with `[K5355]`). When upstream requires specific extension
+  on a request (the database server chooses the installed version, and the
+  request has no `version` option). When upstream requires specific extension
   versions, set `minVersion` (inclusive), `belowVersion` (exclusive), and
   `source` naming the upstream file that defines the range (see `vchord` in
   `immich`). Take the version range from upstream's migrations and startup
@@ -670,7 +671,7 @@ A change elsewhere in the graph, such as a namespace label, does not run it.
 | Shared release file for a release group | `immich/release.nix`, immich:120 |
 | Running version published from the image (`out.version`) | echo-server:247; among several images, valkey:667 |
 | Image tag checked against the vendored release (`kix.image.checkRelease`) | cnpg-operator:236-245 |
-| Follower image tag with `tagText` and `mkDefault` | n8n:300-307, 340 |
+| Follower image tag with `tagText` and `mkDefault` | n8n:299-306, 339 |
 | `kix.contracts.secret.helpers.use`, read through the binding | metabase:178-183, 228, 283 |
 | `mergeEnv` defaults and owned groups | metabase:188-251 |
 | Discrete database variables through `keyRef`, owned `_FILE` twins | metabase:205-226 |
@@ -682,13 +683,13 @@ A change elsewhere in the graph, such as a namespace label, does not run it.
 | `mergeArgs` with `parser = "component-base"` | descheduler:269-272 |
 | `mergeArgs` with a flag and its value as two words, written as a list item of `flags` | `clickhouse-logs/vector-agent.nix`:223-239; several values, spegel:307-309 |
 | `mergeArgs` on an attribute set of flags | victoria-metrics-agent:189-210 |
-| `argValues` to read what `extraArgs` gives a flag | external-dns:486; reloader:107-111 |
+| `argValues` to read what `extraArgs` gives a flag | external-dns:471; reloader:107-111 |
 | `argValues` with `boolean = true` for a boolean flag | `prometheus-operator/operator.nix`:20-45 |
 | `mergeGuarded` on `settings` or `extraSpec` | tempo:494; cnpg-cluster:420, 567, 682 |
 | Migrations at start: Recreate, deadline from `startupSeconds`, probes | metabase:112-115, 271-275, 303-308 |
-| Config injection into a dependency | metabase:128-132; stackgres-database:123-131; cnpg-database:420-431 |
+| Config injection into a dependency | metabase:128-132; stackgres-database:123-131; cnpg-database:388-399 |
 | PostgreSQL extension requests with version ranges (`requestExtensions`) | immich:128-140, 199 |
-| Contracts: consumer `assertions`, provider `check` | metabase:131; stackgres-database:580; keycloak:213; tempo:792 |
+| Contracts: consumer `assertions`, provider `check` | metabase:131; stackgres-database:547; keycloak:213; tempo:792 |
 | `pick` as an option default with `defaultText` | `cnpg-cluster/options.nix`:12-18 |
 | `pick` inline, header names the instance override (O19) | keycloak:269, header 80-81 |
 | `atLeast` | valkey:124 |
@@ -704,17 +705,16 @@ A change elsewhere in the graph, such as a namespace label, does not run it.
 | `kix.healthCheck` with a script file | victoria-metrics-agent:364-381 |
 | Checksum annotations from `out.contentHash`, `enableServiceLinks = false` | metabase:277-290 |
 | Facade: consumer-namespace Secret, server-namespace Job | clickhouse-database:1-37; stackgres-database |
-| Facade resources in the server's namespace named with the consumer's namespace | clickhouse-database:351 (`serverSideName`) |
-| Job whose inputs can change: fixed name with no content hash, `scope.mkJob` (sets `kix.run/rerun` automatically), and `checksum/*` only for resources reached over the network or the Kubernetes API | stackgres-database:448-463; clickhouse-database:500-517, 571 |
+| Facade resources in the server's namespace named with the consumer's namespace | clickhouse-database:318 (`serverSideName`) |
+| Job whose inputs can change: fixed name with no content hash, `scope.mkJob` (sets `kix.run/rerun` automatically), and `checksum/*` only for resources reached over the network or the Kubernetes API | stackgres-database:415-430; clickhouse-database:467-484, 538 |
 | Privileges injected into a facade, with the upstream file for each, and asserted on `out` | plausible:193-216, 241-288 |
 | Migrations in an init container sharing the server's env and mounts (`kix.withMountsOn [ "migrate" "plausible" ]`) | plausible:685-690, 759; optional init container sharing only a mount, vaultwarden:227, 356 |
-| One volume written by an init container and read by the main containers (two mount records, one `readOnly`) | n8n:532-543, 712-713 |
+| One volume written by an init container and read by the main containers (two mount records, one `readOnly`) | n8n:531-542, 711-712 |
 | Literal credentials refused in `env` | plausible:363-386 |
 | Config-derived egress (a port read from config) through `kix.operandPolicy`, setting `operandOf` to the resource that creates the pods (or `null` when a pod template in the build matches `selector`) | cnpg-cluster:476-492, 761-779 |
 | A step after the migrations on one replica of a dependency: an init container running a sibling script from a ConfigMap, with a checksum annotation | plausible:581-634, 670-671, 710, 763-772; `plausible/replicate.py` |
 | One alias, two implementations, a contract file | `kix/contracts/experimental/clickhouse.nix`; clickhouse:115, clickhouse-cluster:98 |
-| Renamed dependency with `renamedFrom` | immich:209-212; `kix/contracts/stable/redis.nix` (`helpers.renamedFrom`) |
-| Credentials dependency accepting either a Secret or a cloud identity (`kix.cloudIdentity.use` and `credentials.bind`) | external-dns:176-183, 647-654; `providers.nix` (`cloud`) |
+| Credentials dependency accepting either a Secret or a cloud identity (`kix.cloudIdentity.use` and `credentials.bind`) | external-dns:176-183, 632-639; `providers.nix` (`cloud`) |
 | Cloud identity when one package owns the ServiceAccount and another chooses the cloud (`kix.cloudIdentity.useIdentity`, `ambientProblem`, `out.identityCloud`, `out.ambientCloud`) | `cert-manager/common.nix`:44-58, `cert-manager/controller.nix`:18, 256, cert-manager:405 (`useIdentity`, `out.identityCloud`); cluster-issuer:141-192, 362-383 (`ambientProblem` per solver without credential fields), 394-402 (`use` with `cloud = null` and `identityGoesTo`); `kix/lib/tests/units/cloud-identity.nix` (`holderPackage`, `callerPackage`, `storagePackage`, `databasePackage`); publishing `out.ambientCloud` from an upstream spec field: stackgres-object-storage:139-159, 347-369, 470; `useIdentity` and `annotationsFor` for an operator-created ServiceAccount, locked in `extraSpec`: stackgres-cluster:234-239, 321-353, 412-428 |
 | Cloud identity on a ServiceAccount created by an operator (`kix.cloudIdentity.annotationsFor`, written to the custom resource and locked against `extraSpec`) | cnpg-cluster:359-387, 637-644 |
 

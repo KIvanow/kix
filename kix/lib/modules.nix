@@ -1084,21 +1084,6 @@ in
               entries.
             '';
           };
-          # The two options that `levels`, `exceptions`, and
-          # `maxDefaultLevel` replaced. They stay declared so that the build
-          # can refuse a value with a message that shows the new form.
-          ruleOverrides = lib.mkOption {
-            type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
-            default = null;
-            visible = false;
-            description = "Removed. Use `levels` and `exceptions`.";
-          };
-          maxSeverity = lib.mkOption {
-            type = lib.types.nullOr lib.types.anything;
-            default = null;
-            visible = false;
-            description = "Removed. Use `maxDefaultLevel`.";
-          };
           reportEveryUnusedAcceptance = lib.mkOption {
             type = lib.types.bool;
             default = false;

@@ -252,7 +252,7 @@ Packages can accept `manifest`- and `package`-level scorecard rules whose built-
 
 - omits `reason`, or sets `reason` to an empty or whitespace-only string;
 - repeats the same `rule` and `container` on one resource;
-- names an unknown rule (the error suggests the closest match or gives the new name of a renamed rule; a rule split into multiple rules fails with `[K1272]` and lists the replacement rules);
+- names an unknown rule (the error suggests the closest match or gives the new name of a renamed rule);
 - names a rule whose built-in severity is `error`;
 - names a rule with `acceptable = false` (`scorecard.unusedAcceptance`);
 - names a `namespace`- or `cluster`-level rule, a `validation.*` or `podSecurity.*` check, or a `library.*` warning.
@@ -384,7 +384,6 @@ Accepted findings record the `severity` they would have without the acceptance (
 | Invalid setting | Build error |
 | --- | --- |
 | Unknown name or unmatched pattern in `scorecard.levels` or `scorecard.exceptions` | `[K7580]` suggesting the new name of a renamed rule or the closest match |
-| Rule split into multiple rules in `scorecard.levels` or `scorecard.exceptions` | `[K1272]` listing the replacement rules |
 | `validation.*` or `podSecurity.*` check name | Rejects the entry because guard checks cannot be modified |
 | Removed rule `security.noPrivileged`, `security.noHostNetwork`, `security.noClusterAdmin`, or `architecture.noUnsafeGrants` | `[K5880]` saying that `instances.<namespace>.<name>.approve` replaced the rule |
 | Removed rule `reliability.volumeHasSource` | `[K4515]` saying that the always-on check `validation.volumeHasSource` replaced the rule |
@@ -397,23 +396,10 @@ Accepted findings record the `severity` they would have without the acceptance (
 | `instance` missing `<namespace>/<name>` `/`, or `object` missing `<Kind>/<name>` `/` | Prints the expected format |
 | `scorecard.exceptions` entry with target fields unsupported by its matched rules or warnings (such as `instance` on a `cluster` rule) | `[K2638]` listing the valid target fields |
 | Unknown option field name | Module option validation error naming the unknown field |
-| Removed `scorecard.ruleOverrides` or `scorecard.maxSeverity` option | `[K1113]` printing the cluster's settings in the new syntax |
 
-When `scorecard.enable = false`, Kix does not run scorecard rules or write a scorecard report, though it still validates `scorecard.levels`, `scorecard.exceptions`, and removed `scorecard` options. Warning settings in `scorecard.levels`, `scorecard.exceptions`, `scorecard.maxDefaultLevel`, and package `meta.warnings` still apply to `library.*` warnings and [package warnings](#package-warnings). Warnings that resolve to `"error"` still fail the build, and warnings that resolve to `"info"` or match `accept = true` in `scorecard.exceptions` are omitted from all output, including `kix check -v`.
+When `scorecard.enable = false`, Kix does not run scorecard rules or write a scorecard report, though it still validates `scorecard.levels` and `scorecard.exceptions`. Warning settings in `scorecard.levels`, `scorecard.exceptions`, `scorecard.maxDefaultLevel`, and package `meta.warnings` still apply to `library.*` warnings and [package warnings](#package-warnings). Warnings that resolve to `"error"` still fail the build, and warnings that resolve to `"info"` or match `accept = true` in `scorecard.exceptions` are omitted from all output, including `kix check -v`.
 
 Setting `scorecard.maxDefaultLevel = "info"` also lowers `library.*` warnings to `info`, hiding them from `kix build`, `kix plan`, `kix diff`, and `kix deploy` while listing them in `kix check -v`.
-
-### Differences from `scorecard.ruleOverrides`
-
-When a cluster still sets `scorecard.ruleOverrides` or `scorecard.maxSeverity`, `[K1113]` prints the rewritten configuration and flags each behavior difference below that affects those settings:
-
-| Previous (`ruleOverrides` and `maxSeverity`) | Current (`levels`, `exceptions`, and `maxDefaultLevel`) |
-| --- | --- |
-| `maxSeverity` capped explicit overrides too | Explicit levels apply directly; `"error"` fails the build under any cap |
-| `"*"` matched scorecard rules only | `rule = "*"` matches `library.*` warnings too |
-| `byRule` overrode `byOwner`, and `byOwner` overrode `byNamespace` | `scorecard.exceptions` overrides `scorecard.levels`, and `namespace` overrides `owner` |
-| Overlapping keys in a section used Nix attribute order (patterns beat exact names) | Exact `rule` names beat `*` patterns; equal-specificity conflicts between two exact names or two patterns fail the build |
-| `maxSeverity` did not affect `library.*` warnings | `maxDefaultLevel = "info"` lowers `library.*` warnings to `info` |
 
 Packages can inspect the resolved severity of a rule at build time with:
 
@@ -427,7 +413,7 @@ kix.scorecard.effectiveSeverity {
 }
 ```
 
-`effectiveSeverity` returns `"info"`, `"warning"`, `"error"`, or `null`. It returns `null` when the scorecard is disabled, the rule is `"off"`, or a `scorecard.exceptions` entry accepts the finding. Pass the optional `owner`, `instanceName`, `object` (`<Kind>/<name>`), and `container` fields so scoped `scorecard.exceptions` entries at those targets are included. Package `accept` entries are excluded from the return value. Passing a renamed rule name fails the build with `[K7580]` and gives the new name. Passing a rule that was split into multiple rules fails with `[K1272]` and lists the replacement rules.
+`effectiveSeverity` returns `"info"`, `"warning"`, `"error"`, or `null`. It returns `null` when the scorecard is disabled, the rule is `"off"`, or a `scorecard.exceptions` entry accepts the finding. Pass the optional `owner`, `instanceName`, `object` (`<Kind>/<name>`), and `container` fields so scoped `scorecard.exceptions` entries at those targets are included. Package `accept` entries are excluded from the return value. Passing a renamed rule name fails the build with `[K7580]` and gives the new name.
 
 :::tip[Use it in a task]
 See [Override scorecard severity](/docs/how-to/policy-ci-and-compliance/override-scorecard-severity/), [Disable scorecard rules](/docs/how-to/policy-ci-and-compliance/disable-scorecard-rules/), and [Fail the build on scorecard findings](/docs/how-to/policy-ci-and-compliance/fail-the-build-on-scorecard-findings/).
@@ -516,7 +502,7 @@ Warnings, 1:
 
 In `kix check -o json` and in `warnings` in `kix plan -o json`, each record includes the name in its `rule` field.
 
-If `scorecard.levels` or `scorecard.exceptions` names an unknown or renamed rule, evaluation fails with `[K7580]` and gives the renamed rule's new name or the closest match for a typo. If it names a rule that was split into multiple rules, evaluation fails with `[K1272]` and lists the replacement rules.
+If `scorecard.levels` or `scorecard.exceptions` names an unknown or renamed rule, evaluation fails with `[K7580]` and gives the renamed rule's new name or the closest match for a typo.
 
 ### How names are formed
 

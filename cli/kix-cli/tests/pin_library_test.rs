@@ -214,20 +214,6 @@ fn a_folder_has_no_versions_to_pin() {
 }
 
 #[test]
-fn lib_update_is_refused_with_the_new_command() {
-    Command::cargo_bin("kix")
-        .unwrap()
-        .env("NO_COLOR", "true")
-        .args(["lib", "update", "--dry-run"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("[K6054] `kix lib update` was removed."))
-        .stderr(predicate::str::contains(format!(
-            "help: Use `kix upgrade --to {VERSION}` instead. A project whose `kix` input is a local folder or a branch, or that sets `library = \"self\"`, uses its library as it is, so it has nothing to update."
-        )));
-}
-
-#[test]
 fn a_tag_moved_after_the_lock_is_caught() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = Library::new(&tmp.path().join("lib"));

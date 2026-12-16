@@ -396,15 +396,6 @@ in
     (evalFails both && evalFails neither && !(evalFails fine))
     || throw "kix.operandPolicy refusals: both ${toString (evalFails both)}, neither ${toString (evalFails neither)}, fine ${toString (evalFails fine)}";
 
-  # `kix.keys.derived` was removed, and reading it fails. The other keys
-  # still evaluate.
-  netpol-clouds-derived-key-refused =
-    let
-      inherit (import ../../vocab/keys.nix { inherit lib; }) keys;
-    in
-    (!(builtins.tryEval keys.derived).success && (builtins.tryEval keys.policyType).success)
-    || throw "kix.keys.derived should fail and kix.keys.policyType should not";
-
   # A call without `operandOf` is refused with the id of its change record,
   # with or without an enforcer.
   netpol-clouds-operand-policy-needs-operand-of =

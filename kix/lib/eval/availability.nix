@@ -12,7 +12,7 @@ let
 
   # Return the resolved availability of resource `r`: the workload's own,
   # capped one when a workload builder sealed it, or else the instance's.
-  availabilityOf = instanceAvailability: r: r._availability or instanceAvailability;
+  availabilityOf = instanceAvailability: r: r._build.availability or instanceAvailability;
 
   replicasOf =
     r:

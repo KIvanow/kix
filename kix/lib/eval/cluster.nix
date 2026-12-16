@@ -638,7 +638,7 @@ in
           r:
           let
             holders = holdersOf.${outPathKey r} or [ ];
-            builder = r._builtBy or null;
+            builder = r._build.builtBy or null;
             owner = if builder != null && builtins.elem builder holders then builder else builtins.head holders;
           in
           holders == [ ] || owner == instKeyOf inst

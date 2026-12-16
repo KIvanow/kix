@@ -360,7 +360,7 @@ in
 
         # Collect resources that workload interceptors attached before sealing.
         _scopeInjectedResources = builtins.concatMap (
-          r: r._injectedResources or [ ]
+          r: r._build.injectedResources or [ ]
         ) _partResourcesFromParts;
 
         # Name a warning of this instance's package.
@@ -579,7 +579,7 @@ in
           {
             kind = resource.kind;
             name = resource.metadata.name or null;
-            accept = r._accept or [ ];
+            accept = r._build.accept or [ ];
             findings = scorecard.evaluateManifestRules {
               rules = scorecardRules;
               inherit
@@ -590,7 +590,7 @@ in
                 ;
               meta = packageMeta;
               settings = scorecardConfig;
-              accept = r._accept or [ ];
+              accept = r._build.accept or [ ];
               keepOff = true;
               acceptedSecretSources = clusterConfig.cluster.secrets.accept or null;
               inherit defaultLimits;
@@ -607,7 +607,7 @@ in
               kind = r.rawManifest.kind;
               name = r.rawManifest.metadata.name or null;
               needs = approvals.needsOf r.rawManifest;
-              reasons = r._needs or { };
+              reasons = r._build.needs or { };
             }) (builtins.filter (r: (r.rawManifest or { }) ? kind) shippedResources)
           );
           createdPods = builtins.foldl' (acc: m: lib.recursiveUpdate acc m.needs) { } createdPodMarkers;
@@ -624,7 +624,7 @@ in
 
         # Entries of a chart's `accept` for objects the chart did not render.
         scorecardAbsentObjects = map (o: o // { findings = [ ]; }) (
-          lib.unique (builtins.concatMap (r: r._acceptAbsent or [ ]) shippedResources)
+          lib.unique (builtins.concatMap (r: r._build.acceptAbsent or [ ]) shippedResources)
         );
 
         scorecardPackageFindings = scorecard.evaluatePackageRules {

@@ -758,17 +758,23 @@ rec {
         # Endpoint context available to callers of facts.connect.
         factTokens = lib.optionalAttrs _isEndpointProducer { endpoint = _ownFactCtx; };
 
-        # The netpol instance processor uses podSelector and absorbed endpoint
-        # facts to derive policies for pods created by custom controllers.
-        inherit factBehavior usesAtLeast;
-        # The `holdsData` this object was built with (the kind's declaration,
-        # or null) and the declaration it came from (null when the object was
-        # not built through `cr` or `mkCR`). `buildCluster` refuses a stateful
-        # package's custom resources that have no `holdsData` and names the
-        # declaration to change.
-        declaredHoldsData = holdsData;
-        crdDeclaredBy = if _crd == null then null else _crd.declaredBy;
-        absorbedEndpointFacts = _absorbedEndpointFacts;
+        # What the build knows about this object beyond its manifest. Packages
+        # do not read it. The scope's builders add their own fields, and
+        # `architecture.md` lists them all.
+        _build.kind = {
+          # The netpol instance processor uses podSelector and absorbed
+          # endpoint facts to derive policies for pods created by custom
+          # controllers.
+          inherit factBehavior usesAtLeast;
+          absorbedFacts = _absorbedEndpointFacts;
+          # The `holdsData` this object was built with (the kind's
+          # declaration, or null) and the declaration it came from (null when
+          # the object was not built through `cr` or `mkCR`). `buildCluster`
+          # refuses a stateful package's custom resources that have no
+          # `holdsData` and names the declaration to change.
+          inherit holdsData;
+          declaredBy = if _crd == null then null else _crd.declaredBy;
+        };
 
         rawManifest = rawManifestStamped;
 

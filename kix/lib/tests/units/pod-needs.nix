@@ -282,7 +282,7 @@ in
     in
     (
       builtins.deepSeq (manifests cluster) true
-      && agent._needs.hostPath == "reads pod logs under /var/log"
+      && agent._build.needs.hostPath == "reads pod logs under /var/log"
       && !(agent.rawManifest ? needs)
     )
     || throw "reasons were refused, not kept, or reached the manifest";

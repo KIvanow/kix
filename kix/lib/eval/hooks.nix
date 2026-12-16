@@ -274,7 +274,7 @@ rec {
       withMarks =
         name: ctx:
         if channel == "instanceProcessors" then
-          ctx // { marksOf = r: (r._hookMarks or { }).${name} or { }; }
+          ctx // { marksOf = r: r._build.hookMarks.${name} or { }; }
         else
           ctx;
 

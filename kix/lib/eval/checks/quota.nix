@@ -88,13 +88,14 @@ let
           map
             (r: {
               manifest = r.rawManifest;
-              usesAtLeast = r.usesAtLeast or null;
+              usesAtLeast = r._build.kind.usesAtLeast or null;
             })
             (
               builtins.filter (
                 r:
                 (
-                  (r.usesAtLeast or null) != null || k8s.facts.isForeignGroup (plain (r.rawManifest.apiVersion or ""))
+                  (r._build.kind.usesAtLeast or null) != null
+                  || k8s.facts.isForeignGroup (plain (r.rawManifest.apiVersion or ""))
                 )
               ) sealed
             );

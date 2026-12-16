@@ -1,6 +1,11 @@
 # Fetch and render Helm charts under the two routes `helmRoute` names (see
 # `../helm.nix`). Both routes build the Helm command line from the same
 # spec, and a chart fetch has the same store path under both.
+#
+# The CLI reads the same specs (`cli/kix-core/src/eval/helm.rs`). Bump
+# `specVersion` here and `SPEC_VERSION` there together when a spec field or
+# the meaning of the render's JSON changes, and change `helmTemplateArgs`
+# together with the CLI's `render`.
 
 {
   lib,

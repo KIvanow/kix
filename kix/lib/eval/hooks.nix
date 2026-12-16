@@ -1,3 +1,13 @@
+# Index the roles and annotation domains the instances claim, and collect the
+# hooks plugins register.
+#
+# `collectHooks` sorts a channel's hooks by priority, then name, and checks
+# each result against the keys its channel allows. A workload interceptor's
+# `marks` are kept under its name, and an instance processor reads them with
+# `ctx.marksOf`. `findRoleProvider` returns the one provider of a role, and a
+# managed instance takes precedence over an import, for roles and for
+# annotation domains alike.
+
 {
   lib,
   roles,

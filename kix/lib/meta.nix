@@ -1,3 +1,10 @@
+# Read and check package metadata: `peekPackageMeta`, `servesCluster`, the
+# dependency aliases, `instanceVersion`, and the static `meta` checks. It also
+# turns assertions and warnings into error records:
+# `evaluatePackageDiagnostics` and `combineDiagnostics` per instance, and
+# `collectClusterDiagnostics`, which raises every failed assertion of the
+# cluster in one error.
+
 { lib }:
 
 let

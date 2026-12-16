@@ -1,3 +1,7 @@
+# Derive network policies from the edges edge analysis found, per workload,
+# per instance, and for the cluster. Each policy is built through the
+# enforcer's `out.netpol` (`interface.nix`).
+
 { lib }:
 
 let

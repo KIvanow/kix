@@ -1,3 +1,16 @@
+# Network policy as a plugin: declare the `networkPolicy.*` options and
+# register the netpol hooks. The workload interceptor writes each workload's
+# policies and returns them as `requires`, so they are in place before its
+# pods. The instance processor adds the policies that need the whole instance.
+# The cluster processor writes the default deny, the platform intents, the
+# scrape and consumer ingress policies, and the checks that an enforcer exists
+# and that every scrape path could be derived.
+#
+# `enforcerFor` is the one lookup of the enforcer, the provider of the
+# `network-policy-enforcer` role. It binds the cluster's DNS peers and gives the
+# enforcer's own instance none. `eval/instance.nix` reads it through the
+# option `networkPolicy.enforcerFor`.
+
 {
   config,
   lib,

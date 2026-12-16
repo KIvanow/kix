@@ -1,3 +1,29 @@
+# Seal Kubernetes manifests into store files (`mkResource`), with what sealing
+# needs: the `out` surface, the two hashes, the dependency record, typed facts
+# at the seal, and import markers.
+#
+# A resource's identity is the store path of its sealed manifest. Its
+# dependencies are the resource store paths in the manifest's string context,
+# plus its `requires` and `extraDeps`. `kix.run/depends-on` records each one as
+# a bare hash (found in the context), `requires:`, `controller:` (a custom
+# resource's controller), or `extra:`. The CLI orders on every entry alike. A
+# network policy drops the context of its `spec`, because the pods it selects
+# depend on the policy, and the deploy orders them after it.
+#
+# `out.identityHash` changes when the object or anything it depends on
+# changes, and orders the deploy. `out.contentHash` (`contentHashOf`) hashes the
+# manifest without string context and without the `kix.run/*` keys other than
+# `contentKeys`, so a pod template checksum moves only when the data a pod
+# reads moves. `kix.run/rerun-hash` (`rerunHashOf`) folds a Job's content hash
+# with those of the Kix-built Secrets and ConfigMaps its pod reads.
+#
+# Address fields of `out` mint endpoint facts. A conducting resource forwards
+# the facts it absorbed, and every fact token is stripped before
+# `builtins.toFile`, so facts never enter the store graph.
+#
+# This file is in Ring 0 and imports only `core/`. Its annotations and the
+# `depends-on` format are read by the CLI, so coordinate a change with `cli/`.
+
 { lib }:
 
 let

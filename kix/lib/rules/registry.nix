@@ -6,6 +6,19 @@
 # is about an object that Kubernetes would reject or that would do nothing.
 # A record's `rule` field must hold one of these names, and `ruleProblem`
 # gives the check that `core/error.nix` runs on it.
+#
+# A name is `<group>.<word>`, both lowerCamelCase with letters and digits
+# only. It says what is checked or found, never the level, the message, or
+# the fix. A scorecard rule or a `validation.*` check states the requirement
+# (`has…`, `no…`, `…Exists`, `single…`, `valid…`, `unique…`). A `library.*`
+# warning names the condition Kix found, with `…Unverified` when Kix could
+# not check something and `…Unset` when a setting is missing. A Kubernetes
+# kind is spelt out. A scorecard rule reports one thing about one container
+# or object, so that one `accept` entry covers one problem. A name is public
+# and never takes another meaning. A rename adds the old name to `renamed`,
+# and a removal adds it to `removed` with the change id that refuses it.
+# The tests in `tests/units/diagnostic-names.nix` check the form and keep the
+# registry, the rule files, and the names in the source in step.
 { lib }:
 let
   rules = import ./default.nix { inherit lib; };

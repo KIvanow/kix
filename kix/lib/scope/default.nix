@@ -1,3 +1,14 @@
+# Assemble the `scope` a package's `build` receives (`mkScope`): its names, the
+# labels from `labels.nix`, the checks from `validators.nix`, and the builders
+# from `builders.nix`, plus the `forNamespace` and `forService` subscopes.
+#
+# `mkScope` builds one `fail` that names the home instance and its package, and
+# passes it to the builders and validators, so every error a builder raises
+# names the instance, even from a `forNamespace` subscope. `mkScopeWithEmit`
+# also returns the hook emitters of the same instance, which stay out of the
+# scope a package sees. `eval/import.nix` builds the scope of an import from
+# the names `mkScope` defines.
+
 {
   lib,
   k8s,

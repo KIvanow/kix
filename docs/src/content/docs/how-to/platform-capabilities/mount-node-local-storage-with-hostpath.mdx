@@ -57,8 +57,8 @@ approve the host path on the instance:
 <Snippet {...hostPathApplicationInstance} />
 
 Kix enforces the `baseline` Pod Security level by default, which blocks
-`hostPath` volumes. Without `approve.hostPath`, evaluation fails with `[K5880]`
-and prints the `approve` block to add. Each approved path covers itself and all
+`hostPath` volumes. Without `approve.hostPath`, evaluation fails with a
+`podSecurity.approve` error that prints the `approve` block to add. Each approved path covers itself and all
 paths beneath it. A plain path string allows read-only mounts only, so this
 writable mount uses `{ path = ...; write = true; }`. From this approval, Kix
 labels the namespace with `pod-security.kubernetes.io/enforce: privileged`.

@@ -101,6 +101,7 @@ let
     (check "noJobTtl" "A Job does not set `ttlSecondsAfterFinished`")
     (check "validLabelSelector" "A label selector is well-formed")
     (check "singleAutoscaler" "At most one autoscaler targets a workload")
+    (check "volumeHasSource" "Every pod volume has a source, such as emptyDir, configMap, or secret")
   ];
 
   podSecurity = [
@@ -156,24 +157,30 @@ rec {
     "architecture.externalMonitorTargets" = "architecture.noExternalMonitorTargets";
   };
 
-  # Map the name of a rule an earlier release removed to a sentence that
-  # says what reports it now.
+  # Map the name of a rule an earlier release removed to `{ id; now; }`:
+  # the id of that change, and a sentence that says what reports the
+  # problem now.
   removed =
     let
-      byApproval =
-        name: control:
-        "`${name}` was removed [K5880]; remove it from your scorecard settings. The `podSecurity.approve` check now blocks ${control} unless approved in `instances.<namespace>.<name>.approve`.";
+      byApproval = control: {
+        id = "K5880";
+        now = "The `podSecurity.approve` check now blocks ${control} unless approved in `instances.<namespace>.<name>.approve`.";
+      };
+      withUnsafe = {
+        id = "K5880";
+        now = "`meta.unsafe` was removed with it, and clusters now approve privileged settings directly in `instances.<namespace>.<name>.approve`.";
+      };
     in
     {
-      "security.noPrivileged" = byApproval "security.noPrivileged" "privileged containers";
-      "security.noHostNetwork" =
-        byApproval "security.noHostNetwork" "pods that share the node's network, PID, or IPC namespace";
-      "security.noClusterAdmin" =
-        byApproval "security.noClusterAdmin" "`cluster-admin` bindings and all-wildcard ClusterRoles";
-      "architecture.noUnsafeGrants" =
-        "`architecture.noUnsafeGrants` was removed [K5880] along with `meta.unsafe`; remove it from your scorecard settings. Clusters now approve privileged settings directly in `instances.<namespace>.<name>.approve`.";
-      "architecture.unsafeGrants" =
-        "`architecture.unsafeGrants` was removed [K5880] along with `meta.unsafe`; remove it from your scorecard settings. Clusters now approve privileged settings directly in `instances.<namespace>.<name>.approve`.";
+      "security.noPrivileged" = byApproval "privileged containers";
+      "security.noHostNetwork" = byApproval "pods that share the node's network, PID, or IPC namespace";
+      "security.noClusterAdmin" = byApproval "`cluster-admin` bindings and all-wildcard ClusterRoles";
+      "architecture.noUnsafeGrants" = withUnsafe;
+      "architecture.unsafeGrants" = withUnsafe;
+      "reliability.volumeHasSource" = {
+        id = "K4515";
+        now = "The always-on check `validation.volumeHasSource` now refuses a volume with no source, and no setting changes it.";
+      };
     };
 
   # Return the names that replaced `name`, or [ ] for a name that was never
@@ -224,7 +231,7 @@ rec {
       targets = newNames name;
     in
     if removed ? ${name} then
-      removed.${name}
+      "`${name}` was removed. ${removed.${name}.now}"
     else if targets != [ ] && builtins.all (t: builtins.elem t known) targets then
       renamedSentence name
     else if near != null then

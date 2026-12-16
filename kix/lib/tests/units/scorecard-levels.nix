@@ -715,17 +715,28 @@ in
   # The name of a removed rule is refused, and the fix says what reports
   # the problem now.
   scorecard-levels-removed-rule-says-what-replaced-it =
-    refuses [ "`security.noPrivileged` was removed [K5880]" "podSecurity.approve" ] {
-      levels."security.noPrivileged" = "error";
-    }
-    && refuses [ "`architecture.noUnsafeGrants` was removed [K5880]" ] {
-      exceptions = [
+    let
+      noPrivileged.levels."security.noPrivileged" = "error";
+      volume.levels."reliability.volumeHasSource" = "warning";
+      unsafeGrants.exceptions = [
         (exception {
           rule = "architecture.noUnsafeGrants";
           namespace = "a";
         } { accept = true; })
       ];
-    };
+    in
+    refuses [
+      "`security.noPrivileged` names a rule that was removed"
+      "podSecurity.approve"
+    ] noPrivileged
+    && builtins.elem "K5880" (ids noPrivileged)
+    && refuses [
+      "`reliability.volumeHasSource` names a rule that was removed"
+      "validation.volumeHasSource"
+    ] volume
+    && builtins.elem "K4515" (ids volume)
+    && refuses [ "`architecture.noUnsafeGrants` names a rule that was removed" ] unsafeGrants
+    && builtins.elem "K5880" (ids unsafeGrants);
 
   # A rule's earlier name is refused in both options, and the fix gives the
   # names it has now. A name that several rules replaced is refused with the

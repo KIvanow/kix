@@ -125,19 +125,14 @@ rec {
   ];
 
   # Return `meta.scope` as declared, or null when the package leaves it
-  # unset. Refuse a value outside `scopeValues`.
+  # unset or sets a value outside `scopeValues`. `checkMetaStatic` refuses
+  # such a value for every instance of the package.
   scopeOf =
-    { packageMeta, context }:
+    packageMeta:
     let
       scope = packageMeta.scope or null;
     in
-    if scope == null || builtins.elem scope scopeValues then
-      scope
-    else
-      errors.fail {
-        message = "meta.scope of ${context} is ${builtins.toJSON scope}.";
-        fix = "Set it to \"cluster\" or \"namespace\", or leave it unset.";
-      };
+    if builtins.elem scope scopeValues then scope else null;
 
   # Return a package's `meta.conflictsWith` entries as `{ key; reason; }`.
   # An entry is a key, such as "cluster:tailscale", or `{ key; reason; }`,
@@ -185,9 +180,9 @@ rec {
   # that sets none of these is used from another namespace only when the
   # cluster definition names it with `ref`.
   servesCluster =
-    { packageMeta, context }:
+    packageMeta:
     let
-      scope = scopeOf { inherit packageMeta context; };
+      scope = scopeOf packageMeta;
     in
     scope == "cluster"
     || (
@@ -388,19 +383,22 @@ rec {
       # Validate `meta.scope` up front, because resolution reads it only for
       # a dependency from another namespace.
       scopeValue = packageMeta.scope or null;
-      scopeAssertions = lib.optional (scopeValue != null && !(builtins.elem scopeValue scopeValues)) (
-        failedAssertion "meta.scope is ${builtins.toJSON scopeValue}. Set it to \"cluster\" or \"namespace\", or leave it unset."
-      );
+      scopeAssertions = lib.optional (scopeValue != null && !(builtins.elem scopeValue scopeValues)) ({
+        assertion = false;
+        message = "meta.scope is ${builtins.toJSON scopeValue}.";
+        fix = "Set it to \"cluster\" or \"namespace\", or leave it unset.";
+      });
 
       # Refuse the keys a package once used to grant itself risk. The
       # cluster approves risk now, on the instance.
-      removedKeyAssertions =
+      removedKeyAssertions = map (a: a // { id = "K5880"; }) (
         lib.optional (packageMeta ? unsafe) (
-          failedAssertion "[K5880] `meta.unsafe` was removed, so Kix stopped evaluation. Remove `meta.unsafe` from `meta`. Kix inspects rendered pods and RBAC resources directly, and the cluster approves privileged settings or `clusterAdmin` in `instances.<namespace>.<name>.approve` (or accepts `security.nonRoot` in `scorecard.exceptions`). Document reasons with `needs` on the resource builder (or `scope.createdPods` for pods created at runtime), and replace inline PersistentVolumeClaims with a `storage` dependency."
+          failedAssertion "`meta.unsafe` was removed, so Kix stopped evaluation. Remove `meta.unsafe` from `meta`. Kix inspects rendered pods and RBAC resources directly, and the cluster approves privileged settings or `clusterAdmin` in `instances.<namespace>.<name>.approve` (or accepts `security.nonRoot` in `scorecard.exceptions`). Document reasons with `needs` on the resource builder (or `scope.createdPods` for pods created at runtime), and replace inline PersistentVolumeClaims with a `storage` dependency."
         )
         ++ lib.optional (packageMeta ? podSecurity) (
-          failedAssertion "[K5880] `meta.podSecurity` was removed, so Kix stopped evaluation. Remove `meta.podSecurity` from `meta`. Kix now derives each namespace's Pod Security level from `cluster.podSecurity` and the `instances.<namespace>.<name>.approve` entries of active instances in that namespace (or uses `namespaces.<name>.podSecurity` when set)."
-        );
+          failedAssertion "`meta.podSecurity` was removed, so Kix stopped evaluation. Remove `meta.podSecurity` from `meta`. Kix now derives each namespace's Pod Security level from `cluster.podSecurity` and the `instances.<namespace>.<name>.approve` entries of active instances in that namespace (or uses `namespaces.<name>.podSecurity` when set)."
+        )
+      );
 
       # Refuse a `meta.warnings` entry or a `meta.name` in the wrong form.
       warningNameAssertions = map (
@@ -507,9 +505,6 @@ rec {
   # id of its package when it has one, so the code that raises one leaves
   # both out of its text.
   #
-  # `scorecardWarnings` are left out of `allWarnings`, because the scorecard
-  # report already carries them as findings and the CLI shows that report.
-  #
   # `evaluateWarnings` computes every warning and prints nothing. The
   # instance forces it, so an error raised while a warning is worked out
   # stops the build of the instance.
@@ -521,7 +516,6 @@ rec {
       metaResult,
       packageResult,
       structuralWarnings,
-      scorecardWarnings ? [ ],
       # The `meta` of the instance's package, whose declared warning names
       # are the only `package.*` names a warning of the instance may hold.
       packageMeta ? { },
@@ -541,25 +535,22 @@ rec {
     in
     {
       inherit allWarnings allAssertions failedAssertions;
-      evaluateWarnings = builtins.deepSeq (
-        map (errors.describe "  ") allWarnings ++ scorecardWarnings
-      ) null;
+      evaluateWarnings = builtins.deepSeq (map (errors.describe "  ") allWarnings) null;
     };
 
   # Aggregate diagnostics across all instances and attach cluster- and
-  # namespace-level ones. `scorecardWarnings` are left out of `warnings`, as
-  # in `combineDiagnostics`. `evaluateExtraWarnings` computes them and prints
-  # nothing. Each instance has already computed its own warnings.
+  # namespace-level ones. Each instance has already computed its own
+  # warnings.
   collectClusterDiagnostics =
     {
       clusterName,
       allInstancesList,
-      scorecardWarnings ? [ ],
       extraAssertions ? [ ],
       extraWarnings ? [ ],
-      # The warning names the cluster's packages declare, by full name. A
-      # warning that the cluster raised to an error carries one in `rule`.
-      declaredWarnings ? { },
+      # The names outside the registry of findings that an error's `rule`
+      # may hold, as an attribute set: the warnings the cluster's packages
+      # declare, by full name, and the cluster's own scorecard rules.
+      ruleNames ? { },
     }:
     let
       collect =
@@ -573,7 +564,7 @@ rec {
         else
           errors.failAll {
             cluster = clusterName;
-            packageWarnings = declaredWarnings;
+            packageWarnings = ruleNames;
             errors = map (errors.fromAssertion null) failedAssertions;
           };
     in
@@ -584,6 +575,5 @@ rec {
         failedAssertions
         assertionCheck
         ;
-      evaluateExtraWarnings = builtins.deepSeq scorecardWarnings null;
     };
 }

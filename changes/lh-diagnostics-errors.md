@@ -1,0 +1,5 @@
++++
+kind = "changed"
+cli = ["kix check -o sarif"]
++++
+A scorecard finding at `"error"` now stops the build with an error that names its rule, instance, and object in the same form as a validation check, such as `organization.priorityCeiling: apps/app: ...` followed by `Object: Deployment app`, instead of `[scorecard:organization.priorityCeiling] apps/app: ...`. In `kix check -o json`, the error on the eval row now carries the rule in `rule`. When evaluation fails, `kix check -o sarif` now writes one result for each error, under the rule or check that raised it (`organization.priorityCeiling` rather than `scorecard/organization.priorityCeiling`), or `kix/eval-failure` for an error that names none. Code scanning closes alerts filed under the old `scorecard/<rule>` ids and opens them again under the new ones. The `podSecurity.approve` check and the refusal of a PersistentVolumeClaim built outside a claim package no longer print `[K5880]`, because they are lasting checks, not refusals of a removed setting.

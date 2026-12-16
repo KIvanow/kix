@@ -94,12 +94,7 @@ let
             inherit (kix) kixlib;
           };
         in
-        if
-          meta.servesCluster {
-            inherit packageMeta;
-            context = "availablePackages.${name}";
-          }
-        then
+        if meta.servesCluster packageMeta then
           {
             inherit package;
             namespace = name;

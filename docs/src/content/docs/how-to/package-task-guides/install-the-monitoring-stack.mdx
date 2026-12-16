@@ -31,7 +31,8 @@ each node's network, process table, and filesystem. Because the default
 `baseline` Pod Security level blocks those host settings, allow them in
 [`approve`](/docs/reference/instances-and-composition/#approve) on
 `instances.monitoring-system.node-exporter`. Without `approve`, evaluation
-fails with `[K5880]` and prints the `approve` block to add.
+fails with a `podSecurity.approve` error that prints the `approve` block to
+add.
 
 Grafana needs its administrator's login: a `grafanaAdmin` secret in the
 monitoring namespace with the keys `admin-user` and `admin-password`. The
@@ -208,8 +209,8 @@ enable them under `instances.<monitoring namespace>.loki-logs.config`:
 The `/var/log` approval above covers both directories when they are under
 `/var/log`, as the defaults are. For a directory elsewhere, such as
 `/run/log/journal` on a node that keeps its journal only in memory, add it to
-`approve.hostPath` on `loki-logs`. Without it, evaluation fails with `[K5880]`
-and prints the path to add.
+`approve.hostPath` on `loki-logs`. Without it, evaluation fails with a
+`podSecurity.approve` error that prints the path to add.
 
 Each host log agent runs in its own DaemonSet, separate from the pod log
 agents that mount `/var/log` read-only. Every agent stores its read positions

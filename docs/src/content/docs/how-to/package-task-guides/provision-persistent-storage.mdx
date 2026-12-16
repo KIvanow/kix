@@ -22,7 +22,7 @@ dependency. Only a dedicated claim package (whose `root` resource is the
 `PersistentVolumeClaim`, such as `packages.persistent-volume-claim`) can build
 one. Building a claim inside another package, or rendering one from a Helm chart
 with persistence enabled, fails evaluation with
-`[K5880] PersistentVolumeClaim '<name>' is built directly by this package`.
+`PersistentVolumeClaim '<name>' is built directly by this package`.
 
 This guide assumes your target cluster flavor provides a default StorageClass
 (kind, k3s, GKE, GKE Autopilot, AKS, OVH, and Scaleway do; rke2, kubeadm,

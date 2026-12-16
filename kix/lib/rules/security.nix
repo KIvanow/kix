@@ -7,7 +7,7 @@ let
   kixKeys = (import ../core/annotations.nix).keys;
 
   inherit (import ../core/util.nix { inherit lib; }) listOr attrsOr;
-  inherit (import ../core/pod-spec.nix { inherit lib; }) podSpecOf;
+  inherit (import ../core/pod-spec.nix { inherit lib; }) podSpecOf runsAsRoot securityOf;
   workloadKinds = import ../core/workload-kinds.nix { inherit lib; };
   widening = import ../plugins/netpol/widening.nix;
 
@@ -21,30 +21,6 @@ let
     # Helm charts can render `initContainers: null`, and scorecard rules inspect
     # manifests before null fields are stripped.
     listOr (podSpec.containers or [ ]) ++ listOr (podSpec.initContainers or [ ]);
-
-  # Return the effective `securityContext` field for a container, falling back
-  # to the pod-level `securityContext`.
-  effectiveSecurity =
-    resource: container: field:
-    let
-      podLevel = (getPodSpec resource).securityContext or { };
-      containerLevel = container.securityContext or { };
-    in
-    if containerLevel ? ${field} then
-      containerLevel.${field}
-    else if podLevel ? ${field} then
-      podLevel.${field}
-    else
-      null;
-
-  # Treat runAsNonRoot=true or a resolved nonzero runAsUser as non-root.
-  runsAsNonRoot =
-    resource: container:
-    let
-      flag = effectiveSecurity resource container "runAsNonRoot";
-      uid = effectiveSecurity resource container "runAsUser";
-    in
-    (flag == true) || (flag == null && uid != null && uid != 0);
 
   isWorkload = resource: builtins.elem (resource.kind or "") workloadKinds.builtKinds;
 
@@ -168,13 +144,17 @@ in
       { resource, ... }:
       let
         containers = getContainers resource;
-        failing = builtins.filter (c: !(runsAsNonRoot resource c)) containers;
+        podSpec = getPodSpec resource;
+        failing = builtins.filter (runsAsRoot podSpec) containers;
       in
       map (c: {
         container = c.name or null;
         message =
-          "container '${c.name or "unnamed"}' may run as root: neither it nor the pod "
-          + "sets securityContext.runAsNonRoot, and no non-zero runAsUser resolves for it";
+          if securityOf podSpec c "runAsUser" == 0 then
+            "container '${c.name or "unnamed"}' runs as root: its securityContext.runAsUser, or the pod's, is 0"
+          else
+            "container '${c.name or "unnamed"}' may run as root: neither it nor the pod "
+            + "sets securityContext.runAsNonRoot, and no non-zero runAsUser resolves for it";
       }) failing;
   };
 

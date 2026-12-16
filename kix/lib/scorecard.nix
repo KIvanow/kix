@@ -724,7 +724,13 @@ rec {
           near = registry.nearest scorecardNames name;
           scope = definition.level or null;
         in
-        if entry == null && definition == null then
+        if entry == null && definition == null && registry.removed ? ${name} then
+          failWith {
+            inherit (registry.removed.${name}) id;
+            fix = "Remove this `accept` entry. ${registry.removed.${name}.now}";
+            message = "${subject}: `accept` names `${name}`, a scorecard rule that was removed. Kix stopped evaluation.";
+          }
+        else if entry == null && definition == null then
           failWith (
             {
               message = "${subject}: `accept` names unknown scorecard rule `${name}`. Kix stopped evaluation.";
@@ -1083,15 +1089,23 @@ rec {
       quoted = lib.concatMapStringsSep ", " (n: "`${n}`");
       nix = lib.strings.escapeNixString;
 
-      # A name that several rules replaced gets its own record, with the id
-      # of that change. `place` names the option, or the entry of
-      # `scorecard.exceptions`, that holds `names`.
+      # A name that several rules replaced, and a name of a removed rule,
+      # each get their own record, with the id of that change. `place`
+      # names the option, or the entry of `scorecard.exceptions`, that holds
+      # `names`.
       unknown =
         option: place: names:
         let
           split = builtins.filter registry.isSplit names;
+          gone = builtins.filter (n: registry.removed ? ${n}) names;
         in
-        unknownNames option place (lib.subtractLists split names)
+        unknownNames option place (lib.subtractLists (split ++ gone) names)
+        ++ map (n: {
+          inherit (registry.removed.${n}) id;
+          fix = "Remove `${n}` from ${place}. ${registry.removed.${n}.now}";
+          clusterOption = "scorecard.${option}";
+          message = "In ${place}, `${n}` names a rule that was removed. Kix stopped the build.";
+        }) gone
         ++ lib.optional (split != [ ]) {
           id = "K1272";
           clusterOption = "scorecard.${option}";
@@ -1584,37 +1598,39 @@ rec {
       };
     };
 
-  # Turn findings into the instance's warnings and build assertions. An
-  # accepted finding becomes neither.
-  scorecardToWarnings =
-    allFindings:
-    let
-      findings = builtins.filter (f: !(isAccepted f)) allFindings;
-      errors = builtins.filter (f: f.severity == "error") findings;
-      nonErrors = builtins.filter (f: f.severity != "error") findings;
-      text =
-        f:
-        let
-          loc = lib.concatStringsSep "/" (
-            builtins.filter (x: x != null) [
-              f.namespace
-              f.instance
-              f.resource
-            ]
-          );
-        in
-        "[scorecard:${f.rule}] ${loc}: ${f.message}";
-    in
-    {
-      # An error record prints its id first, so a warning does the same.
-      warnings = map (f: lib.optionalString (f ? id) "[${f.id}] " + text f) nonErrors;
-      assertions = map (
-        f:
-        {
-          assertion = false;
-          message = text f;
+  # Return the error findings of `findings` as failed build assertions. Each
+  # is an error record that names the finding's rule, its instance, and the
+  # object at fault. A namespace finding names the Namespace. An accepted
+  # finding is no error, and the scorecard report carries the others.
+  #
+  # The namespace of an instance's finding is the instance's, which a
+  # cluster-scoped object does not have, so only a finding with no instance
+  # gives the object a namespace.
+  errorAssertions =
+    findings:
+    map (
+      f:
+      let
+        owned = f.instance != null && f.namespace != null;
+      in
+      {
+        assertion = false;
+        inherit (f) rule message;
+      }
+      // lib.optionalAttrs owned { instance = "${f.namespace}/${f.instance}"; }
+      // lib.optionalAttrs (f.kind != null && f.resource != null) {
+        object = {
+          inherit (f) kind;
+          name = f.resource;
         }
-        // lib.optionalAttrs (f ? id) { inherit (f) id; }
-      ) errors;
-    };
+        // lib.optionalAttrs (!owned && f.namespace != null) { inherit (f) namespace; };
+      }
+      // lib.optionalAttrs ((f.kind == null || f.resource == null) && f.namespace != null) {
+        object = {
+          kind = "Namespace";
+          name = f.namespace;
+        };
+      }
+      // lib.optionalAttrs (f ? id) { inherit (f) id; }
+    ) (builtins.filter (f: f.severity == "error" && !(isAccepted f)) findings);
 }

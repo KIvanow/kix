@@ -640,6 +640,18 @@ in
         [ "default severity is `error`" "Remove this `accept` entry and fix the resource." ]
         [
           {
+            rule = "architecture.distinctWorkloadSelectors";
+            inherit reason;
+          }
+        ]
+    &&
+      refuses
+        [
+          "`accept` names `reliability.volumeHasSource`, a scorecard rule that was removed"
+          "validation.volumeHasSource"
+        ]
+        [
+          {
             rule = "reliability.volumeHasSource";
             inherit reason;
           }

@@ -292,9 +292,6 @@ let
         }:
         let
           added = listOr ((attrsOr (sc.capabilities or null)).add or null);
-          uid = sc.runAsUser or podContext.runAsUser or null;
-          nonRoot = sc.runAsNonRoot or podContext.runAsNonRoot or null;
-          runsAsRoot = if uid != null then uid == 0 else nonRoot != true;
           appArmorAnnotation =
             annotations."container.apparmor.security.beta.kubernetes.io/${plain (c.name or "")}" or null;
         in
@@ -302,7 +299,7 @@ let
           lib.optional (sc.privileged or false == true) "privileged"
           ++ lib.optional ((attrsOr (sc.windowsOptions or null)).hostProcess or false == true) "hostProcess"
           ++ lib.optional (sc.allowPrivilegeEscalation or null == true) "allowPrivilegeEscalation"
-          ++ lib.optional runsAsRoot "runAsRoot"
+          ++ lib.optional (podSpecReader.runsAsRoot pod c) "runAsRoot"
         )
         ++ lib.optional (unconfined (sc.seccompProfile or null)) (need where "seccompProfile" "Unconfined")
         ++ lib.optional (unconfined (sc.appArmorProfile or null) || appArmorAnnotation == "unconfined") (

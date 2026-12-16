@@ -563,7 +563,7 @@ in
         ((helpers.loadCaughtFull ../../meta.nix { inherit lib; }).collectClusterDiagnostics {
           clusterName = "test";
           allInstancesList = [ ];
-          declaredWarnings.${full} = { };
+          ruleNames.${full} = { };
           extraAssertions = [
             (
               small

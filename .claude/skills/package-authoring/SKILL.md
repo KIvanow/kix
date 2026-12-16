@@ -579,8 +579,9 @@ When a package's pods use privileged or host-access settings (such as `hostPath`
 `needs` on the workload builder call beside `spec` to explain why each setting
 is required. Packages cannot approve these settings themselves. Instead, the
 cluster approves each setting beyond `cluster.podSecurity` in
-`instances.<ns>.<name>.approve`. Until it does, evaluation fails with `[K5880]`
-and displays your `needs` reasons alongside the `approve` block to add:
+`instances.<ns>.<name>.approve`. Until it does, evaluation fails with a
+`podSecurity.approve` error that shows your `needs` reasons alongside the
+`approve` block to add:
 
 ```nix
 agent = scope.mkDaemonSet {

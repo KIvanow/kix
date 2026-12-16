@@ -494,7 +494,7 @@ in
           else
             fail {
               instance = instKey namespaceName instanceName;
-              message = "[K5880] PersistentVolumeClaim '${
+              message = "PersistentVolumeClaim '${
                 (builtins.head claims).name or "?"
               }' is built directly by this package, so Kix stopped evaluation. Only a dedicated claim package (whose `root` resource is the PersistentVolumeClaim, such as `packages.persistent-volume-claim`) can build one.";
               fix =
@@ -723,7 +723,6 @@ in
             }
           else
             [ ];
-        scorecardDiag = scorecard.scorecardToWarnings scorecardFindings;
 
         instanceVersion = meta.instanceVersion { inherit instCfg packageOut packageMeta; };
 
@@ -873,7 +872,7 @@ in
         };
         packageResult = {
           warnings = packageResultRaw.warnings;
-          assertions = packageResultRaw.assertions ++ scorecardDiag.assertions;
+          assertions = packageResultRaw.assertions ++ scorecard.errorAssertions scorecardFindings;
         };
 
         structuralWarnings =
@@ -944,7 +943,6 @@ in
             packageResult
             structuralWarnings
             ;
-          scorecardWarnings = scorecardDiag.warnings;
         };
 
       in

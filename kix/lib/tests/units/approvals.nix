@@ -160,7 +160,7 @@ in
     in
     (
       exact == [ ]
-      && says [ "[K5880]" "hostPath /var/lib/agent (read-write)" ] readOnly
+      && says [ "hostPath /var/lib/agent (read-write)" ] readOnly
       && says [
         "lists settings that this instance does not use or that `cluster.podSecurity` already allows. Kix stopped evaluation:\n  hostPath /var/lib\n"
       ] readOnly
@@ -173,7 +173,7 @@ in
         "hostPath /var/lo"
       ] partial
       && says [
-        "[K5880] web/app (inline package test) needs cluster approval for 1 setting, so Kix stopped evaluation:"
+        "web/app (inline package test) needs cluster approval for 1 setting, so Kix stopped evaluation:"
         "(no reason given)"
         "Set:  instances.web.app.approve = { hostPath = [ \"/var/log/pods\" { path = \"/var/lib/agent\"; write = true; } ]; };"
       ] none

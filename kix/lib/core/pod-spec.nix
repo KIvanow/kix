@@ -33,6 +33,25 @@ rec {
   # Return the pod spec of a workload manifest, or `{ }` when it has none.
   podSpecOf = r: attrsOr ((podTemplateOf r).spec or { });
 
+  # Return the `securityContext` field `field` that applies to `container`
+  # of pod spec `podSpec`, or null. A container's setting overrides the
+  # pod's.
+  securityOf =
+    podSpec: container: field:
+    (attrsOr (container.securityContext or null)).${field}
+      or (attrsOr (podSpec.securityContext or null)).${field} or null;
+
+  # Return whether `container` of pod spec `podSpec` may run as root. The
+  # user id decides when one resolves, so `runAsUser = 0` is root even with
+  # `runAsNonRoot = true`. With no user id, only `runAsNonRoot = true`
+  # rules root out.
+  runsAsRoot =
+    podSpec: container:
+    let
+      uid = securityOf podSpec container "runAsUser";
+    in
+    if uid != null then uid == 0 else securityOf podSpec container "runAsNonRoot" != true;
+
   # Return one entry for each Secret or ConfigMap reference in `podSpec`:
   # `{ kind; name; key; optional; where; subPath; }`.
   #

@@ -359,7 +359,7 @@ Packages document why a resource requires privileged settings so Kix can display
 
 `needs` reasons are optional; omitting one displays `(no reason given)` in the approval error.
 
-Only a dedicated claim package (whose `root` resource is the `PersistentVolumeClaim`, such as `packages.persistent-volume-claim`) can build a `PersistentVolumeClaim`. Application packages take a `storage` dependency instead; building a claim anywhere else fails evaluation with `[K5880] PersistentVolumeClaim '<name>' is built directly by this package`.
+Only a dedicated claim package (whose `root` resource is the `PersistentVolumeClaim`, such as `packages.persistent-volume-claim`) can build a `PersistentVolumeClaim`. Application packages take a `storage` dependency instead; building a claim anywhere else fails evaluation with `PersistentVolumeClaim '<name>' is built directly by this package`.
 
 ### `meta.network`
 

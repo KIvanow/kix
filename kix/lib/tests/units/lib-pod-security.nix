@@ -145,7 +145,7 @@ in
     (
       builtins.length refused == 1
       && (builtins.head refused).rule == "podSecurity.approve"
-      && lib.hasInfix "[K5880]" (builtins.head refused).message
+      && !((builtins.head refused) ? id)
       && lib.hasInfix "hostNetwork" (builtins.head refused).message
       && lib.hasInfix "instances.web.app.approve = { hostNetwork = true; };" (builtins.head refused)
       .message

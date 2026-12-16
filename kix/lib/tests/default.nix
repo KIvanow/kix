@@ -863,7 +863,6 @@ let
             rule "external-ingress" (
               { inherit entities; } // lib.optionalAttrs (ports != [ ]) { inherit ports; }
             );
-          mkExternalEgressRule = { entities }: rule "external-egress" { inherit entities; };
           mkServiceEgressRule =
             {
               selector,
@@ -886,8 +885,8 @@ let
               ports,
             }:
             rule "caller-ingress" { inherit callerSelector callerNamespace ports; };
-          portsToCilium = ports: ports;
-          mkEndpointSelector = matchLabels: { inherit matchLabels; };
+          mkNamespaceIngressRule =
+            { namespaceLabels, ports }: rule "namespace-ingress" { inherit namespaceLabels ports; };
           # Echo each intent rule, so a test can assert its target and ports.
           translateIntentRules =
             { intents }:

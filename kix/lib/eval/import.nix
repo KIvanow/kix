@@ -329,7 +329,6 @@ rec {
       namespaceResource,
       clusterLabels,
       clusterConfig ? { },
-      clusterCtx ? { },
       # Evaluated cluster instances and their activation predicate, used by
       # `extraDeps` to read `root` from referenced instances.
       allInstances,
@@ -616,62 +615,6 @@ rec {
         derived.out // lib.optionalAttrs (crdEntries != [ ]) { crds = crdHandles; }
       );
 
-      networkConfig = clusterConfig.networkPolicy or { enable = false; };
-      rawPlatformIntents = instCfg.platformIntents or { };
-
-      # Materialize platform network-policy intents here so they can be attached
-      # to `markerResource.extraDeps` when the marker is sealed, before
-      # `instanceProcessors` run.
-      intentProvider =
-        if rawPlatformIntents == { } || !networkConfig.enable || !(clusterCtx ? findRoleProvider) then
-          null
-        else
-          clusterCtx.findRoleProvider "network-policy-enforcer";
-
-      intentProviderOut =
-        if
-          intentProvider == null
-          || (intentProvider.ns == namespaceName && intentProvider.inst == instanceName)
-        then
-          null
-        else
-          intentProvider.out;
-
-      materializedIntentPolicies =
-        if intentProviderOut == null then
-          [ ]
-        else
-          let
-            enforcerApi = intentProviderOut.netpol;
-          in
-          lib.mapAttrsToList (
-            intentName: intent:
-            enforcerApi.materializePlatformIntent {
-              intent = intent // {
-                name = intentName;
-              };
-              # Mark materialized platform intent policies as Kix-managed
-              # because they are sealed outside a package scope. They select
-              # pods outside Kix, so they also say that the netpol plugin
-              # derived them, which check 12 reads.
-              mkResource =
-                args:
-                mkResource (
-                  args
-                  // {
-                    labels = (args.labels or { }) // {
-                      "app.kubernetes.io/managed-by" = "kix";
-                    };
-                    annotations = (args.annotations or { }) // {
-                      ${kixKeys.derivedBy} = "netpol";
-                    };
-                  }
-                );
-              inherit namespaceResource;
-              inherit (k8s) clusterScoped;
-            }
-          ) rawPlatformIntents;
-
       # Resolve an `extraDeps` entry to a resource. `checkExtraDeps` already
       # validated the entry shape, so a `ref` pointer resolves to the target
       # instance's `root` PackageInstance marker without activating optional
@@ -689,8 +632,7 @@ rec {
         else
           entry;
 
-      instanceExtraDeps =
-        map resolveExtraDep (instCfg.extraDeps or [ ]) ++ outRefTargets ++ materializedIntentPolicies;
+      instanceExtraDeps = map resolveExtraDep (instCfg.extraDeps or [ ]) ++ outRefTargets;
 
       markerResource = mkResource {
         apiVersion = kixAnnotations.apiVersion;
@@ -732,7 +674,7 @@ rec {
       _type = "k8s-instance";
       _isImport = true;
       _packageInstance = markerResource;
-      _hookResources = materializedIntentPolicies ++ map (h: h.handle) crdHandleList;
+      _hookResources = map (h: h.handle) crdHandleList;
       root = markerResource;
       inherit out;
       _meta = {

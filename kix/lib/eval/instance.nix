@@ -163,28 +163,13 @@ in
             else
               null;
 
-        _enforcerProvider =
-          if !(clusterCtx ? findRoleProvider) then
-            null
-          else
-            clusterCtx.findRoleProvider "network-policy-enforcer";
-
-        _isSelfEnforcer =
-          _enforcerProvider != null
-          && _enforcerProvider.ns == namespaceName
-          && _enforcerProvider.inst == instanceName;
-
-        # The netpol plugin declares networkPolicy.enable, so clusters without
-        # the plugin default to false.
-        _netpolEnabled = clusterConfig.networkPolicy.enable or false;
-
         _dnsPeers = clusterCtx.dnsPeers or dnsPeersLib.defaultDnsPeers;
 
-        _networkPolicyEnforcer =
-          if !_netpolEnabled || _enforcerProvider == null || _isSelfEnforcer then
-            null
-          else
-            dnsPeersLib.bindDnsPeers _dnsPeers _enforcerProvider.out;
+        # The netpol plugin finds the enforcer and binds it to the DNS peers.
+        # The enforcer's own instance gets null.
+        _networkPolicyEnforcer = clusterConfig.networkPolicy.enforcerFor clusterCtx {
+          inherit namespaceName instanceName;
+        };
 
         _edgeAnalysis = rec {
           serviceRegistry = edgeAnalysis.mkServiceRegistry _depResourcesForEdges;

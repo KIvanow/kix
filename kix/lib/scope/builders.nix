@@ -711,6 +711,13 @@ in
           cloudIdentityEgress ? [ ],
           # Builder the package called, named in errors about its arguments.
           builder ? builderFor.${workloadKind},
+          # True for an object a Helm chart rendered. Chart templates can drop
+          # the address facts of the values they interpolate, so edge
+          # analysis counts every Service the workload names as a connection.
+          fromChart ? false,
+          # Context-carrying values the workload connects to, read by edge
+          # analysis in addition to the workload itself.
+          networkDeps ? [ ],
         }:
         let
           # Apply a builder ceiling to this workload only. Keep the package's
@@ -778,7 +785,10 @@ in
               + "Other workloads in this instance still run at \"${availability.level}\". "
               + "To run the whole instance at \"${workloadCeiling}\" and silence this warning, set `availability = \"${workloadCeiling}\";` on the instance.";
           };
-          edgeReport = edgeAnalysis.edgesFor workloadInput;
+          edgeReport = edgeAnalysis.edgesFor {
+            inherit workloadInput networkDeps;
+            conservative = fromChart;
+          };
           edges = edgeReport.edges;
           # Use conservative connection evidence for DNS ordering so Helm
           # workloads whose address facts were lost still wait for DNS.
@@ -833,7 +843,7 @@ in
           # requirements, then DNS. kix.run/depends-on retains list order, so
           # changing it changes the manifest identity.
           workload = sealResource builder (
-            removeAttrs patchedInput [ "_helmNetworkDeps" ]
+            patchedInput
             // {
               requires = (workloadInput.requires or [ ]) ++ interceptorRequires ++ dnsDeps;
             }
@@ -1217,9 +1227,9 @@ in
               });
           hostNetwork = templateSpec.hostNetwork or false;
 
-          # Keep _helmNetworkDeps through edge analysis, then remove it before
-          # sealing so its store context does not enter the manifest.
-          workloadInput = attrs // {
+          # `networkDeps` goes to edge analysis only, so its store context
+          # does not enter the manifest.
+          workloadInput = removeAttrs attrs [ "networkDeps" ] // {
             inherit apiVersion kind;
           };
           daemonSetWarnings = validators.checkDaemonSet kind;
@@ -1257,6 +1267,8 @@ in
                               inherit workloadInput selector hostNetwork;
                               workloadKind = kind;
                               builder = "scope.mkHelmWorkload";
+                              fromChart = true;
+                              networkDeps = attrs.networkDeps or [ ];
                             })
                           )
                         )
@@ -1374,17 +1386,7 @@ in
           crKind = crdSpec.names.kind;
           group = crdSpec.group;
           plural = crdSpec.names.plural;
-          # Prefer the CRD storage version; served versions are not necessarily
-          # listed in stability order. Fall back to the first version for
-          # single-version CRDs or CRDs that omit the storage flag.
-          storageVersions = builtins.filter (v: v.storage or false) crdSpec.versions;
-          version =
-            if storageVersions != [ ] then
-              (builtins.head storageVersions).name
-            else
-              (builtins.head crdSpec.versions).name;
-          servedVersions = map (v: v.name) (builtins.filter (v: v.served or true) crdSpec.versions);
-          crdScope = crdSpec.scope or "Namespaced";
+          inherit (k8s.crdVersionsOf crdSpec) version servedVersions crdScope;
           declaration = k8s.declareKind {
             inherit fail group;
             kind = crKind;
